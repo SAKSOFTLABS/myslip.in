@@ -25,6 +25,187 @@ $isSettingsActive = ($currentUri === '/settings' || str_contains($currentUri, '/
 
 $isAdminActive = str_contains($currentUri, '/admin');
 ?>
+<style>
+/* Scoped Sidebar Resets and Fixes */
+.app-sidebar,
+.app-sidebar * {
+    box-sizing: border-box;
+}
+
+/* 1. Bullet Resets: Remove any browser or bootstrap list bullets */
+.app-sidebar ul,
+.app-sidebar ul.sidebar-menu,
+.app-sidebar ul.submenu,
+.app-sidebar li,
+.app-sidebar li.menu-item,
+.app-sidebar li.submenu-item {
+    list-style: none !important;
+    list-style-type: none !important;
+    padding-left: 0 !important;
+    margin-left: 0 !important;
+}
+
+/* 2. Link Resets: Zero underlines, clean text */
+.app-sidebar a,
+.app-sidebar a:visited,
+.app-sidebar a:hover,
+.app-sidebar a:focus,
+.app-sidebar a.menu-link,
+.app-sidebar a.submenu-link {
+    text-decoration: none !important;
+    outline: none !important;
+}
+
+/* 3. Header & Collapse Toggle Button */
+.sidebar-collapse-btn {
+    width: 28px !important;
+    height: 28px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border-radius: 6px !important;
+    color: #94a3b8 !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.15) !important;
+    padding: 0 !important;
+    cursor: pointer !important;
+    outline: none !important;
+    box-shadow: none !important;
+    transition: all 0.2s ease !important;
+}
+
+.sidebar-collapse-btn:hover {
+    color: #ffffff !important;
+    background: rgba(255, 255, 255, 0.18) !important;
+    border-color: rgba(255, 255, 255, 0.3) !important;
+}
+
+/* 4. Main Menu Items */
+.app-sidebar .menu-link {
+    display: flex !important;
+    align-items: center !important;
+    padding: 9px 12px !important;
+    color: #94a3b8 !important;
+    text-decoration: none !important;
+    border-radius: 8px !important;
+    font-size: 0.88rem !important;
+    font-weight: 500 !important;
+    transition: background-color 0.2s ease, color 0.2s ease !important;
+    cursor: pointer !important;
+}
+
+.app-sidebar .menu-link:hover {
+    background-color: rgba(255, 255, 255, 0.08) !important;
+    color: #ffffff !important;
+    text-decoration: none !important;
+}
+
+.app-sidebar .menu-link:hover .menu-icon {
+    color: #38bdf8 !important;
+}
+
+.app-sidebar .menu-item.active:not(.menu-dropdown) > .menu-link {
+    background-color: rgba(56, 189, 248, 0.12) !important;
+    color: #38bdf8 !important;
+    font-weight: 600 !important;
+    border-left: 3px solid #38bdf8 !important;
+}
+
+.app-sidebar .menu-item.active:not(.menu-dropdown) > .menu-link .menu-icon {
+    color: #38bdf8 !important;
+}
+
+.app-sidebar .menu-dropdown.active > .menu-link {
+    color: #ffffff !important;
+}
+
+.app-sidebar .menu-dropdown.active > .menu-link .menu-icon {
+    color: #38bdf8 !important;
+}
+
+/* 5. Submenu Hierarchy & Accordion */
+.app-sidebar ul.submenu {
+    list-style: none !important;
+    list-style-type: none !important;
+    margin: 2px 0 0 0 !important;
+    padding: 0 !important;
+    max-height: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition: max-height 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease !important;
+    background: rgba(15, 23, 42, 0.65) !important;
+    border-radius: 8px !important;
+}
+
+.app-sidebar .menu-dropdown.open > ul.submenu {
+    max-height: 500px !important;
+    opacity: 1 !important;
+    padding: 4px 0 6px 0 !important;
+}
+
+.app-sidebar li.submenu-item {
+    list-style: none !important;
+    list-style-type: none !important;
+    margin: 2px 6px !important;
+}
+
+.app-sidebar a.submenu-link {
+    display: flex !important;
+    align-items: center !important;
+    padding: 7px 12px 7px 18px !important;
+    color: #94a3b8 !important;
+    text-decoration: none !important;
+    border-radius: 6px !important;
+    font-size: 0.82rem !important;
+    font-weight: 500 !important;
+    transition: all 0.2s ease !important;
+    position: relative !important;
+    background: transparent;
+}
+
+.app-sidebar a.submenu-link:hover {
+    background-color: rgba(255, 255, 255, 0.08) !important;
+    color: #ffffff !important;
+    text-decoration: none !important;
+}
+
+.app-sidebar a.submenu-link:hover .submenu-icon {
+    color: #38bdf8 !important;
+}
+
+.app-sidebar li.submenu-item.active > a.submenu-link {
+    background-color: rgba(56, 189, 248, 0.12) !important;
+    color: #38bdf8 !important;
+    font-weight: 600 !important;
+    text-decoration: none !important;
+}
+
+.app-sidebar li.submenu-item.active > a.submenu-link .submenu-icon {
+    color: #38bdf8 !important;
+}
+
+.app-sidebar li.submenu-item.active > a.submenu-link::before {
+    content: '' !important;
+    position: absolute !important;
+    left: 6px !important;
+    top: 50% !important;
+    transform: translateY(-50%) !important;
+    width: 4px !important;
+    height: 14px !important;
+    background-color: #38bdf8 !important;
+    border-radius: 2px !important;
+}
+
+/* 6. Arrow Animation */
+.app-sidebar .menu-arrow {
+    transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), color 0.2s ease !important;
+}
+
+.app-sidebar .menu-dropdown.open > a.menu-link .menu-arrow {
+    transform: rotate(90deg) !important;
+    color: #38bdf8 !important;
+}
+</style>
 <aside class="app-sidebar" id="appSidebar">
     <!-- Sidebar Header & Brand -->
     <div class="sidebar-header">

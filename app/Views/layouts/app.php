@@ -11,8 +11,8 @@
     <link href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" rel="stylesheet">
     
     <!-- Application CSS -->
-    <link href="<?= asset('css/app.css') ?>" rel="stylesheet">
-    <link href="<?= asset('css/print.css') ?>" rel="stylesheet">
+    <link href="<?= asset('css/app.css') ?>?v=<?= time() ?>" rel="stylesheet">
+    <link href="<?= asset('css/print.css') ?>?v=<?= time() ?>" rel="stylesheet">
     <link rel="manifest" href="<?= asset('manifest.json') ?>">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -69,7 +69,7 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-<script src="<?= asset('js/app.js') ?>"></script>
+<script src="<?= asset('js/app.js') ?>?v=<?= time() ?>"></script>
 
 <?php if (!\App\Core\Session::isSuperAdmin()): ?>
 <script>
