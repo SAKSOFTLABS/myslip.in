@@ -7,7 +7,7 @@ $gstEnabled = \App\Core\Session::get('gst_enabled', true);
 ?>
 <header class="app-navbar">
     <div class="d-flex align-items-center gap-3">
-        <button type="button" class="btn btn-sm btn-light border d-lg-none" id="sidebarToggle">
+        <button type="button" class="btn btn-sm btn-light border d-flex align-items-center justify-content-center" id="sidebarToggle" title="Toggle Navigation Menu (Ctrl + B)" style="width: 32px; height: 32px;">
             <i class="bi bi-list fs-5"></i>
         </button>
         <span class="navbar-brand-mobile">MYSLIP</span>

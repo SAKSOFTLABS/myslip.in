@@ -190,8 +190,11 @@
 
             // 8. Close mobile sidebar if open
             const sidebar = document.querySelector('.app-sidebar');
+            const backdrop = document.getElementById('sidebarBackdrop');
             if (sidebar && sidebar.classList.contains('show')) {
                 sidebar.classList.remove('show');
+                if (backdrop) backdrop.classList.remove('show');
+                document.body.classList.remove('sidebar-open');
             }
 
             // 9. Dispatch DOMContentLoaded for newly loaded page listeners

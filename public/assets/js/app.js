@@ -2,16 +2,18 @@
  * MYSLIP.IN — Core Application JavaScript
  */
 
+// Immediate restoration of sidebar state to prevent layout flashes
+(function() {
+    try {
+        if (localStorage.getItem('myslip_sidebar_collapsed') === '1' && window.innerWidth >= 992) {
+            document.documentElement.classList.add('sidebar-collapsed');
+        }
+    } catch(e) {}
+})();
+
 document.addEventListener('DOMContentLoaded', function() {
-    // 1. Mobile Sidebar Toggle
-    const sidebarToggle = document.getElementById('sidebarToggle');
-    const sidebar = document.querySelector('.app-sidebar');
-    if (sidebarToggle && sidebar) {
-        sidebarToggle.addEventListener('click', function(e) {
-            e.preventDefault();
-            sidebar.classList.toggle('show');
-        });
-    }
+    // 1. Initialize Hierarchical & Collapsible Sidebar
+    initSidebarNavigation();
 
     // 2. Global Keyboard Shortcuts
     document.addEventListener('keydown', function(e) {
@@ -142,4 +144,184 @@ function confirmAction(message, callback) {
     if (confirm(message)) {
         callback();
     }
+}
+
+/**
+ * Hierarchical & Collapsible Sidebar Controller
+ */
+function initSidebarNavigation() {
+    const appWrapper = document.querySelector('.app-wrapper') || document.body;
+    const sidebar = document.querySelector('.app-sidebar');
+    const backdrop = document.getElementById('sidebarBackdrop');
+    const collapseBtn = document.getElementById('sidebarCollapseBtn');
+    const collapseIcon = document.getElementById('sidebarCollapseIcon');
+    const toggleBtn = document.getElementById('sidebarToggle');
+    const closeMobileBtn = document.getElementById('sidebarCloseMobile');
+
+    if (!sidebar) return;
+
+    const isDesktop = () => window.innerWidth >= 992;
+    const isCollapsed = () => localStorage.getItem('myslip_sidebar_collapsed') === '1';
+
+    function setSidebarCollapsed(collapsed) {
+        if (collapsed) {
+            document.documentElement.classList.add('sidebar-collapsed');
+            appWrapper.classList.add('sidebar-collapsed');
+            localStorage.setItem('myslip_sidebar_collapsed', '1');
+            if (collapseIcon) collapseIcon.className = 'bi bi-chevron-right';
+        } else {
+            document.documentElement.classList.remove('sidebar-collapsed');
+            appWrapper.classList.remove('sidebar-collapsed');
+            localStorage.setItem('myslip_sidebar_collapsed', '0');
+            if (collapseIcon) collapseIcon.className = 'bi bi-chevron-left';
+        }
+        updateSidebarTooltips();
+    }
+
+    // Initialize state on desktop
+    if (isDesktop() && isCollapsed()) {
+        setSidebarCollapsed(true);
+    } else if (isDesktop()) {
+        setSidebarCollapsed(false);
+    }
+
+    function toggleSidebar() {
+        if (isDesktop()) {
+            const nextState = !appWrapper.classList.contains('sidebar-collapsed');
+            setSidebarCollapsed(nextState);
+        } else {
+            const isOpen = sidebar.classList.toggle('show');
+            if (backdrop) backdrop.classList.toggle('show', isOpen);
+            document.body.classList.toggle('sidebar-open', isOpen);
+        }
+    }
+
+    if (toggleBtn) {
+        toggleBtn.onclick = function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleSidebar();
+        };
+    }
+
+    if (collapseBtn) {
+        collapseBtn.onclick = function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleSidebar();
+        };
+    }
+
+    if (closeMobileBtn) {
+        closeMobileBtn.onclick = function(e) {
+            e.preventDefault();
+            sidebar.classList.remove('show');
+            if (backdrop) backdrop.classList.remove('show');
+            document.body.classList.remove('sidebar-open');
+        };
+    }
+
+    if (backdrop) {
+        backdrop.onclick = function() {
+            sidebar.classList.remove('show');
+            backdrop.classList.remove('show');
+            document.body.classList.remove('sidebar-open');
+        };
+    }
+
+    // Expandable / Collapsible Main Menu Sections
+    const menuToggles = sidebar.querySelectorAll('.menu-dropdown > .menu-toggle');
+    menuToggles.forEach(function(toggle) {
+        toggle.onclick = function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+
+            const parent = toggle.closest('.menu-dropdown');
+            if (!parent) return;
+
+            // If desktop is collapsed, clicking expands the sidebar so submenus can be comfortably explored
+            if (isDesktop() && appWrapper.classList.contains('sidebar-collapsed')) {
+                setSidebarCollapsed(false);
+                parent.classList.add('open');
+                return;
+            }
+
+            const isOpen = parent.classList.contains('open');
+
+            // Optional accordion: close other non-active dropdowns
+            sidebar.querySelectorAll('.menu-dropdown.open').forEach(function(other) {
+                if (other !== parent && !other.classList.contains('active')) {
+                    other.classList.remove('open');
+                }
+            });
+
+            parent.classList.toggle('open', !isOpen);
+        };
+    });
+
+    // Auto-close mobile drawer when navigating
+    sidebar.querySelectorAll('.menu-link:not(.menu-toggle), .submenu-link').forEach(function(link) {
+        link.addEventListener('click', function() {
+            if (!isDesktop()) {
+                sidebar.classList.remove('show');
+                if (backdrop) backdrop.classList.remove('show');
+                document.body.classList.remove('sidebar-open');
+            }
+        });
+    });
+
+    // Keyboard shortcut: Ctrl + B to toggle sidebar
+    document.addEventListener('keydown', function(e) {
+        if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'B')) {
+            const targetTag = (e.target.tagName || '').toLowerCase();
+            if (targetTag !== 'input' && targetTag !== 'textarea' && targetTag !== 'select') {
+                e.preventDefault();
+                toggleSidebar();
+            }
+        }
+    });
+
+    // Handle window resize breakpoint
+    let resizeTimer;
+    window.addEventListener('resize', function() {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(function() {
+            if (isDesktop()) {
+                sidebar.classList.remove('show');
+                if (backdrop) backdrop.classList.remove('show');
+                document.body.classList.remove('sidebar-open');
+                if (isCollapsed()) {
+                    setSidebarCollapsed(true);
+                } else {
+                    setSidebarCollapsed(false);
+                }
+            } else {
+                updateSidebarTooltips();
+            }
+        }, 150);
+    });
+
+    updateSidebarTooltips();
+}
+window.initSidebarNavigation = initSidebarNavigation;
+
+/**
+ * Show tooltips for menu icons when sidebar is in collapsed mode
+ */
+function updateSidebarTooltips() {
+    if (typeof bootstrap === 'undefined' || !bootstrap.Tooltip) return;
+    const isDesktopCollapsed = window.innerWidth >= 992 && document.documentElement.classList.contains('sidebar-collapsed');
+
+    document.querySelectorAll('.app-sidebar [data-bs-toggle="tooltip"]').forEach(function(el) {
+        const instance = bootstrap.Tooltip.getInstance(el);
+        if (instance) instance.dispose();
+
+        if (isDesktopCollapsed) {
+            new bootstrap.Tooltip(el, {
+                boundary: 'window',
+                trigger: 'hover',
+                fallbackPlacements: ['right', 'bottom']
+            });
+        }
+    });
 }

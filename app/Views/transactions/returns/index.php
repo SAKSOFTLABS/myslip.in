@@ -102,3 +102,20 @@
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    function activateHashTab() {
+        const hash = window.location.hash;
+        if (hash) {
+            const trigger = document.querySelector(`a[href="${hash}"]`);
+            if (trigger) {
+                const tab = bootstrap.Tab.getOrCreateInstance(trigger);
+                tab.show();
+            }
+        }
+    }
+    activateHashTab();
+    window.addEventListener('hashchange', activateHashTab);
+});
+</script>
