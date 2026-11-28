@@ -73,6 +73,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
     const formEl = document.getElementById('registerForm');
     if (formEl) {
+        try {
+            localStorage.removeItem('myslip_fullscreen_locked');
+            sessionStorage.removeItem('myslip_auto_fullscreen');
+        } catch(e) {}
+
         formEl.addEventListener('submit', function(e) {
             const pass = document.getElementById('reg_password').value;
             const confirmPass = document.getElementById('reg_confirm_password').value;
@@ -82,16 +87,6 @@ document.addEventListener('DOMContentLoaded', function() {
                 document.getElementById('reg_confirm_password').focus();
                 return false;
             }
-            localStorage.setItem('myslip_fullscreen_locked', '1');
-            sessionStorage.setItem('myslip_auto_fullscreen', '1');
-            sessionStorage.removeItem('myslip_fullscreen_disabled');
-            try {
-                const el = document.documentElement;
-                const rfs = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen;
-                if (!document.fullscreenElement && rfs) {
-                    rfs.call(el).catch(function() {});
-                }
-            } catch(err) {}
         });
     }
 });

@@ -74,32 +74,21 @@
 <?php if (!\App\Core\Session::isSuperAdmin()): ?>
 <script>
 (function() {
-    // 1. Fullscreen Persistence Engine
-    function isFsLocked() {
-        return localStorage.getItem('myslip_fullscreen_locked') !== '0';
-    }
-
-    function requestFullscreen() {
-        if (!isFsLocked()) return;
-        if (!document.fullscreenElement) {
-            const el = document.documentElement;
-            const rfs = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen;
-            if (rfs) {
-                rfs.call(el).catch(function() {});
-            }
-        }
-    }
+    // 1. Manual Fullscreen Toggle (Auto-fullscreen disabled)
+    try {
+        localStorage.removeItem('myslip_fullscreen_locked');
+        sessionStorage.removeItem('myslip_auto_fullscreen');
+        sessionStorage.removeItem('myslip_fullscreen_disabled');
+    } catch(e) {}
 
     function toggleFullscreen() {
         if (!document.fullscreenElement) {
-            localStorage.setItem('myslip_fullscreen_locked', '1');
             const el = document.documentElement;
             const rfs = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen;
             if (rfs) {
                 rfs.call(el).catch(function() {});
             }
         } else {
-            localStorage.setItem('myslip_fullscreen_locked', '0');
             const efs = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
             if (efs) {
                 efs.call(document).catch(function() {});
@@ -117,11 +106,6 @@
         if (btn) {
             btn.title = isFs ? 'Exit Fullscreen' : 'Enter Fullscreen (F11)';
         }
-    }
-
-    // Default lock to active after login
-    if (localStorage.getItem('myslip_fullscreen_locked') === null) {
-        localStorage.setItem('myslip_fullscreen_locked', '1');
     }
 
     // 2. Seamless In-App Sidebar Navigation
@@ -212,9 +196,6 @@
 
             // 9. Dispatch DOMContentLoaded for newly loaded page listeners
             document.dispatchEvent(new Event('DOMContentLoaded'));
-
-            // 10. Maintain fullscreen
-            requestFullscreen();
             updateIcon();
         })
         .catch(function(err) {
@@ -231,17 +212,7 @@
     });
 
     document.addEventListener('DOMContentLoaded', function() {
-        requestFullscreen();
-
-        // Ensure user gestures anywhere on the screen enforce fullscreen if locked
-        function onUserInteraction() {
-            if (isFsLocked() && !document.fullscreenElement) {
-                requestFullscreen();
-            }
-        }
-        document.addEventListener('pointerdown', onUserInteraction, { passive: true });
-        document.addEventListener('click', onUserInteraction, { passive: true });
-        document.addEventListener('keydown', onUserInteraction, { passive: true });
+        updateIcon();
 
         // Delegate Click on Sidebar Menu Links & Navbar Links
         document.addEventListener('click', function(e) {

@@ -46,20 +46,9 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    const form = document.getElementById('loginForm');
-    if (form) {
-        form.addEventListener('submit', function() {
-            localStorage.setItem('myslip_fullscreen_locked', '1');
-            sessionStorage.setItem('myslip_auto_fullscreen', '1');
-            sessionStorage.removeItem('myslip_fullscreen_disabled');
-            try {
-                const el = document.documentElement;
-                const rfs = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen;
-                if (!document.fullscreenElement && rfs) {
-                    rfs.call(el).catch(function() {});
-                }
-            } catch(e) {}
-        });
-    }
+    try {
+        localStorage.removeItem('myslip_fullscreen_locked');
+        sessionStorage.removeItem('myslip_auto_fullscreen');
+    } catch(e) {}
 });
 </script>

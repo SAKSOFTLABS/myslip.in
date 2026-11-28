@@ -71,22 +71,19 @@ $isRegister = str_contains($requestUri, 'register') || str_contains($requestUri,
 <?php if ($isRegister): ?>
 <script>
 (function() {
-    function requestFullscreen() {
+    try {
+        localStorage.removeItem('myslip_fullscreen_locked');
+        sessionStorage.removeItem('myslip_auto_fullscreen');
+    } catch(e) {}
+
+    function toggleFullscreen() {
         if (!document.fullscreenElement) {
             const el = document.documentElement;
             const rfs = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen;
             if (rfs) {
                 rfs.call(el).catch(function() {});
             }
-        }
-    }
-
-    function toggleFullscreen() {
-        if (!document.fullscreenElement) {
-            localStorage.setItem('myslip_fullscreen_locked', '1');
-            requestFullscreen();
         } else {
-            localStorage.setItem('myslip_fullscreen_locked', '0');
             const efs = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
             if (efs) {
                 efs.call(document).catch(function() {});
@@ -102,17 +99,7 @@ $isRegister = str_contains($requestUri, 'register') || str_contains($requestUri,
     }
 
     document.addEventListener('DOMContentLoaded', function() {
-        // Attempt fullscreen on registration page
-        requestFullscreen();
-
-        // Trigger on first click or touch interaction
-        function onGesture() {
-            if (!document.fullscreenElement) {
-                requestFullscreen();
-            }
-        }
-        document.addEventListener('click', onGesture, { passive: true });
-        document.addEventListener('keydown', onGesture, { passive: true });
+        updateIcon();
 
         const btn = document.getElementById('btnAuthFs');
         if (btn) {
