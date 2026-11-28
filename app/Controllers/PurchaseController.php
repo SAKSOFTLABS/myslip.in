@@ -710,6 +710,14 @@ class PurchaseController extends Controller
                     ['comp_id' => $companyId, 'id' => $id]
                 );
 
+                // 6. Synchronize numbering series to highest remaining purchase number + 1
+                $highestRemaining = NumberingEngine::getHighestExistingNumber($companyId, (int)$purchase['financial_year_id'], 'purchase');
+                $db->execute(
+                    "UPDATE `numbering_series` SET `next_number` = :next_num 
+                     WHERE `company_id` = :comp_id AND `financial_year_id` = :fy_id AND `voucher_type` = 'purchase'",
+                    ['next_num' => $highestRemaining + 1, 'comp_id' => $companyId, 'fy_id' => (int)$purchase['financial_year_id']]
+                );
+
                 AuditLog::log('Purchase Deleted', 'Purchases', $id, ['purchase_number' => $purchase['purchase_number'], 'grand_total' => $purchase['grand_total']]);
             });
 

@@ -750,6 +750,14 @@ class SalesController extends Controller
                     ['comp_id' => $companyId, 'id' => $id]
                 );
 
+                // 6. Synchronize numbering series to highest remaining invoice number + 1
+                $highestRemaining = NumberingEngine::getHighestExistingNumber($companyId, (int)$sale['financial_year_id'], 'sale');
+                $db->execute(
+                    "UPDATE `numbering_series` SET `next_number` = :next_num 
+                     WHERE `company_id` = :comp_id AND `financial_year_id` = :fy_id AND `voucher_type` = 'sale'",
+                    ['next_num' => $highestRemaining + 1, 'comp_id' => $companyId, 'fy_id' => (int)$sale['financial_year_id']]
+                );
+
                 AuditLog::log('Invoice Deleted', 'Sales', $id, ['invoice_number' => $sale['invoice_number'], 'grand_total' => $sale['grand_total']]);
             });
 
