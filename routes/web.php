@@ -36,7 +36,6 @@ $saasMiddlewares = [AuthMiddleware::class, TenantMiddleware::class, Subscription
 
 // Dashboard
 Router::get('/dashboard', 'DashboardController@index', $saasMiddlewares);
-Router::get('/dashboard/stock-debug', 'DashboardController@stockDebug', $saasMiddlewares);
 
 // Items Master & Taxonomy
 Router::get('/items', 'ItemController@index', $saasMiddlewares);

@@ -154,32 +154,4 @@ class DashboardController extends Controller
             ]
         ]);
     }
-
-    public function stockDebug(): void
-    {
-        $companyId = Session::getCompanyId();
-        $db = Database::getInstance();
-        $movements = $db->fetchAll(
-            "SELECT sm.*, i.name as item_name 
-             FROM `stock_movements` sm 
-             LEFT JOIN `items` i ON sm.item_id = i.id 
-             WHERE sm.company_id = :comp_id 
-             ORDER BY sm.id ASC",
-            ['comp_id' => $companyId]
-        );
-        $items = $db->fetchAll(
-            "SELECT id, name, code, barcode, opening_stock, purchase_rate, selling_rate, is_deleted, status 
-             FROM `items` 
-             WHERE company_id = :comp_id AND (name LIKE '%Anabolic%' OR name LIKE '%Gibbon%' OR name LIKE '%Nitro-Tech%' OR is_deleted = 1)",
-            ['comp_id' => $companyId]
-        );
-        $this->json([
-            'movements' => $movements,
-            'items' => $items,
-            'items_count' => $db->fetchValue("SELECT COUNT(*) FROM `items` WHERE company_id = :comp_id", ['comp_id' => $companyId]),
-            'sales_count' => $db->fetchValue("SELECT COUNT(*) FROM `sales` WHERE company_id = :comp_id", ['comp_id' => $companyId]),
-            'purchases_count' => $db->fetchValue("SELECT COUNT(*) FROM `purchases` WHERE company_id = :comp_id", ['comp_id' => $companyId]),
-            'cancelled_sales' => $db->fetchAll("SELECT id, invoice_number, status, grand_total FROM `sales` WHERE company_id = :comp_id", ['comp_id' => $companyId]),
-        ]);
-    }
 }
