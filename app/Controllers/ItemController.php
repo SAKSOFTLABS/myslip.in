@@ -317,12 +317,85 @@ class ItemController extends Controller
 
     public function delete(int $id): void
     {
+        $companyId = Session::getCompanyId();
+        $db = Database::getInstance();
+
         $item = $this->itemModel->find($id);
-        if ($item) {
-            $this->itemModel->delete($id);
-            AuditLog::log('Item Deleted', 'Items', $id);
-            $this->flash('success', "Item [{$item['name']}] deleted successfully.");
+        if (!$item || (int)$item['company_id'] !== $companyId) {
+            $this->flash('danger', 'Item not found.');
+            $this->redirect('/items');
+            return;
         }
+
+        // Check if item is linked to active transactions
+        $reasons = [];
+
+        // 1. Sales Invoices
+        $salesCount = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `sales_items` si 
+             JOIN `sales` s ON si.sale_id = s.id 
+             WHERE si.item_id = :id AND si.company_id = :comp_id AND s.status != 'cancelled'",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($salesCount > 0) {
+            $reasons[] = "{$salesCount} Sales Invoice(s)";
+        }
+
+        // 2. Purchase Bills
+        $purchaseCount = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `purchase_items` pi 
+             JOIN `purchases` p ON pi.purchase_id = p.id 
+             WHERE pi.item_id = :id AND pi.company_id = :comp_id AND p.status != 'cancelled'",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($purchaseCount > 0) {
+            $reasons[] = "{$purchaseCount} Purchase Bill(s)";
+        }
+
+        // 3. Stock Movements (Inward/Outward movements)
+        $stockMovementsCount = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `stock_movements` 
+             WHERE `item_id` = :id AND `company_id` = :comp_id AND `is_cancelled` = 0",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($stockMovementsCount > 0) {
+            $reasons[] = "{$stockMovementsCount} Stock Movement(s)";
+        }
+
+        // 4. Returns (Sales / Purchase returns)
+        $returnCount = (int)$db->fetchValue(
+            "SELECT (
+                (SELECT COUNT(*) FROM `sales_return_items` WHERE item_id = :id1 AND company_id = :comp_id1) +
+                (SELECT COUNT(*) FROM `purchase_return_items` WHERE item_id = :id2 AND company_id = :comp_id2)
+             )",
+            ['id1' => $id, 'comp_id1' => $companyId, 'id2' => $id, 'comp_id2' => $companyId]
+        );
+        if ($returnCount > 0) {
+            $reasons[] = "{$returnCount} Return Voucher(s)";
+        }
+
+        // 5. Current Physical Stock on hand
+        $currentStock = (float)$db->fetchValue(
+            "SELECT COALESCE(SUM(qty_in - qty_out), 0) FROM `stock_movements` 
+             WHERE `item_id` = :id AND `company_id` = :comp_id AND `is_cancelled` = 0",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($currentStock > 0) {
+            $reasons[] = "Current Stock: {$currentStock} units";
+        }
+
+        if (!empty($reasons)) {
+            $this->flash(
+                'danger', 
+                "Cannot delete Item [{$item['name']}]. It is linked to active transactions: " . implode(', ', $reasons) . ". To preserve financial and tax audit integrity, items with transactions cannot be deleted."
+            );
+            $this->redirect('/items');
+            return;
+        }
+
+        $this->itemModel->delete($id);
+        AuditLog::log('Item Deleted', 'Items', $id);
+        $this->flash('success', "Item [{$item['name']}] deleted successfully.");
         $this->redirect('/items');
     }
 
@@ -400,6 +473,70 @@ class ItemController extends Controller
             ]);
             $this->flash('success', "Item group [{$name}] added.");
         }
+        $this->redirect('/units');
+    }
+
+    public function deleteUnit(int $id): void
+    {
+        $companyId = Session::getCompanyId();
+        $db = Database::getInstance();
+
+        $unit = $this->unitModel->find($id);
+        if (!$unit || (int)$unit['company_id'] !== $companyId) {
+            $this->flash('danger', 'Unit not found.');
+            $this->redirect('/units');
+            return;
+        }
+
+        if ($unit['is_system']) {
+            $this->flash('danger', 'Standard system measurement units cannot be deleted.');
+            $this->redirect('/units');
+            return;
+        }
+
+        // Check if any active items use this unit
+        $itemsCount = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `items` WHERE `unit_id` = :id AND `company_id` = :comp_id AND `is_deleted` = 0",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($itemsCount > 0) {
+            $this->flash('danger', "Cannot delete Unit [{$unit['short_name']}]. It is currently assigned to {$itemsCount} active item(s).");
+            $this->redirect('/units');
+            return;
+        }
+
+        $this->unitModel->delete($id);
+        AuditLog::log('Unit Deleted', 'Units', $id);
+        $this->flash('success', "Unit [{$unit['short_name']}] deleted successfully.");
+        $this->redirect('/units');
+    }
+
+    public function deleteGroup(int $id): void
+    {
+        $companyId = Session::getCompanyId();
+        $db = Database::getInstance();
+
+        $group = $this->groupModel->find($id);
+        if (!$group || (int)$group['company_id'] !== $companyId) {
+            $this->flash('danger', 'Item group not found.');
+            $this->redirect('/units');
+            return;
+        }
+
+        // Check if any active items use this group
+        $itemsCount = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `items` WHERE `group_id` = :id AND `company_id` = :comp_id AND `is_deleted` = 0",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($itemsCount > 0) {
+            $this->flash('danger', "Cannot delete Group [{$group['name']}]. It is currently assigned to {$itemsCount} active item(s).");
+            $this->redirect('/units');
+            return;
+        }
+
+        $this->groupModel->delete($id);
+        AuditLog::log('Item Group Deleted', 'Item Groups', $id);
+        $this->flash('success', "Item group [{$group['name']}] deleted successfully.");
         $this->redirect('/units');
     }
 }

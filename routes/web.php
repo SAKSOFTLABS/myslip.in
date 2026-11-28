@@ -49,7 +49,9 @@ Router::get('/items/search', 'ItemController@search', $saasMiddlewares);
 Router::get('/items/barcode/{code}', 'ItemController@findByBarcode', $saasMiddlewares);
 Router::get('/units', 'ItemController@units', $saasMiddlewares);
 Router::post('/units/store', 'ItemController@storeUnit', $saasMiddlewares);
+Router::get('/units/delete/{id}', 'ItemController@deleteUnit', $saasMiddlewares);
 Router::post('/groups/store', 'ItemController@storeGroup', $saasMiddlewares);
+Router::get('/groups/delete/{id}', 'ItemController@deleteGroup', $saasMiddlewares);
 
 // Customer Master
 Router::get('/customers', 'CustomerController@index', $saasMiddlewares);

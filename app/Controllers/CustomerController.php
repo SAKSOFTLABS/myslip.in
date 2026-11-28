@@ -285,12 +285,81 @@ class CustomerController extends Controller
 
     public function delete(int $id): void
     {
+        $companyId = Session::getCompanyId();
+        $db = Database::getInstance();
+
         $customer = $this->customerModel->find($id);
-        if ($customer) {
-            $this->customerModel->delete($id);
-            AuditLog::log('Customer Deleted', 'Customers', $id);
-            $this->flash('success', "Customer [{$customer['name']}] deleted.");
+        if (!$customer || (int)$customer['company_id'] !== $companyId) {
+            $this->flash('danger', 'Customer not found.');
+            $this->redirect('/customers');
+            return;
         }
+
+        $reasons = [];
+
+        // 1. Sales Invoices
+        $salesCount = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `sales` WHERE `customer_id` = :id AND `company_id` = :comp_id AND `status` != 'cancelled'",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($salesCount > 0) {
+            $reasons[] = "{$salesCount} Sales Invoice(s)";
+        }
+
+        // 2. Receipts
+        $receiptCount = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `receipts` WHERE `customer_id` = :id AND `company_id` = :comp_id AND `status` != 'cancelled'",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($receiptCount > 0) {
+            $reasons[] = "{$receiptCount} Payment Receipt(s)";
+        }
+
+        // 3. Sales Returns
+        $srCount = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `sales_returns` WHERE `customer_id` = :id AND `company_id` = :comp_id AND `status` != 'cancelled'",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($srCount > 0) {
+            $reasons[] = "{$srCount} Sales Return(s)";
+        }
+
+        // 4. Outstanding Balance
+        $balance = (float)$db->fetchValue(
+            "SELECT COALESCE(SUM(balance_amount), 0) FROM `sales` WHERE `customer_id` = :id AND `company_id` = :comp_id AND `status` = 'active'",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($balance > 0) {
+            $reasons[] = "Outstanding Balance of ₹ " . number_format($balance, 2);
+        }
+
+        // 5. Customer Ledger Entries
+        $custAccountId = $db->fetchValue(
+            "SELECT id FROM `accounts` WHERE `company_id` = :comp_id AND `account_name` = :name LIMIT 1",
+            ['comp_id' => $companyId, 'name' => $customer['name']]
+        );
+        if ($custAccountId) {
+            $ledgerCount = (int)$db->fetchValue(
+                "SELECT COUNT(*) FROM `ledger_entries` WHERE `account_id` = :acc_id AND `company_id` = :comp_id",
+                ['acc_id' => $custAccountId, 'comp_id' => $companyId]
+            );
+            if ($ledgerCount > 0) {
+                $reasons[] = "{$ledgerCount} Accounting Ledger Entry(ies)";
+            }
+        }
+
+        if (!empty($reasons)) {
+            $this->flash(
+                'danger',
+                "Cannot delete Customer [{$customer['name']}]. Active transactions exist: " . implode(', ', $reasons) . ". To preserve audit history, customers with transactions cannot be deleted."
+            );
+            $this->redirect('/customers');
+            return;
+        }
+
+        $this->customerModel->delete($id);
+        AuditLog::log('Customer Deleted', 'Customers', $id);
+        $this->flash('success', "Customer [{$customer['name']}] deleted successfully.");
         $this->redirect('/customers');
     }
 

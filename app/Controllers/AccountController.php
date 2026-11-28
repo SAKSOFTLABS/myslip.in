@@ -128,28 +128,71 @@ class AccountController extends Controller
 
     public function delete(int $id): void
     {
+        $companyId = Session::getCompanyId();
         $account = $this->accountModel->find($id);
-        if (!$account) {
+        if (!$account || (int)$account['company_id'] !== $companyId) {
             $this->flash('danger', 'Account not found.');
             $this->redirect('/accounts');
+            return;
         }
 
         if ($account['is_system']) {
             $this->flash('danger', 'System standard accounts cannot be deleted.');
             $this->redirect('/accounts');
+            return;
         }
 
-        // Check if account has ledger transactions
         $db = Database::getInstance();
-        $txCount = (int)$db->fetchValue("SELECT COUNT(*) FROM `ledger_entries` WHERE `account_id` = :id", ['id' => $id]);
+        $reasons = [];
+
+        // 1. Check ledger transactions
+        $txCount = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `ledger_entries` WHERE `account_id` = :id AND `company_id` = :comp_id",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
         if ($txCount > 0) {
-            $this->flash('danger', 'Cannot delete account because it contains posted transactions.');
+            $reasons[] = "{$txCount} General Ledger Posting(s)";
+        }
+
+        // 2. Check Receipts (deposit account)
+        $recCount = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `receipts` WHERE `deposit_account_id` = :id AND `company_id` = :comp_id",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($recCount > 0) {
+            $reasons[] = "{$recCount} Payment Receipt(s)";
+        }
+
+        // 3. Check Payments (paid from account)
+        $payCount = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `payments` WHERE `paid_from_account_id` = :id AND `company_id` = :comp_id",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($payCount > 0) {
+            $reasons[] = "{$payCount} Payment Voucher(s)";
+        }
+
+        // 4. Check Journal Entry Lines
+        $journalCount = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `journal_entries` WHERE `account_id` = :id AND `company_id` = :comp_id",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($journalCount > 0) {
+            $reasons[] = "{$journalCount} Journal Entry Line(s)";
+        }
+
+        if (!empty($reasons)) {
+            $this->flash(
+                'danger',
+                "Cannot delete Account [{$account['account_name']}]. Active transactions exist: " . implode(', ', $reasons) . ". To preserve financial integrity, accounts with transactions cannot be deleted."
+            );
             $this->redirect('/accounts');
+            return;
         }
 
         $this->accountModel->delete($id);
         AuditLog::log('Account Deleted', 'Accounts', $id);
-        $this->flash('success', "Account [{$account['account_name']}] deleted.");
+        $this->flash('success', "Account [{$account['account_name']}] deleted successfully.");
         $this->redirect('/accounts');
     }
 

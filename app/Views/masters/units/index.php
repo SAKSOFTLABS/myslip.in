@@ -41,6 +41,7 @@
                                 <th>Symbol</th>
                                 <th class="text-center">Decimals</th>
                                 <th class="text-center">Type</th>
+                                <th class="text-center">Action</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -53,6 +54,15 @@
                                         <span class="badge bg-<?= $u['is_system'] ? 'secondary' : 'primary' ?>-subtle text-<?= $u['is_system'] ? 'secondary' : 'primary' ?>">
                                             <?= $u['is_system'] ? 'Standard' : 'Custom' ?>
                                         </span>
+                                    </td>
+                                    <td class="text-center">
+                                        <?php if (!$u['is_system']): ?>
+                                            <a href="<?= url('/units/delete/' . $u['id']) ?>" class="btn btn-sm btn-outline-danger py-0 px-1" title="Delete Unit" onclick="return confirm('Delete this unit?')">
+                                                <i class="bi bi-trash"></i>
+                                            </a>
+                                        <?php else: ?>
+                                            <span class="text-muted small">-</span>
+                                        <?php endif; ?>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -94,17 +104,23 @@
                                 <th>Group Name</th>
                                 <th>Description</th>
                                 <th class="text-center">Status</th>
+                                <th class="text-center">Action</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php if (empty($groups)): ?>
-                                <tr><td colspan="3" class="text-center py-3 text-muted small">No custom groups created yet.</td></tr>
+                                <tr><td colspan="4" class="text-center py-3 text-muted small">No custom groups created yet.</td></tr>
                             <?php else: ?>
                                 <?php foreach ($groups as $g): ?>
                                     <tr>
                                         <td><strong><?= e($g['name']) ?></strong></td>
                                         <td><?= e($g['description'] ?: '-') ?></td>
                                         <td class="text-center"><span class="badge bg-success-subtle text-success">Active</span></td>
+                                        <td class="text-center">
+                                            <a href="<?= url('/groups/delete/' . $g['id']) ?>" class="btn btn-sm btn-outline-danger py-0 px-1" title="Delete Group" onclick="return confirm('Delete this group?')">
+                                                <i class="bi bi-trash"></i>
+                                            </a>
+                                        </td>
                                     </tr>
                                 <?php endforeach; ?>
                             <?php endif; ?>

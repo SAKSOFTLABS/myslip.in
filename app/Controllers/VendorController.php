@@ -283,12 +283,81 @@ class VendorController extends Controller
 
     public function delete(int $id): void
     {
+        $companyId = Session::getCompanyId();
+        $db = Database::getInstance();
+
         $vendor = $this->vendorModel->find($id);
-        if ($vendor) {
-            $this->vendorModel->delete($id);
-            AuditLog::log('Vendor Deleted', 'Vendors', $id);
-            $this->flash('success', "Vendor [{$vendor['name']}] deleted.");
+        if (!$vendor || (int)$vendor['company_id'] !== $companyId) {
+            $this->flash('danger', 'Vendor not found.');
+            $this->redirect('/vendors');
+            return;
         }
+
+        $reasons = [];
+
+        // 1. Purchase Bills
+        $purCount = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `purchases` WHERE `vendor_id` = :id AND `company_id` = :comp_id AND `status` != 'cancelled'",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($purCount > 0) {
+            $reasons[] = "{$purCount} Purchase Bill(s)";
+        }
+
+        // 2. Payments
+        $payCount = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `payments` WHERE `vendor_id` = :id AND `company_id` = :comp_id AND `status` != 'cancelled'",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($payCount > 0) {
+            $reasons[] = "{$payCount} Payment Voucher(s)";
+        }
+
+        // 3. Purchase Returns
+        $prCount = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `purchase_returns` WHERE `vendor_id` = :id AND `company_id` = :comp_id AND `status` != 'cancelled'",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($prCount > 0) {
+            $reasons[] = "{$prCount} Purchase Return(s)";
+        }
+
+        // 4. Outstanding Payable
+        $balance = (float)$db->fetchValue(
+            "SELECT COALESCE(SUM(balance_amount), 0) FROM `purchases` WHERE `vendor_id` = :id AND `company_id` = :comp_id AND `status` = 'active'",
+            ['id' => $id, 'comp_id' => $companyId]
+        );
+        if ($balance > 0) {
+            $reasons[] = "Outstanding Payable of ₹ " . number_format($balance, 2);
+        }
+
+        // 5. Vendor Ledger Entries
+        $vendAccountId = $db->fetchValue(
+            "SELECT id FROM `accounts` WHERE `company_id` = :comp_id AND `account_name` = :name LIMIT 1",
+            ['comp_id' => $companyId, 'name' => $vendor['name']]
+        );
+        if ($vendAccountId) {
+            $ledgerCount = (int)$db->fetchValue(
+                "SELECT COUNT(*) FROM `ledger_entries` WHERE `account_id` = :acc_id AND `company_id` = :comp_id",
+                ['acc_id' => $vendAccountId, 'comp_id' => $companyId]
+            );
+            if ($ledgerCount > 0) {
+                $reasons[] = "{$ledgerCount} Accounting Ledger Entry(ies)";
+            }
+        }
+
+        if (!empty($reasons)) {
+            $this->flash(
+                'danger',
+                "Cannot delete Vendor [{$vendor['name']}]. Active transactions exist: " . implode(', ', $reasons) . ". To preserve audit history, vendors with transactions cannot be deleted."
+            );
+            $this->redirect('/vendors');
+            return;
+        }
+
+        $this->vendorModel->delete($id);
+        AuditLog::log('Vendor Deleted', 'Vendors', $id);
+        $this->flash('success', "Vendor [{$vendor['name']}] deleted successfully.");
         $this->redirect('/vendors');
     }
 
