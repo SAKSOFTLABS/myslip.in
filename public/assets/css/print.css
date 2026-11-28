@@ -46,6 +46,8 @@
         width: 100% !important;
     }
 
+    #invoiceScalerContainer,
+    #invoiceBoxWrapper,
     .print-preview-wrapper,
     .invoice-scaler-container,
     .invoice-box-wrapper {
@@ -57,16 +59,22 @@
         max-width: 100% !important;
         width: 100% !important;
         height: auto !important;
+        min-height: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+        transform: none !important;
+        -webkit-transform: none !important;
+        transform-origin: 0 0 !important;
         overflow: visible !important;
     }
 
-    /* Standard A4 Page Setup (8mm margin: exact full paper fit on all printers) */
+    /* Standard Page Setup: zero browser margins to allow true 100% paper fit */
     @page {
         size: A4 portrait;
-        margin: 8mm;
+        margin: 0;
     }
 
-    /* All A4 Invoices: Exact physical A4 Paper Fit (full printable width & 280mm printable height) */
+    /* All A4 Invoices: Exact physical A4 Paper Fit (210mm x 295mm) with standard 10mm 12mm internal margins */
     .invoice-a4-box,
     .invoice-classic-gst,
     .invoice-a4-fullheight,
@@ -76,24 +84,26 @@
     .invoice-modern-blue,
     .invoice-wholesale-grid,
     .print-container {
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        height: 280mm !important;
-        min-height: 280mm !important;
-        max-height: 280mm !important;
-        margin: 0 !important;
-        padding: 0 !important;
+        width: 210mm !important;
+        max-width: 210mm !important;
+        min-width: 210mm !important;
+        height: 295mm !important;
+        min-height: 295mm !important;
+        max-height: 297mm !important;
+        margin: 0 auto !important;
+        padding: 10mm 12mm !important;
         box-sizing: border-box !important;
         background: #ffffff !important;
         box-shadow: none !important;
         border: none !important;
         transform: none !important;
+        -webkit-transform: none !important;
         display: flex !important;
         flex-direction: column !important;
         justify-content: space-between !important;
         page-break-after: avoid !important;
         page-break-inside: avoid !important;
+        page-break-before: avoid !important;
     }
 
     /* Standard A5 Page Setup */
@@ -103,10 +113,19 @@
         width: 148mm !important;
         max-width: 148mm !important;
         min-width: 148mm !important;
-        min-height: 210mm !important;
-        height: 210mm !important;
+        height: 208mm !important;
+        min-height: 208mm !important;
+        max-height: 210mm !important;
+        margin: 0 auto !important;
         padding: 8mm 10mm !important;
-        font-size: 11px !important;
+        box-sizing: border-box !important;
+        background: #ffffff !important;
+        box-shadow: none !important;
+        border: none !important;
+        transform: none !important;
+        -webkit-transform: none !important;
+        page-break-after: avoid !important;
+        page-break-inside: avoid !important;
     }
 
     /* 3-Inch Thermal Printer Setup (80mm) */

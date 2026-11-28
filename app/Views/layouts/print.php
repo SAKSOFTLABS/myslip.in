@@ -12,10 +12,10 @@
 
     <style>
     @media print {
-        /* Force perfect Paper Fit for A4 / A5 / Thermal */
+        /* Standard Page Setup: zero browser margins to allow true 100% paper fit */
         @page {
             size: <?= (!empty($format) && $format === 'thermal') ? 'auto' : ((!empty($format) && strtolower($format) === 'a5') ? 'A5 portrait' : 'A4 portrait') ?>;
-            margin: <?= (!empty($format) && $format === 'thermal') ? '0' : '8mm' ?>;
+            margin: 0;
         }
 
         html,
@@ -34,6 +34,9 @@
             overflow: visible !important;
         }
 
+        /* Screen wrappers must have zero transform, zero margins, full printable dimensions */
+        #invoiceScalerContainer,
+        #invoiceBoxWrapper,
         .print-preview-wrapper,
         .invoice-scaler-container,
         .invoice-box-wrapper {
@@ -45,10 +48,16 @@
             max-width: 100% !important;
             width: 100% !important;
             height: auto !important;
+            min-height: 0 !important;
+            border: none !important;
+            box-shadow: none !important;
+            transform: none !important;
+            -webkit-transform: none !important;
+            transform-origin: 0 0 !important;
             overflow: visible !important;
         }
 
-        /* 100% Paper Fit: full printable width & full printable height (280mm) with zero void at bottom */
+        /* 100% Paper Fit: full printable width & full printable height (295mm) matching screen preview & PDF */
         .invoice-a4-box,
         .invoice-classic-gst,
         .invoice-a4-fullheight,
@@ -58,24 +67,73 @@
         .invoice-modern-blue,
         .invoice-wholesale-grid,
         .print-container {
-            width: 100% !important;
-            max-width: 100% !important;
-            min-width: 0 !important;
-            height: 280mm !important;
-            min-height: 280mm !important;
-            max-height: 280mm !important;
-            margin: 0 !important;
-            padding: 0 !important;
+            width: 210mm !important;
+            max-width: 210mm !important;
+            min-width: 210mm !important;
+            height: 295mm !important;
+            min-height: 295mm !important;
+            max-height: 297mm !important;
+            margin: 0 auto !important;
+            padding: 10mm 12mm !important;
             box-sizing: border-box !important;
             background: #ffffff !important;
             box-shadow: none !important;
             border: none !important;
             transform: none !important;
+            -webkit-transform: none !important;
             display: flex !important;
             flex-direction: column !important;
             justify-content: space-between !important;
             page-break-after: avoid !important;
             page-break-inside: avoid !important;
+            page-break-before: avoid !important;
+        }
+
+        /* Standard A5 Page Setup */
+        .invoice-a5-box,
+        .invoice-retail-a5,
+        .format-a5 {
+            width: 148mm !important;
+            max-width: 148mm !important;
+            min-width: 148mm !important;
+            height: 208mm !important;
+            min-height: 208mm !important;
+            max-height: 210mm !important;
+            margin: 0 auto !important;
+            padding: 8mm 10mm !important;
+            box-sizing: border-box !important;
+            background: #ffffff !important;
+            box-shadow: none !important;
+            border: none !important;
+            transform: none !important;
+            -webkit-transform: none !important;
+            page-break-after: avoid !important;
+            page-break-inside: avoid !important;
+        }
+
+        /* 3-Inch Thermal Printer Setup (80mm) */
+        .format-thermal,
+        .invoice-thermal-box,
+        .thermal-receipt-80mm {
+            width: 78mm !important;
+            max-width: 78mm !important;
+            min-height: auto !important;
+            height: auto !important;
+            font-family: 'Courier New', Courier, monospace !important;
+            font-size: 11px !important;
+            line-height: 1.25 !important;
+            margin: 0 auto !important;
+            padding: 2mm !important;
+            page-break-after: avoid !important;
+            page-break-inside: avoid !important;
+        }
+
+        .thermal-receipt-58mm {
+            width: 56mm !important;
+            max-width: 56mm !important;
+            font-size: 10px !important;
+            margin: 0 auto !important;
+            padding: 1mm !important;
         }
 
         .classic-table-wrapper,
@@ -90,6 +148,7 @@
         .a4-items-table {
             height: 100% !important;
             flex-grow: 1 !important;
+            width: 100% !important;
         }
 
         .classic-gst-table tbody tr.spacer-row td,
@@ -133,7 +192,7 @@
         <button type="button" class="btn btn-sm btn-outline-light d-md-none fw-semibold" id="zoomToggleBtn" onclick="toggleMobileZoom()" title="Toggle View Size">
             <i class="bi bi-aspect-ratio me-1"></i> <span id="zoomToggleText">100%</span>
         </button>
-        <button type="button" class="btn btn-sm btn-light fw-semibold" onclick="window.print()">
+        <button type="button" class="btn btn-sm btn-light fw-semibold" onclick="prepareAndPrint()">
             <i class="bi bi-printer me-1"></i> <?= !empty($isPublicView) ? 'Print / PDF' : 'Print Invoice (Ctrl + P)' ?>
         </button>
         <button type="button" id="btnDownloadInvoice" class="btn btn-sm btn-primary fw-semibold" onclick="downloadInvoicePDF()" title="Directly download invoice as PDF">
@@ -374,6 +433,43 @@ function sendToWhatsApp(phone) {
     window.open(whatsappUrl, '_blank');
 }
 
+function resetPrintScaling() {
+    const wrapper = document.getElementById('invoiceBoxWrapper');
+    const container = document.getElementById('invoiceScalerContainer');
+    if (wrapper) {
+        wrapper.style.transform = 'none';
+        wrapper.style.webkitTransform = 'none';
+        wrapper.style.width = '';
+        wrapper.style.minWidth = '';
+        wrapper.style.transformOrigin = '';
+    }
+    if (container) {
+        container.style.width = '';
+        container.style.height = '';
+        container.style.overflow = 'visible';
+    }
+}
+
+function prepareAndPrint() {
+    resetPrintScaling();
+    window.print();
+}
+
+// Reset scaling before browser prints (including Ctrl+P)
+window.addEventListener('beforeprint', () => {
+    resetPrintScaling();
+});
+
+window.addEventListener('afterprint', () => {
+    applyMobileA4Scaling();
+});
+
+document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P')) {
+        resetPrintScaling();
+    }
+});
+
 function downloadInvoicePDF() {
     const element = document.querySelector('.invoice-a4-box, .print-container');
     if (!element) return;
@@ -389,7 +485,7 @@ function downloadInvoicePDF() {
     }
 
     if (typeof html2pdf === 'undefined') {
-        window.print();
+        prepareAndPrint();
         if (btn) {
             btn.disabled = false;
             btn.innerHTML = originalHtml;
@@ -399,8 +495,13 @@ function downloadInvoicePDF() {
 
     // Reset transform on wrapper during PDF capture so canvas captures pristine unscaled A4
     const wrapper = document.getElementById('invoiceBoxWrapper');
+    const container = document.getElementById('invoiceScalerContainer');
     const prevTransform = wrapper ? wrapper.style.transform : '';
-    if (wrapper) wrapper.style.transform = 'none';
+    const prevWidth = wrapper ? wrapper.style.width : '';
+    const prevContainerWidth = container ? container.style.width : '';
+    const prevContainerHeight = container ? container.style.height : '';
+
+    resetPrintScaling();
 
     const opt = {
         margin:       [0, 0, 0, 0],
@@ -411,19 +512,33 @@ function downloadInvoicePDF() {
     };
 
     html2pdf().set(opt).from(element).save().then(() => {
-        if (wrapper) wrapper.style.transform = prevTransform;
+        if (wrapper) {
+            wrapper.style.transform = prevTransform;
+            wrapper.style.width = prevWidth;
+        }
+        if (container) {
+            container.style.width = prevContainerWidth;
+            container.style.height = prevContainerHeight;
+        }
         if (btn) {
             btn.disabled = false;
             btn.innerHTML = originalHtml;
         }
     }).catch(err => {
         console.error('PDF generation error:', err);
-        if (wrapper) wrapper.style.transform = prevTransform;
+        if (wrapper) {
+            wrapper.style.transform = prevTransform;
+            wrapper.style.width = prevWidth;
+        }
+        if (container) {
+            container.style.width = prevContainerWidth;
+            container.style.height = prevContainerHeight;
+        }
         if (btn) {
             btn.disabled = false;
             btn.innerHTML = originalHtml;
         }
-        window.print();
+        prepareAndPrint();
     });
 }
 
@@ -431,6 +546,9 @@ function downloadInvoicePDF() {
 let isFitScreen = true;
 
 function applyMobileA4Scaling() {
+    if (window.matchMedia && window.matchMedia('print').matches) {
+        return;
+    }
     const scalerContainer = document.getElementById('invoiceScalerContainer');
     const invoiceWrapper = document.getElementById('invoiceBoxWrapper');
     const zoomText = document.getElementById('zoomToggleText');

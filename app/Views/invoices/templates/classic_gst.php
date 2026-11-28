@@ -88,25 +88,28 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
 @media print {
     @page {
         size: A4 portrait;
-        margin: 8mm;
+        margin: 0;
     }
     .invoice-classic-gst {
-        height: 280mm !important;
-        min-height: 280mm !important;
-        max-height: 280mm !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        padding: 0 !important;
-        margin: 0 !important;
+        width: 210mm !important;
+        max-width: 210mm !important;
+        min-width: 210mm !important;
+        height: 295mm !important;
+        min-height: 295mm !important;
+        max-height: 297mm !important;
+        padding: 10mm 12mm !important;
+        margin: 0 auto !important;
         box-shadow: none !important;
         border: none !important;
         box-sizing: border-box !important;
+        transform: none !important;
+        -webkit-transform: none !important;
         display: flex !important;
         flex-direction: column !important;
         justify-content: space-between !important;
         page-break-after: avoid !important;
         page-break-inside: avoid !important;
+        page-break-before: avoid !important;
     }
     .classic-table-wrapper {
         flex-grow: 1 !important;
@@ -117,6 +120,7 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
     .classic-gst-table {
         height: 100% !important;
         flex-grow: 1 !important;
+        width: 100% !important;
     }
     .classic-gst-table tbody tr.spacer-row td {
         height: 100% !important;
@@ -132,7 +136,7 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
 }
 </style>
 
-<div class="invoice-a4-box print-container invoice-classic-gst p-4 bg-white">
+<div class="invoice-a4-box print-container invoice-classic-gst bg-white">
     <!-- TOP SECTION: HEADER & CUSTOMER DETAILS -->
     <div class="classic-top-section">
         <!-- Invoice Header -->
