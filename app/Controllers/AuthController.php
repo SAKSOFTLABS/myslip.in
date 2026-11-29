@@ -8,6 +8,7 @@ use App\Core\Database;
 use App\Models\User;
 use App\Models\Company;
 use App\Models\AuditLog;
+use App\Services\MailService;
 
 class AuthController extends Controller
 {
@@ -174,7 +175,10 @@ class AuthController extends Controller
         Session::login($user);
         AuditLog::log('User Registered', 'Auth', $userId);
 
-        $this->flash('success', 'Your account has been created! Please configure your company details.');
+        // Send Welcome Email to newly registered tenant via SMTP
+        MailService::sendWelcomeEmail($user);
+
+        $this->flash('success', 'Your account has been created! A welcome email has been sent to your registered address. Please configure your company details.');
         $this->redirect('/company/create');
     }
 
@@ -198,21 +202,129 @@ class AuthController extends Controller
     public function sendResetLink(): void
     {
         $this->validateCsrf();
-        $email = trim($this->request->input('email', ''));
+        $email = strtolower(trim($this->request->input('email', '')));
+
+        if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $this->flash('danger', 'Please enter a valid email address.');
+            $this->redirect('/forgot-password');
+        }
 
         $user = $this->userModel->findByEmail($email);
         if ($user) {
-            $token = Security::randomToken(32);
             $db = Database::getInstance();
+            
+            // Invalidate any older pending tokens for this email
+            $db->execute("DELETE FROM `password_resets` WHERE `email` = :email", ['email' => $email]);
+
+            $token = Security::randomToken(32);
             $db->execute("INSERT INTO `password_resets` (`email`, `token`, `expires_at`) VALUES (:email, :token, DATE_ADD(NOW(), INTERVAL 1 HOUR))", [
                 'email' => $email,
                 'token' => $token
             ]);
-            $this->flash('success', 'Password reset instructions have been simulated. Reset Token: ' . $token);
+
+            $resetUrl = url('/reset-password?token=' . $token . '&email=' . urlencode($email));
+            $mailSent = MailService::sendPasswordResetEmail($user['email'], $user['full_name'], $resetUrl, 60);
+
+            AuditLog::log('Password Reset Requested', 'Auth', (int)$user['id']);
+
+            if ($mailSent) {
+                $this->flash('success', 'Password reset instructions have been sent to your email (' . htmlspecialchars($email) . '). Please check your inbox and spam folder.');
+            } else {
+                $this->flash('warning', 'A password reset token was generated, but there was an issue sending the email. Please contact support@myslip.in.');
+            }
         } else {
-            $this->flash('info', 'If your email is registered, you will receive reset instructions.');
+            // Generic security response to prevent user enumeration
+            $this->flash('info', 'If your email is registered with us, a password reset link has been sent. Please check your inbox and spam folder.');
         }
 
+        $this->redirect('/forgot-password');
+    }
+
+    public function showResetPassword(): void
+    {
+        $token = trim($this->request->input('token', ''));
+        $email = strtolower(trim($this->request->input('email', '')));
+
+        if (empty($token) || empty($email)) {
+            $this->flash('danger', 'Invalid or missing password reset link. Please request a new one.');
+            $this->redirect('/forgot-password');
+        }
+
+        $db = Database::getInstance();
+        $reset = $db->fetchOne(
+            "SELECT * FROM `password_resets` WHERE `email` = :email AND `token` = :token AND `expires_at` >= NOW() LIMIT 1",
+            ['email' => $email, 'token' => $token]
+        );
+
+        if (!$reset) {
+            $this->flash('danger', 'This password reset link is invalid or has expired. Please request a new one.');
+            $this->redirect('/forgot-password');
+        }
+
+        $this->view('auth.reset_password', [
+            'pageTitle' => 'Reset Password',
+            'token' => $token,
+            'email' => $email
+        ], 'auth');
+    }
+
+    public function resetPassword(): void
+    {
+        $this->validateCsrf();
+
+        $token = trim($this->request->input('token', ''));
+        $email = strtolower(trim($this->request->input('email', '')));
+        $password = $this->request->input('password', '');
+        $confirmPassword = $this->request->input('confirm_password', '');
+
+        if (empty($token) || empty($email)) {
+            $this->flash('danger', 'Invalid password reset request.');
+            $this->redirect('/forgot-password');
+        }
+
+        if (strlen($password) < 6) {
+            $this->flash('danger', 'Password must be at least 6 characters long.');
+            $this->redirect('/reset-password?token=' . urlencode($token) . '&email=' . urlencode($email));
+        }
+
+        if ($password !== $confirmPassword) {
+            $this->flash('danger', 'Passwords do not match. Please re-enter.');
+            $this->redirect('/reset-password?token=' . urlencode($token) . '&email=' . urlencode($email));
+        }
+
+        $db = Database::getInstance();
+        $reset = $db->fetchOne(
+            "SELECT * FROM `password_resets` WHERE `email` = :email AND `token` = :token AND `expires_at` >= NOW() LIMIT 1",
+            ['email' => $email, 'token' => $token]
+        );
+
+        if (!$reset) {
+            $this->flash('danger', 'This password reset link is invalid or has expired. Please request a new one.');
+            $this->redirect('/forgot-password');
+        }
+
+        $user = $this->userModel->findByEmail($email);
+        if (!$user) {
+            $this->flash('danger', 'User account not found.');
+            $this->redirect('/forgot-password');
+        }
+
+        // Update user password hash
+        $db->execute("UPDATE `users` SET `password_hash` = :hash WHERE `id` = :id", [
+            'hash' => Security::hashPassword($password),
+            'id' => $user['id']
+        ]);
+
+        // Remove all reset tokens for this email
+        $db->execute("DELETE FROM `password_resets` WHERE `email` = :email", ['email' => $email]);
+
+        // Audit log
+        AuditLog::log('Password Reset Completed', 'Auth', (int)$user['id']);
+
+        // Send security notification email
+        MailService::sendPasswordChangedNotification($user['email'], $user['full_name']);
+
+        $this->flash('success', 'Your password has been reset successfully! You can now log in with your new password.');
         $this->redirect('/login');
     }
 }

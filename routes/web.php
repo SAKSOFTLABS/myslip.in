@@ -16,6 +16,8 @@ Router::post('/register', 'AuthController@register');
 Router::get('/logout', 'AuthController@logout');
 Router::get('/forgot-password', 'AuthController@showForgotPassword');
 Router::post('/forgot-password', 'AuthController@forgotPassword');
+Router::get('/reset-password', 'AuthController@showResetPassword');
+Router::post('/reset-password', 'AuthController@resetPassword');
 Router::get('/invoices/view/{id}', 'InvoicePrintController@publicView');
 Router::get('/download', 'LandingController@downloadApp');
 Router::get('/download/app', 'LandingController@downloadApp');
