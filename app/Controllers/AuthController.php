@@ -61,7 +61,7 @@ class AuthController extends Controller
 
         if ($user['is_super_admin']) {
             $this->flash('success', 'Welcome back, Super Admin!');
-            $this->redirect('/admin');
+            $this->redirect('/sakadmin');
         }
 
         // Resolve Tenant

@@ -171,40 +171,55 @@ Router::get('/subscription/plans', 'SubscriptionController@index', [AuthMiddlewa
 Router::post('/subscription/upgrade/{id}', 'SubscriptionController@upgrade', [AuthMiddleware::class, TenantMiddleware::class]);
 
 // -------------------------------------------------------------
-// 4. SUPER ADMIN PORTAL (/admin)
+// 4. SUPER ADMIN PORTAL (/sakadmin)
 // -------------------------------------------------------------
 $superAdminMiddlewares = [AuthMiddleware::class, SuperAdminMiddleware::class];
 
-Router::get('/admin', 'SuperAdminController@dashboard', $superAdminMiddlewares);
-Router::get('/admin/dashboard', 'SuperAdminController@dashboard', $superAdminMiddlewares);
-Router::get('/admin/companies', 'SuperAdminController@companies', $superAdminMiddlewares);
-Router::post('/admin/companies/toggle/{id}', 'SuperAdminController@toggleCompanyStatus', $superAdminMiddlewares);
-Router::post('/admin/companies/delete/{id}', 'SuperAdminController@deleteCompany', $superAdminMiddlewares);
-Router::get('/admin/plans', 'SuperAdminController@plans', $superAdminMiddlewares);
-Router::post('/admin/plans/update/{id}', 'SuperAdminController@updatePlan', $superAdminMiddlewares);
-Router::get('/admin/users', 'SuperAdminController@users', $superAdminMiddlewares);
-Router::get('/admin/logs', 'SuperAdminController@logs', $superAdminMiddlewares);
+Router::get('/sakadmin', 'SuperAdminController@dashboard', $superAdminMiddlewares);
+Router::get('/sakadmin/dashboard', 'SuperAdminController@dashboard', $superAdminMiddlewares);
+Router::get('/sakadmin/companies', 'SuperAdminController@companies', $superAdminMiddlewares);
+Router::post('/sakadmin/companies/toggle/{id}', 'SuperAdminController@toggleCompanyStatus', $superAdminMiddlewares);
+Router::post('/sakadmin/companies/delete/{id}', 'SuperAdminController@deleteCompany', $superAdminMiddlewares);
+Router::post('/sakadmin/companies/subscription/{id}', 'SuperAdminController@updateCompanySubscription', $superAdminMiddlewares);
+Router::get('/sakadmin/plans', 'SuperAdminController@plans', $superAdminMiddlewares);
+Router::post('/sakadmin/plans/update/{id}', 'SuperAdminController@updatePlan', $superAdminMiddlewares);
+Router::get('/sakadmin/users', 'SuperAdminController@users', $superAdminMiddlewares);
+Router::get('/sakadmin/logs', 'SuperAdminController@logs', $superAdminMiddlewares);
 
 // Super Admin Bill Design Management
-Router::get('/admin/bill-designs', 'SuperAdminBillDesignController@index', $superAdminMiddlewares);
-Router::get('/admin/bill-designs/create', 'SuperAdminBillDesignController@create', $superAdminMiddlewares);
-Router::post('/admin/bill-designs/store', 'SuperAdminBillDesignController@store', $superAdminMiddlewares);
-Router::get('/admin/bill-designs/edit/{id}', 'SuperAdminBillDesignController@edit', $superAdminMiddlewares);
-Router::post('/admin/bill-designs/update/{id}', 'SuperAdminBillDesignController@update', $superAdminMiddlewares);
-Router::post('/admin/bill-designs/publish/{id}', 'SuperAdminBillDesignController@publish', $superAdminMiddlewares);
-Router::post('/admin/bill-designs/unpublish/{id}', 'SuperAdminBillDesignController@unpublish', $superAdminMiddlewares);
-Router::post('/admin/bill-designs/archive/{id}', 'SuperAdminBillDesignController@archive', $superAdminMiddlewares);
-Router::post('/admin/bill-designs/duplicate/{id}', 'SuperAdminBillDesignController@duplicate', $superAdminMiddlewares);
-Router::get('/admin/bill-designs/preview/{id}', 'SuperAdminBillDesignController@preview', $superAdminMiddlewares);
+Router::get('/sakadmin/bill-designs', 'SuperAdminBillDesignController@index', $superAdminMiddlewares);
+Router::get('/sakadmin/bill-designs/create', 'SuperAdminBillDesignController@create', $superAdminMiddlewares);
+Router::post('/sakadmin/bill-designs/store', 'SuperAdminBillDesignController@store', $superAdminMiddlewares);
+Router::get('/sakadmin/bill-designs/edit/{id}', 'SuperAdminBillDesignController@edit', $superAdminMiddlewares);
+Router::post('/sakadmin/bill-designs/update/{id}', 'SuperAdminBillDesignController@update', $superAdminMiddlewares);
+Router::post('/sakadmin/bill-designs/publish/{id}', 'SuperAdminBillDesignController@publish', $superAdminMiddlewares);
+Router::post('/sakadmin/bill-designs/unpublish/{id}', 'SuperAdminBillDesignController@unpublish', $superAdminMiddlewares);
+Router::post('/sakadmin/bill-designs/archive/{id}', 'SuperAdminBillDesignController@archive', $superAdminMiddlewares);
+Router::post('/sakadmin/bill-designs/duplicate/{id}', 'SuperAdminBillDesignController@duplicate', $superAdminMiddlewares);
+Router::get('/sakadmin/bill-designs/preview/{id}', 'SuperAdminBillDesignController@preview', $superAdminMiddlewares);
 
 // Super Admin Company Entitlements (Manual Paid Design Access Grant & Revoke)
-Router::get('/admin/bill-designs/entitlements', 'SuperAdminBillDesignController@entitlements', $superAdminMiddlewares);
-Router::post('/admin/bill-designs/entitlements/grant', 'SuperAdminBillDesignController@grantAccess', $superAdminMiddlewares);
-Router::post('/admin/bill-designs/entitlements/revoke/{id}', 'SuperAdminBillDesignController@revokeAccess', $superAdminMiddlewares);
+Router::get('/sakadmin/bill-designs/entitlements', 'SuperAdminBillDesignController@entitlements', $superAdminMiddlewares);
+Router::post('/sakadmin/bill-designs/entitlements/grant', 'SuperAdminBillDesignController@grantAccess', $superAdminMiddlewares);
+Router::post('/sakadmin/bill-designs/entitlements/revoke/{id}', 'SuperAdminBillDesignController@revokeAccess', $superAdminMiddlewares);
 
 // Super Admin WhatsApp Enquiry Settings
-Router::get('/admin/bill-designs/settings', 'SuperAdminBillDesignController@whatsappSettings', $superAdminMiddlewares);
-Router::post('/admin/bill-designs/settings', 'SuperAdminBillDesignController@updateWhatsappSettings', $superAdminMiddlewares);
+Router::get('/sakadmin/bill-designs/settings', 'SuperAdminBillDesignController@whatsappSettings', $superAdminMiddlewares);
+Router::post('/sakadmin/bill-designs/settings', 'SuperAdminBillDesignController@updateWhatsappSettings', $superAdminMiddlewares);
+
+// Legacy /admin route redirects to /sakadmin
+Router::get('/admin', function() {
+    \App\Core\Response::redirect('/sakadmin');
+});
+Router::get('/admin/{p1}', function($p1) {
+    \App\Core\Response::redirect('/sakadmin/' . $p1);
+});
+Router::get('/admin/{p1}/{p2}', function($p1, $p2) {
+    \App\Core\Response::redirect('/sakadmin/' . $p1 . '/' . $p2);
+});
+Router::get('/admin/{p1}/{p2}/{p3}', function($p1, $p2, $p3) {
+    \App\Core\Response::redirect('/sakadmin/' . $p1 . '/' . $p2 . '/' . $p3);
+});
 
 // Super Admin Bill Design APIs
 Router::post('/api/admin/bill-designs', 'BillDesignApiController@adminStore', $superAdminMiddlewares);
@@ -218,3 +233,16 @@ Router::post('/api/admin/company-template-access/grant', 'BillDesignApiControlle
 Router::post('/api/admin/company-template-access/revoke', 'BillDesignApiController@adminRevokeAccess', $superAdminMiddlewares);
 Router::get('/api/admin/company-template-access', 'BillDesignApiController@adminEntitlements', $superAdminMiddlewares);
 Router::post('/api/admin/bill-design-settings', 'BillDesignApiController@adminSaveSettings', $superAdminMiddlewares);
+
+// API aliases for /api/sakadmin
+Router::post('/api/sakadmin/bill-designs', 'BillDesignApiController@adminStore', $superAdminMiddlewares);
+Router::put('/api/sakadmin/bill-designs/{id}', 'BillDesignApiController@adminUpdate', $superAdminMiddlewares);
+Router::post('/api/sakadmin/bill-designs/{id}', 'BillDesignApiController@adminUpdate', $superAdminMiddlewares);
+Router::post('/api/sakadmin/bill-designs/{id}/publish', 'BillDesignApiController@adminPublish', $superAdminMiddlewares);
+Router::post('/api/sakadmin/bill-designs/{id}/unpublish', 'BillDesignApiController@adminUnpublish', $superAdminMiddlewares);
+Router::post('/api/sakadmin/bill-designs/{id}/archive', 'BillDesignApiController@adminArchive', $superAdminMiddlewares);
+Router::post('/api/sakadmin/bill-designs/{id}/duplicate', 'BillDesignApiController@adminDuplicate', $superAdminMiddlewares);
+Router::post('/api/sakadmin/company-template-access/grant', 'BillDesignApiController@adminGrantAccess', $superAdminMiddlewares);
+Router::post('/api/sakadmin/company-template-access/revoke', 'BillDesignApiController@adminRevokeAccess', $superAdminMiddlewares);
+Router::get('/api/sakadmin/company-template-access', 'BillDesignApiController@adminEntitlements', $superAdminMiddlewares);
+Router::post('/api/sakadmin/bill-design-settings', 'BillDesignApiController@adminSaveSettings', $superAdminMiddlewares);

@@ -16,7 +16,7 @@
                     </span>
                 </div>
                 <div class="card-body">
-                    <form action="<?= url('/admin/plans/update/' . $p['id']) ?>" method="POST">
+                    <form action="<?= url('/sakadmin/plans/update/' . $p['id']) ?>" method="POST">
                         <?= csrf_field() ?>
 
                         <div class="row g-3 mb-3">

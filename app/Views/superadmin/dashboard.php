@@ -69,7 +69,7 @@
 <div class="card-custom">
     <div class="card-header d-flex justify-content-between align-items-center">
         <span class="fw-bold"><i class="bi bi-building me-1"></i> Recently Registered Companies</span>
-        <a href="<?= url('/admin/companies') ?>" class="btn btn-sm btn-outline-primary">View All Tenants</a>
+        <a href="<?= url('/sakadmin/companies') ?>" class="btn btn-sm btn-outline-primary">View All Tenants</a>
     </div>
     <div class="card-body p-0">
         <div class="table-responsive">
@@ -99,7 +99,13 @@
                                     <?= $c['gst_enabled'] ? 'GST Registered' : 'NON-GST' ?>
                                 </span>
                             </td>
-                            <td><span class="badge bg-primary-subtle text-primary text-uppercase"><?= e($c['plan_type'] ?? 'Trial') ?></span></td>
+                            <td>
+                                <?php 
+                                $pName = $c['plan_name'] ?? 'Trial';
+                                $isPaid = !empty($c['plan_slug']) && $c['plan_slug'] !== 'trial';
+                                ?>
+                                <span class="badge bg-<?= $isPaid ? 'primary' : 'secondary' ?>-subtle text-<?= $isPaid ? 'primary' : 'secondary' ?> text-uppercase"><?= e($pName) ?></span>
+                            </td>
                             <td class="text-center">
                                 <span class="badge bg-<?= $c['status'] === 'active' ? 'success' : 'danger' ?>-subtle text-<?= $c['status'] === 'active' ? 'success' : 'danger' ?>">
                                     <?= ucfirst($c['status']) ?>

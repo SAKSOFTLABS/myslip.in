@@ -1,13 +1,13 @@
 <?php
 $currentUri = $_SERVER['REQUEST_URI'] ?? '';
-$isOverviewActive = ($currentUri === '/admin' || $currentUri === '/admin/' || str_contains($currentUri, '/admin/dashboard'));
-$isCompaniesActive = str_contains($currentUri, '/admin/companies');
-$isUsersActive = str_contains($currentUri, '/admin/users');
-$isPlansActive = str_contains($currentUri, '/admin/plans');
-$isBillDesignsActive = str_contains($currentUri, '/admin/bill-designs') && !str_contains($currentUri, '/admin/bill-designs/settings') && !str_contains($currentUri, '/admin/bill-designs/entitlements');
-$isEntitlementsActive = str_contains($currentUri, '/admin/bill-designs/entitlements');
-$isWhatsappActive = str_contains($currentUri, '/admin/bill-designs/settings');
-$isLogsActive = str_contains($currentUri, '/admin/logs');
+$isOverviewActive = ($currentUri === '/sakadmin' || $currentUri === '/sakadmin/' || str_contains($currentUri, '/sakadmin/dashboard') || $currentUri === '/admin' || $currentUri === '/admin/' || str_contains($currentUri, '/admin/dashboard'));
+$isCompaniesActive = str_contains($currentUri, '/sakadmin/companies') || str_contains($currentUri, '/admin/companies');
+$isUsersActive = str_contains($currentUri, '/sakadmin/users') || str_contains($currentUri, '/admin/users');
+$isPlansActive = str_contains($currentUri, '/sakadmin/plans') || str_contains($currentUri, '/admin/plans');
+$isBillDesignsActive = (str_contains($currentUri, '/sakadmin/bill-designs') || str_contains($currentUri, '/admin/bill-designs')) && !str_contains($currentUri, '/bill-designs/settings') && !str_contains($currentUri, '/bill-designs/entitlements');
+$isEntitlementsActive = str_contains($currentUri, '/sakadmin/bill-designs/entitlements') || str_contains($currentUri, '/admin/bill-designs/entitlements');
+$isWhatsappActive = str_contains($currentUri, '/sakadmin/bill-designs/settings') || str_contains($currentUri, '/admin/bill-designs/settings');
+$isLogsActive = str_contains($currentUri, '/sakadmin/logs') || str_contains($currentUri, '/admin/logs');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -159,7 +159,7 @@ $isLogsActive = str_contains($currentUri, '/admin/logs');
     <aside class="app-sidebar superadmin-sidebar" id="appSidebar">
         <!-- Sidebar Header & Brand -->
         <div class="sidebar-header">
-            <a href="<?= url('/admin') ?>" class="sidebar-brand">
+            <a href="<?= url('/sakadmin') ?>" class="sidebar-brand">
                 <i class="bi bi-shield-lock-fill brand-icon"></i>
                 <span class="brand-text">SUPER<span>ADMIN</span></span>
             </a>
@@ -172,49 +172,49 @@ $isLogsActive = str_contains($currentUri, '/admin/logs');
         <div class="sidebar-menu-wrapper">
             <ul class="sidebar-menu">
                 <li class="menu-item <?= $isOverviewActive ? 'active' : '' ?>">
-                    <a href="<?= url('/admin') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="Overview & KPIs">
+                    <a href="<?= url('/sakadmin') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="Overview & KPIs">
                         <i class="bi bi-speedometer2 menu-icon"></i>
                         <span class="menu-title">Overview & KPIs</span>
                     </a>
                 </li>
                 <li class="menu-item <?= $isCompaniesActive ? 'active' : '' ?>">
-                    <a href="<?= url('/admin/companies') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="Tenant Companies">
+                    <a href="<?= url('/sakadmin/companies') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="Tenant Companies">
                         <i class="bi bi-buildings menu-icon"></i>
                         <span class="menu-title">Tenant Companies</span>
                     </a>
                 </li>
                 <li class="menu-item <?= $isUsersActive ? 'active' : '' ?>">
-                    <a href="<?= url('/admin/users') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="Registered Users">
+                    <a href="<?= url('/sakadmin/users') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="Registered Users">
                         <i class="bi bi-people menu-icon"></i>
                         <span class="menu-title">Registered Users</span>
                     </a>
                 </li>
                 <li class="menu-item <?= $isPlansActive ? 'active' : '' ?>">
-                    <a href="<?= url('/admin/plans') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="SaaS Plans & Pricing">
+                    <a href="<?= url('/sakadmin/plans') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="SaaS Plans & Pricing">
                         <i class="bi bi-award menu-icon"></i>
                         <span class="menu-title">SaaS Plans & Pricing</span>
                     </a>
                 </li>
                 <li class="menu-item <?= $isBillDesignsActive ? 'active' : '' ?>">
-                    <a href="<?= url('/admin/bill-designs') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="Bill Designs">
+                    <a href="<?= url('/sakadmin/bill-designs') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="Bill Designs">
                         <i class="bi bi-palette2 menu-icon"></i>
                         <span class="menu-title">Bill Designs</span>
                     </a>
                 </li>
                 <li class="menu-item <?= $isEntitlementsActive ? 'active' : '' ?>">
-                    <a href="<?= url('/admin/bill-designs/entitlements') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="Company Template Access">
+                    <a href="<?= url('/sakadmin/bill-designs/entitlements') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="Company Template Access">
                         <i class="bi bi-key menu-icon"></i>
                         <span class="menu-title">Template Access</span>
                     </a>
                 </li>
                 <li class="menu-item <?= $isWhatsappActive ? 'active' : '' ?>">
-                    <a href="<?= url('/admin/bill-designs/settings') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="WhatsApp Settings">
+                    <a href="<?= url('/sakadmin/bill-designs/settings') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="WhatsApp Settings">
                         <i class="bi bi-whatsapp text-success menu-icon"></i>
                         <span class="menu-title">WhatsApp Settings</span>
                     </a>
                 </li>
                 <li class="menu-item <?= $isLogsActive ? 'active' : '' ?>">
-                    <a href="<?= url('/admin/logs') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="System Audit Logs">
+                    <a href="<?= url('/sakadmin/logs') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="System Audit Logs">
                         <i class="bi bi-activity menu-icon"></i>
                         <span class="menu-title">System Audit Logs</span>
                     </a>

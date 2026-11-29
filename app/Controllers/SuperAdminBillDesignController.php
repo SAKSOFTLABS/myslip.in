@@ -111,13 +111,13 @@ class SuperAdminBillDesignController extends Controller
 
         if (empty($name) || empty($key)) {
             $this->flash('danger', 'Design name and unique template key are required.');
-            $this->redirect('/admin/bill-designs/create');
+            $this->redirect('/sakadmin/bill-designs/create');
             return;
         }
 
         if ($this->billTemplateModel->findByKey($key)) {
             $this->flash('danger', "Template key [{$key}] already exists. Please choose a unique key.");
-            $this->redirect('/admin/bill-designs/create');
+            $this->redirect('/sakadmin/bill-designs/create');
             return;
         }
 
@@ -162,7 +162,7 @@ class SuperAdminBillDesignController extends Controller
 
         AuditLog::log("SuperAdmin created Bill Design [{$name}] (Key: {$key})", 'BillDesigns', $id);
         $this->flash('success', "Bill design [{$name}] created successfully.");
-        $this->redirect('/admin/bill-designs');
+        $this->redirect('/sakadmin/bill-designs');
     }
 
     /**
@@ -173,7 +173,7 @@ class SuperAdminBillDesignController extends Controller
         $template = $this->billTemplateModel->find($id);
         if (!$template) {
             $this->flash('danger', 'Bill design template not found.');
-            $this->redirect('/admin/bill-designs');
+            $this->redirect('/sakadmin/bill-designs');
             return;
         }
 
@@ -192,7 +192,7 @@ class SuperAdminBillDesignController extends Controller
         $template = $this->billTemplateModel->find($id);
         if (!$template) {
             $this->flash('danger', 'Bill design template not found.');
-            $this->redirect('/admin/bill-designs');
+            $this->redirect('/sakadmin/bill-designs');
             return;
         }
 
@@ -238,7 +238,7 @@ class SuperAdminBillDesignController extends Controller
 
         AuditLog::log("SuperAdmin updated Bill Design [{$name}] (ID: {$id})", 'BillDesigns', $id);
         $this->flash('success', "Bill design [{$name}] updated successfully.");
-        $this->redirect('/admin/bill-designs');
+        $this->redirect('/sakadmin/bill-designs');
     }
 
     /**
@@ -249,7 +249,7 @@ class SuperAdminBillDesignController extends Controller
         $this->validateCsrf();
         $this->billTemplateModel->update($id, ['status' => 'published']);
         $this->flash('success', 'Bill design published successfully.');
-        $this->redirect('/admin/bill-designs');
+        $this->redirect('/sakadmin/bill-designs');
     }
 
     /**
@@ -260,7 +260,7 @@ class SuperAdminBillDesignController extends Controller
         $this->validateCsrf();
         $this->billTemplateModel->update($id, ['status' => 'draft']);
         $this->flash('warning', 'Bill design unpublished (moved to draft).');
-        $this->redirect('/admin/bill-designs');
+        $this->redirect('/sakadmin/bill-designs');
     }
 
     /**
@@ -271,7 +271,7 @@ class SuperAdminBillDesignController extends Controller
         $this->validateCsrf();
         $this->billTemplateModel->update($id, ['status' => 'archived']);
         $this->flash('info', 'Bill design archived.');
-        $this->redirect('/admin/bill-designs');
+        $this->redirect('/sakadmin/bill-designs');
     }
 
     /**
@@ -285,10 +285,10 @@ class SuperAdminBillDesignController extends Controller
 
         if ($newId) {
             $this->flash('success', 'Bill design duplicated successfully as Draft.');
-            $this->redirect('/admin/bill-designs/edit/' . $newId);
+            $this->redirect('/sakadmin/bill-designs/edit/' . $newId);
         } else {
             $this->flash('danger', 'Failed to duplicate bill design.');
-            $this->redirect('/admin/bill-designs');
+            $this->redirect('/sakadmin/bill-designs');
         }
     }
 
@@ -300,7 +300,7 @@ class SuperAdminBillDesignController extends Controller
         $template = $this->billTemplateModel->find($id);
         if (!$template) {
             $this->flash('danger', 'Template not found.');
-            $this->redirect('/admin/bill-designs');
+            $this->redirect('/sakadmin/bill-designs');
             return;
         }
 
@@ -393,7 +393,7 @@ class SuperAdminBillDesignController extends Controller
 
         if ($companyId <= 0 || $templateId <= 0) {
             $this->flash('danger', 'Please select a company and a paid bill design.');
-            $this->redirect('/admin/bill-designs/entitlements');
+            $this->redirect('/sakadmin/bill-designs/entitlements');
             return;
         }
 
@@ -402,7 +402,7 @@ class SuperAdminBillDesignController extends Controller
 
         if (!$company || !$template) {
             $this->flash('danger', 'Invalid company or template selected.');
-            $this->redirect('/admin/bill-designs/entitlements');
+            $this->redirect('/sakadmin/bill-designs/entitlements');
             return;
         }
 
@@ -410,7 +410,7 @@ class SuperAdminBillDesignController extends Controller
         AuditLog::log("SuperAdmin granted access to [{$template['name']}] for company [{$company['company_name']}]", 'BillDesigns', $companyId);
 
         $this->flash('success', "Access to [{$template['name']}] has been granted for [{$company['company_name']}]. The company can now activate this design.");
-        $this->redirect('/admin/bill-designs/entitlements');
+        $this->redirect('/sakadmin/bill-designs/entitlements');
     }
 
     /**
@@ -428,7 +428,7 @@ class SuperAdminBillDesignController extends Controller
             $this->flash('warning', 'Design access entitlement has been revoked.');
         }
 
-        $this->redirect('/admin/bill-designs/entitlements');
+        $this->redirect('/sakadmin/bill-designs/entitlements');
     }
 
     /**
@@ -459,7 +459,7 @@ class SuperAdminBillDesignController extends Controller
 
         if (empty($whatsappNumber)) {
             $this->flash('danger', 'WhatsApp contact number is required.');
-            $this->redirect('/admin/bill-designs/settings');
+            $this->redirect('/sakadmin/bill-designs/settings');
             return;
         }
 
@@ -472,7 +472,7 @@ class SuperAdminBillDesignController extends Controller
 
         AuditLog::log('SuperAdmin updated WhatsApp Contact Settings', 'SuperAdmin', $adminId);
         $this->flash('success', 'WhatsApp enquiry settings saved successfully.');
-        $this->redirect('/admin/bill-designs/settings');
+        $this->redirect('/sakadmin/bill-designs/settings');
     }
 
     /**

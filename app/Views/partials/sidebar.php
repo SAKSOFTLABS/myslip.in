@@ -23,7 +23,7 @@ $isSettingsActive = ($currentUri === '/settings' || str_contains($currentUri, '/
                     str_contains($currentUri, '/subscription') ||
                     str_contains($currentUri, '/backup');
 
-$isAdminActive = str_contains($currentUri, '/admin');
+$isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($currentUri, '/admin');
 ?>
 <style>
 /* Scoped Sidebar Resets and Fixes */
@@ -411,7 +411,7 @@ $isAdminActive = str_contains($currentUri, '/admin');
             <!-- 6. Super Admin (Authorized Only) -->
             <?php if ($isSuperAdmin): ?>
             <li class="menu-item <?= $isAdminActive ? 'active' : '' ?>">
-                <a href="<?= url('/admin') ?>" class="menu-link text-danger" data-bs-toggle="tooltip" data-bs-placement="right" title="Super Admin Panel">
+                <a href="<?= url('/sakadmin') ?>" class="menu-link text-danger" data-bs-toggle="tooltip" data-bs-placement="right" title="Super Admin Panel">
                     <i class="bi bi-shield-lock menu-icon"></i>
                     <span class="menu-title">Super Admin Panel</span>
                 </a>

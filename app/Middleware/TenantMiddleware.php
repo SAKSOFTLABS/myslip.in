@@ -39,7 +39,7 @@ class TenantMiddleware
 
             if (!$company) {
                 // If on company creation route, allow through
-                if ($request->getUri() === '/company/create' || $request->getUri() === '/company/store' || str_starts_with($request->getUri(), '/admin')) {
+                if ($request->getUri() === '/company/create' || $request->getUri() === '/company/store' || str_starts_with($request->getUri(), '/sakadmin') || str_starts_with($request->getUri(), '/admin')) {
                     return;
                 }
                 Session::flash('info', 'Please set up your company details to get started.');

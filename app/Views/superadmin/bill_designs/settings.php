@@ -4,7 +4,7 @@
         <p class="text-muted small mb-0">Configure the WhatsApp phone number and prefilled enquiry template used across all Paid Bill Designs.</p>
     </div>
     <div>
-        <a href="<?= url('/admin/bill-designs') ?>" class="btn btn-outline-secondary btn-sm">
+        <a href="<?= url('/sakadmin/bill-designs') ?>" class="btn btn-outline-secondary btn-sm">
             <i class="bi bi-arrow-left me-1"></i> Back to Bill Designs
         </a>
     </div>
@@ -13,7 +13,7 @@
 <div class="row">
     <div class="col-lg-8">
         <div class="card-custom bg-white p-4">
-            <form method="POST" action="<?= url('/admin/bill-designs/settings') ?>">
+            <form method="POST" action="<?= url('/sakadmin/bill-designs/settings') ?>">
                 <?= csrf_field() ?>
 
                 <div class="mb-3">

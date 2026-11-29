@@ -74,10 +74,8 @@ class SubscriptionController extends Controller
                 ]
             );
 
-            // Update company plan_type
-            $db->execute("UPDATE `companies` SET `plan_type` = :pname, `subscription_end` = :en WHERE `id` = :id", [
-                'pname' => strtolower($plan['name']),
-                'en' => $endDate,
+            // Ensure company status is active
+            $db->execute("UPDATE `companies` SET `status` = 'active' WHERE `id` = :id", [
                 'id' => $companyId
             ]);
         });

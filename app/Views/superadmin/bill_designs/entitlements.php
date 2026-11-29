@@ -4,7 +4,7 @@
         <p class="text-muted small mb-0">Manually grant and revoke tenant company access to Paid bill designs after receiving WhatsApp enquiry.</p>
     </div>
     <div class="d-flex gap-2">
-        <a href="<?= url('/admin/bill-designs') ?>" class="btn btn-outline-secondary btn-sm">
+        <a href="<?= url('/sakadmin/bill-designs') ?>" class="btn btn-outline-secondary btn-sm">
             <i class="bi bi-palette2 me-1"></i> Bill Designs List
         </a>
         <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#grantAccessModal">
@@ -15,7 +15,7 @@
 
 <!-- Filter Bar -->
 <div class="card-custom mb-4 p-3 bg-white">
-    <form method="GET" action="<?= url('/admin/bill-designs/entitlements') ?>" id="entitlementsFilterForm">
+    <form method="GET" action="<?= url('/sakadmin/bill-designs/entitlements') ?>" id="entitlementsFilterForm">
         <div class="row g-2 align-items-center">
             <!-- Filter by Company -->
             <div class="col-md-4">
@@ -51,7 +51,7 @@
             </div>
 
             <div class="col-md-1">
-                <a href="<?= url('/admin/bill-designs/entitlements') ?>" class="btn btn-sm btn-outline-secondary w-100" title="Reset filter">Reset</a>
+                <a href="<?= url('/sakadmin/bill-designs/entitlements') ?>" class="btn btn-sm btn-outline-secondary w-100" title="Reset filter">Reset</a>
             </div>
         </div>
     </form>
@@ -111,7 +111,7 @@
                             <td class="small text-muted"><?= e($ent['notes'] ?: '-') ?></td>
                             <td class="text-end">
                                 <?php if ($ent['access_status'] === 'active'): ?>
-                                    <form method="POST" action="<?= url('/admin/bill-designs/entitlements/revoke/' . $ent['id']) ?>" class="d-inline" onsubmit="return confirm('Revoke access to <?= e(addslashes($ent['template_name'])) ?> for <?= e(addslashes($ent['company_name'])) ?>?')">
+                                    <form method="POST" action="<?= url('/sakadmin/bill-designs/entitlements/revoke/' . $ent['id']) ?>" class="d-inline" onsubmit="return confirm('Revoke access to <?= e(addslashes($ent['template_name'])) ?> for <?= e(addslashes($ent['company_name'])) ?>?')">
                                         <?= csrf_field() ?>
                                         <button type="submit" class="btn btn-sm btn-outline-danger" title="Revoke Access">
                                             <i class="bi bi-x-octagon me-1"></i> Revoke
@@ -119,7 +119,7 @@
                                     </form>
                                 <?php else: ?>
                                     <!-- Re-grant -->
-                                    <form method="POST" action="<?= url('/admin/bill-designs/entitlements/grant') ?>" class="d-inline">
+                                    <form method="POST" action="<?= url('/sakadmin/bill-designs/entitlements/grant') ?>" class="d-inline">
                                         <?= csrf_field() ?>
                                         <input type="hidden" name="company_id" value="<?= $ent['company_id'] ?>">
                                         <input type="hidden" name="template_id" value="<?= $ent['template_id'] ?>">
@@ -148,7 +148,7 @@
                 </h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <form method="POST" action="<?= url('/admin/bill-designs/entitlements/grant') ?>">
+            <form method="POST" action="<?= url('/sakadmin/bill-designs/entitlements/grant') ?>">
                 <?= csrf_field() ?>
                 <div class="modal-body p-4">
                     <div class="mb-3">

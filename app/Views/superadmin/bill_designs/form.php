@@ -14,7 +14,7 @@ $accentColor = $config['accent_color'] ?? '#3b82f6';
         <p class="text-muted small mb-0">Configure template metadata, pricing type, paper format, and publishing state.</p>
     </div>
     <div>
-        <a href="<?= url('/admin/bill-designs') ?>" class="btn btn-outline-secondary btn-sm">
+        <a href="<?= url('/sakadmin/bill-designs') ?>" class="btn btn-outline-secondary btn-sm">
             <i class="bi bi-arrow-left me-1"></i> Back to Bill Designs
         </a>
     </div>
@@ -23,7 +23,7 @@ $accentColor = $config['accent_color'] ?? '#3b82f6';
 <div class="row">
     <div class="col-lg-8">
         <div class="card-custom bg-white p-4">
-            <form method="POST" action="<?= $isEdit ? url('/admin/bill-designs/update/' . $template['id']) : url('/admin/bill-designs/store') ?>" enctype="multipart/form-data">
+            <form method="POST" action="<?= $isEdit ? url('/sakadmin/bill-designs/update/' . $template['id']) : url('/sakadmin/bill-designs/store') ?>" enctype="multipart/form-data">
                 <?= csrf_field() ?>
 
                 <div class="row g-3">
@@ -156,7 +156,7 @@ $accentColor = $config['accent_color'] ?? '#3b82f6';
                     </div>
 
                     <div class="col-12 mt-4 text-end">
-                        <a href="<?= url('/admin/bill-designs') ?>" class="btn btn-outline-secondary me-2">Cancel</a>
+                        <a href="<?= url('/sakadmin/bill-designs') ?>" class="btn btn-outline-secondary me-2">Cancel</a>
                         <button type="submit" class="btn btn-primary fw-bold px-4">
                             <i class="bi bi-save me-1"></i> <?= $isEdit ? 'Save Changes' : 'Publish Bill Design' ?>
                         </button>

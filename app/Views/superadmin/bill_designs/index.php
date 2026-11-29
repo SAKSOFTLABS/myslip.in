@@ -4,13 +4,13 @@
         <p class="text-muted small mb-0">Publish, customize, and manage Free and Paid invoice templates across your SaaS tenant network.</p>
     </div>
     <div class="d-flex gap-2">
-        <a href="<?= url('/admin/bill-designs/settings') ?>" class="btn btn-outline-success btn-sm">
+        <a href="<?= url('/sakadmin/bill-designs/settings') ?>" class="btn btn-outline-success btn-sm">
             <i class="bi bi-whatsapp me-1"></i> WhatsApp Settings
         </a>
-        <a href="<?= url('/admin/bill-designs/entitlements') ?>" class="btn btn-outline-primary btn-sm">
+        <a href="<?= url('/sakadmin/bill-designs/entitlements') ?>" class="btn btn-outline-primary btn-sm">
             <i class="bi bi-shield-check me-1"></i> Company Entitlements
         </a>
-        <a href="<?= url('/admin/bill-designs/create') ?>" class="btn btn-primary btn-sm">
+        <a href="<?= url('/sakadmin/bill-designs/create') ?>" class="btn btn-primary btn-sm">
             <i class="bi bi-plus-lg me-1"></i> Add New Bill Design
         </a>
     </div>
@@ -18,7 +18,7 @@
 
 <!-- Filters Bar -->
 <div class="card-custom mb-4 p-3 bg-white">
-    <form method="GET" action="<?= url('/admin/bill-designs') ?>" id="adminFilterForm">
+    <form method="GET" action="<?= url('/sakadmin/bill-designs') ?>" id="adminFilterForm">
         <div class="row g-2 align-items-center">
             <div class="col-md-5">
                 <div class="input-group input-group-sm">
@@ -44,7 +44,7 @@
             <div class="col-md-1 d-flex gap-1">
                 <button type="submit" class="btn btn-sm btn-primary w-100">Filter</button>
                 <?php if ($search !== '' || $status !== 'all' || $pricing !== 'all'): ?>
-                    <a href="<?= url('/admin/bill-designs') ?>" class="btn btn-sm btn-outline-secondary"><i class="bi bi-x-lg"></i></a>
+                    <a href="<?= url('/sakadmin/bill-designs') ?>" class="btn btn-sm btn-outline-secondary"><i class="bi bi-x-lg"></i></a>
                 <?php endif; ?>
             </div>
         </div>
@@ -127,15 +127,15 @@
                             </td>
                             <td class="text-end">
                                 <div class="btn-group btn-group-sm">
-                                    <a href="<?= url('/admin/bill-designs/preview/' . $t['id']) ?>" class="btn btn-outline-secondary" title="Preview Design">
+                                    <a href="<?= url('/sakadmin/bill-designs/preview/' . $t['id']) ?>" class="btn btn-outline-secondary" title="Preview Design">
                                         <i class="bi bi-eye"></i>
                                     </a>
-                                    <a href="<?= url('/admin/bill-designs/edit/' . $t['id']) ?>" class="btn btn-outline-primary" title="Edit Design">
+                                    <a href="<?= url('/sakadmin/bill-designs/edit/' . $t['id']) ?>" class="btn btn-outline-primary" title="Edit Design">
                                         <i class="bi bi-pencil"></i>
                                     </a>
                                     
                                     <!-- Duplicate -->
-                                    <form method="POST" action="<?= url('/admin/bill-designs/duplicate/' . $t['id']) ?>" class="d-inline" onsubmit="return confirm('Duplicate this template?')">
+                                    <form method="POST" action="<?= url('/sakadmin/bill-designs/duplicate/' . $t['id']) ?>" class="d-inline" onsubmit="return confirm('Duplicate this template?')">
                                         <?= csrf_field() ?>
                                         <button type="submit" class="btn btn-outline-secondary" title="Duplicate Template">
                                             <i class="bi bi-copy"></i>
@@ -144,14 +144,14 @@
 
                                     <!-- Quick Toggle Publish / Unpublish -->
                                     <?php if ($t['status'] === 'published'): ?>
-                                        <form method="POST" action="<?= url('/admin/bill-designs/unpublish/' . $t['id']) ?>" class="d-inline">
+                                        <form method="POST" action="<?= url('/sakadmin/bill-designs/unpublish/' . $t['id']) ?>" class="d-inline">
                                             <?= csrf_field() ?>
                                             <button type="submit" class="btn btn-outline-warning" title="Unpublish (move to draft)">
                                                 <i class="bi bi-pause-circle"></i>
                                             </button>
                                         </form>
                                     <?php else: ?>
-                                        <form method="POST" action="<?= url('/admin/bill-designs/publish/' . $t['id']) ?>" class="d-inline">
+                                        <form method="POST" action="<?= url('/sakadmin/bill-designs/publish/' . $t['id']) ?>" class="d-inline">
                                             <?= csrf_field() ?>
                                             <button type="submit" class="btn btn-outline-success" title="Publish (make available to tenants)">
                                                 <i class="bi bi-play-circle"></i>
@@ -161,7 +161,7 @@
 
                                     <!-- Archive -->
                                     <?php if ($t['status'] !== 'archived'): ?>
-                                        <form method="POST" action="<?= url('/admin/bill-designs/archive/' . $t['id']) ?>" class="d-inline" onsubmit="return confirm('Archive this template?')">
+                                        <form method="POST" action="<?= url('/sakadmin/bill-designs/archive/' . $t['id']) ?>" class="d-inline" onsubmit="return confirm('Archive this template?')">
                                             <?= csrf_field() ?>
                                             <button type="submit" class="btn btn-outline-danger" title="Archive Template">
                                                 <i class="bi bi-archive"></i>

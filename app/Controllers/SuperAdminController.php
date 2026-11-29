@@ -34,9 +34,17 @@ class SuperAdminController extends Controller
         $totalRevenue = (float)$db->fetchValue("SELECT COALESCE(SUM(amount_paid), 0) FROM `subscriptions` WHERE `status` = 'active'");
 
         $recentCompanies = $db->fetchAll(
-            "SELECT c.*, u.full_name as owner_name, u.email as owner_email 
+            "SELECT c.*, u.full_name as owner_name, u.email as owner_email,
+                    p.name as plan_name,
+                    p.slug as plan_slug,
+                    s.status as subscription_status,
+                    s.expiry_date as subscription_expiry
              FROM `companies` c 
              LEFT JOIN `users` u ON c.owner_user_id = u.id 
+             LEFT JOIN `subscriptions` s ON s.id = (
+                 SELECT MAX(s2.id) FROM `subscriptions` s2 WHERE s2.company_id = c.id
+             )
+             LEFT JOIN `plans` p ON s.plan_id = p.id
              ORDER BY c.id DESC LIMIT 10"
         );
 
@@ -56,16 +64,127 @@ class SuperAdminController extends Controller
         $companies = $db->fetchAll(
             "SELECT c.*, u.full_name as owner_name, u.email as owner_email,
                     (SELECT COUNT(*) FROM `sales` s WHERE s.company_id = c.id) as total_sales_count,
-                    (SELECT COALESCE(SUM(s.grand_total), 0) FROM `sales` s WHERE s.company_id = c.id AND s.status = 'active') as total_sales_val
+                    (SELECT COALESCE(SUM(s.grand_total), 0) FROM `sales` s WHERE s.company_id = c.id AND s.status = 'active') as total_sales_val,
+                    s.id as subscription_id,
+                    s.plan_id,
+                    p.name as plan_name,
+                    p.slug as plan_slug,
+                    p.price as plan_price,
+                    s.status as subscription_status,
+                    s.start_date as subscription_start,
+                    s.expiry_date as subscription_expiry,
+                    s.payment_method,
+                    s.amount_paid,
+                    s.notes as subscription_notes
              FROM `companies` c 
              LEFT JOIN `users` u ON c.owner_user_id = u.id 
+             LEFT JOIN `subscriptions` s ON s.id = (
+                 SELECT MAX(s2.id) FROM `subscriptions` s2 WHERE s2.company_id = c.id
+             )
+             LEFT JOIN `plans` p ON s.plan_id = p.id
              ORDER BY c.id DESC"
         );
 
+        $plans = $db->fetchAll("SELECT * FROM `plans` WHERE `status` = 'active' ORDER BY `price` ASC");
+
         $this->view('superadmin.companies', [
             'pageTitle' => 'Tenant Companies Directory',
-            'companies' => $companies
+            'companies' => $companies,
+            'plans' => $plans
         ], 'superadmin');
+    }
+
+    public function updateCompanySubscription(int $id): void
+    {
+        $this->validateCsrf();
+        $db = Database::getInstance();
+
+        $company = $this->companyModel->find($id);
+        if (!$company) {
+            $this->flash('danger', 'Tenant company not found.');
+            $this->redirect('/sakadmin/companies');
+            return;
+        }
+
+        $planId = (int)$this->request->input('plan_id', 0);
+        $plan = $db->fetchOne("SELECT * FROM `plans` WHERE `id` = :id", ['id' => $planId]);
+        if (!$plan) {
+            $this->flash('danger', 'Invalid subscription package selected.');
+            $this->redirect('/sakadmin/companies');
+            return;
+        }
+
+        $startDateInput = trim((string)$this->request->input('start_date', ''));
+        $startDate = (!empty($startDateInput) && strtotime($startDateInput)) ? date('Y-m-d', strtotime($startDateInput)) : date('Y-m-d');
+
+        $durationPreset = trim((string)$this->request->input('duration_preset', '365'));
+        $customExpiryDate = trim((string)$this->request->input('custom_expiry_date', ''));
+
+        if ($durationPreset === 'custom' && !empty($customExpiryDate) && strtotime($customExpiryDate)) {
+            $expiryDate = date('Y-m-d', strtotime($customExpiryDate));
+        } else {
+            $days = is_numeric($durationPreset) ? (int)$durationPreset : (int)($plan['duration_days'] ?? 365);
+            if ($days <= 0) {
+                $days = 365;
+            }
+            $expiryDate = date('Y-m-d', strtotime("{$startDate} +{$days} days"));
+        }
+
+        $status = trim((string)$this->request->input('status', 'active'));
+        $validStatuses = ['active', 'trial', 'expired', 'suspended'];
+        if (!in_array($status, $validStatuses, true)) {
+            $status = 'active';
+        }
+
+        $paymentMethod = trim((string)$this->request->input('payment_method', 'Direct Bank Transfer'));
+        $amountPaid = (float)$this->request->input('amount_paid', $plan['price'] ?? 0.00);
+        $notes = trim((string)$this->request->input('notes', ''));
+
+        $db->transaction(function(Database $db) use ($id, $planId, $status, $startDate, $expiryDate, $paymentMethod, $amountPaid, $notes) {
+            // Expire previous active/trial subscriptions
+            $db->execute("UPDATE `subscriptions` SET `status` = 'expired' WHERE `company_id` = :comp_id AND `status` IN ('active', 'trial')", [
+                'comp_id' => $id
+            ]);
+
+            // Insert new subscription record
+            $db->execute(
+                "INSERT INTO `subscriptions` 
+                 (`company_id`, `plan_id`, `status`, `start_date`, `expiry_date`, `trial_start_date`, `trial_expiry_date`, `payment_method`, `amount_paid`, `notes`, `created_at`, `updated_at`) 
+                 VALUES 
+                 (:comp_id, :pid, :status, :st, :en, :t_st, :t_en, :pmethod, :amt, :notes, NOW(), NOW())",
+                [
+                    'comp_id' => $id,
+                    'pid' => $planId,
+                    'status' => $status,
+                    'st' => $startDate,
+                    'en' => $expiryDate,
+                    't_st' => ($status === 'trial' ? $startDate : null),
+                    't_en' => ($status === 'trial' ? $expiryDate : null),
+                    'pmethod' => $paymentMethod,
+                    'amt' => $amountPaid,
+                    'notes' => $notes
+                ]
+            );
+
+            // Keep company status active when plan is active or trial
+            $companyStatus = ($status === 'active' || $status === 'trial') ? 'active' : $status;
+            $db->execute("UPDATE `companies` SET `status` = :c_status WHERE `id` = :id", [
+                'c_status' => $companyStatus,
+                'id' => $id
+            ]);
+
+            // If the updated company is currently active in session, update session status and expiry
+            if (Session::getCompanyId() === $id) {
+                Session::set('is_subscription_expired', ($status === 'expired' || $status === 'suspended' || $expiryDate < date('Y-m-d')));
+                Session::set('subscription_expiry_date', $expiryDate);
+                Session::set('company_status', $companyStatus);
+            }
+        });
+
+        AuditLog::log("Assigned package [{$plan['name']}] (Status: {$status}, Valid: {$expiryDate}) to company [{$company['company_name']}]", 'SuperAdmin', $id);
+
+        $this->flash('success', "Paid package [{$plan['name']}] successfully assigned to [{$company['company_name']}]. Valid until " . formatDate($expiryDate) . ".");
+        $this->redirect('/sakadmin/companies');
     }
 
     public function toggleCompanyStatus(int $id): void
@@ -80,7 +199,7 @@ class SuperAdminController extends Controller
             $this->flash('success', "Company [{$company['company_name']}] is now {$newStatus}.");
         }
 
-        $this->redirect('/admin/companies');
+        $this->redirect('/sakadmin/companies');
     }
 
     public function deleteCompany(int $id): void
@@ -91,14 +210,14 @@ class SuperAdminController extends Controller
         $company = $this->companyModel->find($id);
         if (!$company) {
             $this->flash('danger', 'Tenant company not found.');
-            $this->redirect('/admin/companies');
+            $this->redirect('/sakadmin/companies');
         }
 
         // Security check: confirmation word must be "delete" (case-insensitive)
         $confirmationWord = strtolower(trim((string)$this->request->input('confirmation_word', '')));
         if ($confirmationWord !== 'delete') {
             $this->flash('danger', 'Spelling mistake.');
-            $this->redirect('/admin/companies');
+            $this->redirect('/sakadmin/companies');
         }
 
         try {
@@ -175,7 +294,7 @@ class SuperAdminController extends Controller
             $this->flash('danger', 'Failed to delete tenant company: ' . $e->getMessage());
         }
 
-        $this->redirect('/admin/companies');
+        $this->redirect('/sakadmin/companies');
     }
 
     public function plans(): void
@@ -207,7 +326,7 @@ class SuperAdminController extends Controller
             $this->flash('success', "Plan [{$plan['name']}] updated successfully.");
         }
 
-        $this->redirect('/admin/plans');
+        $this->redirect('/sakadmin/plans');
     }
 
     public function users(): void

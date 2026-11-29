@@ -1,6 +1,6 @@
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2 no-print">
     <div class="d-flex align-items-center gap-3">
-        <a href="<?= url('/admin/bill-designs') ?>" class="btn btn-sm btn-outline-secondary">
+        <a href="<?= url('/sakadmin/bill-designs') ?>" class="btn btn-sm btn-outline-secondary">
             <i class="bi bi-arrow-left me-1"></i> Back to Bill Designs
         </a>
         <div>
@@ -13,7 +13,7 @@
         </div>
     </div>
     <div class="d-flex gap-2">
-        <a href="<?= url('/admin/bill-designs/edit/' . $template['id']) ?>" class="btn btn-sm btn-outline-primary">
+        <a href="<?= url('/sakadmin/bill-designs/edit/' . $template['id']) ?>" class="btn btn-sm btn-outline-primary">
             <i class="bi bi-pencil me-1"></i> Edit Design
         </a>
         <button type="button" class="btn btn-sm btn-primary" onclick="window.print()">
