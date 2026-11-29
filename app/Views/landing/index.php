@@ -166,6 +166,195 @@
 
 <!-- Pricing Section -->
 <section id="pricing" class="py-5 bg-light">
+<style>
+/* Equal Height Pricing Cards with Blue-Based Theming */
+#pricing .pricing-card {
+    border-radius: 18px !important;
+    padding: 34px 24px 26px !important;
+    position: relative !important;
+    transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease !important;
+    display: flex !important;
+    flex-direction: column !important;
+    height: 100% !important;
+    width: 100% !important;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05) !important;
+    box-sizing: border-box !important;
+}
+
+#pricing .pricing-card:hover {
+    transform: translateY(-5px) !important;
+}
+
+/* Card 1: 30-Day Free Trial (Fresh Ice / Sky Blue) */
+#pricing .pricing-card.plan-theme-trial {
+    background: linear-gradient(180deg, #f0f7ff 0%, #e0effe 100%) !important;
+    border: 1px solid #bae0fd !important;
+}
+#pricing .pricing-card.plan-theme-trial:hover {
+    border-color: #60a5fa !important;
+    box-shadow: 0 14px 28px rgba(96, 165, 250, 0.2) !important;
+}
+
+/* Card 2: Starter Business (Clean Light Azure Blue) */
+#pricing .pricing-card.plan-theme-starter {
+    background: linear-gradient(180deg, #ecfeff 0%, #dbeafe 100%) !important;
+    border: 1px solid #a5f3fc !important;
+}
+#pricing .pricing-card.plan-theme-starter:hover {
+    border-color: #38bdf8 !important;
+    box-shadow: 0 14px 28px rgba(14, 165, 233, 0.2) !important;
+}
+
+/* Card 3: Standard Growth - Most Popular (Radiant Cobalt/Royal Blue) */
+#pricing .pricing-card.plan-theme-standard,
+#pricing .pricing-card.popular {
+    background: linear-gradient(180deg, #e0f2fe 0%, #cbe5fe 100%) !important;
+    border: 2px solid #2563eb !important;
+    box-shadow: 0 10px 28px rgba(37, 99, 235, 0.16) !important;
+}
+#pricing .pricing-card.plan-theme-standard:hover,
+#pricing .pricing-card.popular:hover {
+    border-color: #1d4ed8 !important;
+    box-shadow: 0 16px 32px rgba(37, 99, 235, 0.24) !important;
+}
+
+/* Card 4: Premium Enterprise (Deep Periwinkle / Indigo Blue) */
+#pricing .pricing-card.plan-theme-premium {
+    background: linear-gradient(180deg, #eef2ff 0%, #dbe4fe 100%) !important;
+    border: 1px solid #c7d2fe !important;
+}
+#pricing .pricing-card.plan-theme-premium:hover {
+    border-color: #6366f1 !important;
+    box-shadow: 0 14px 28px rgba(99, 102, 241, 0.2) !important;
+}
+
+#pricing .popular-badge {
+    position: absolute !important;
+    top: -13px !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    background: #1d4ed8 !important;
+    color: #ffffff !important;
+    padding: 4px 16px !important;
+    font-size: 0.72rem !important;
+    font-weight: 700 !important;
+    border-radius: 20px !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.05em !important;
+    box-shadow: 0 4px 12px rgba(29, 78, 216, 0.35) !important;
+    white-space: nowrap !important;
+    z-index: 2 !important;
+}
+
+#pricing .pricing-header {
+    margin-bottom: 8px !important;
+}
+
+#pricing .pricing-title {
+    font-size: 1.25rem !important;
+    font-weight: 700 !important;
+    color: #0f172a !important;
+    margin-bottom: 8px !important;
+    min-height: 28px !important;
+    display: flex !important;
+    align-items: center !important;
+}
+
+#pricing .pricing-price {
+    font-size: 2.15rem !important;
+    font-weight: 800 !important;
+    color: #0f172a !important;
+    margin: 8px 0 !important;
+    line-height: 1.15 !important;
+    min-height: 52px !important;
+    display: flex !important;
+    align-items: baseline !important;
+    flex-wrap: wrap !important;
+    gap: 4px !important;
+}
+
+#pricing .pricing-price .price-period {
+    font-size: 0.88rem !important;
+    font-weight: 500 !important;
+    color: #64748b !important;
+}
+
+#pricing .pricing-desc {
+    font-size: 0.85rem !important;
+    color: #64748b !important;
+    min-height: 38px !important;
+    line-height: 1.35 !important;
+    margin-bottom: 0 !important;
+}
+
+#pricing .pricing-features {
+    flex-grow: 1 !important;
+    margin: 16px 0 !important;
+    padding: 16px 0 !important;
+    border-top: 1px dashed rgba(15, 23, 42, 0.12) !important;
+    border-bottom: 1px dashed rgba(15, 23, 42, 0.12) !important;
+    list-style: none !important;
+    padding-left: 0 !important;
+}
+
+#pricing .pricing-features li {
+    display: flex !important;
+    align-items: flex-start !important;
+    margin-bottom: 10px !important;
+    font-size: 0.85rem !important;
+    color: #334155 !important;
+    line-height: 1.35 !important;
+}
+
+#pricing .pricing-features li:last-child {
+    margin-bottom: 0 !important;
+}
+
+#pricing .pricing-features i {
+    font-size: 0.95rem !important;
+    color: #059669 !important;
+    margin-right: 8px !important;
+    flex-shrink: 0 !important;
+    margin-top: 1px !important;
+}
+
+#pricing .pricing-footer {
+    margin-top: auto !important;
+    padding-top: 14px !important;
+}
+
+#pricing .pricing-footer .btn {
+    border-radius: 10px !important;
+    font-weight: 700 !important;
+    letter-spacing: -0.2px !important;
+    padding: 10px 16px !important;
+    transition: all 0.2s ease !important;
+}
+
+#pricing .pricing-footer .btn-outline-dark {
+    background: #ffffff !important;
+    border-color: #cbd5e1 !important;
+    color: #1e293b !important;
+}
+
+#pricing .pricing-footer .btn-outline-dark:hover {
+    background: #0f172a !important;
+    border-color: #0f172a !important;
+    color: #ffffff !important;
+}
+
+#pricing .pricing-footer .btn-primary {
+    background: #1d4ed8 !important;
+    border-color: #1d4ed8 !important;
+    color: #ffffff !important;
+    box-shadow: 0 4px 14px rgba(29, 78, 216, 0.35) !important;
+}
+
+#pricing .pricing-footer .btn-primary:hover {
+    background: #1e40af !important;
+    border-color: #1e40af !important;
+}
+</style>
     <div class="container py-4">
         <div class="text-center mb-5">
             <h6 class="text-primary fw-bold text-uppercase">Transparent Pricing</h6>
@@ -173,37 +362,53 @@
             <p class="text-muted">Start with our risk-free 30-day trial. Upgrade whenever you are ready.</p>
         </div>
 
-        <div class="row g-4 justify-content-center">
-            <?php foreach ($plans as $plan): ?>
-            <div class="col-lg-3 col-md-6">
-                <div class="pricing-card <?= $plan['is_popular'] ? 'popular' : '' ?>">
+        <div class="row g-4 justify-content-center align-items-stretch">
+            <?php 
+            $planThemeMap = [
+                1 => 'trial',
+                2 => 'starter',
+                3 => 'standard',
+                4 => 'premium'
+            ];
+            $pIdx = 0;
+            foreach ($plans as $plan): 
+                $pIdx++;
+                $themeSlug = !empty($plan['slug']) ? $plan['slug'] : ($planThemeMap[$pIdx] ?? 'trial');
+                $themeClass = 'plan-theme-' . $themeSlug;
+            ?>
+            <div class="col-lg-3 col-md-6 d-flex align-items-stretch">
+                <div class="pricing-card w-100 <?= $themeClass ?> <?= $plan['is_popular'] ? 'popular' : '' ?>">
                     <?php if ($plan['is_popular']): ?>
                         <div class="popular-badge">Most Popular</div>
                     <?php endif; ?>
 
-                    <h5 class="fw-bold text-dark mb-1"><?= e($plan['name']) ?></h5>
-                    <div class="pricing-price">
-                        <?= (float)$plan['price'] == 0 ? 'Free' : formatCurrency($plan['price']) ?>
-                        <?php if ((float)$plan['price'] > 0): ?>
-                            <span class="text-muted fs-6 fw-normal">/ year</span>
-                        <?php endif; ?>
+                    <div class="pricing-header">
+                        <h5 class="pricing-title"><?= e($plan['name']) ?></h5>
+                        <div class="pricing-price">
+                            <span class="price-val"><?= (float)$plan['price'] == 0 ? 'Free' : formatCurrency($plan['price']) ?></span>
+                            <?php if ((float)$plan['price'] > 0): ?>
+                                <span class="price-period">/ year</span>
+                            <?php endif; ?>
+                        </div>
+                        <p class="pricing-desc">
+                            <?= (float)$plan['price'] == 0 ? 'Full feature access for 30 days.' : 'Includes continuous updates & cloud storage.' ?>
+                        </p>
                     </div>
-                    <p class="text-muted small mb-4">
-                        <?= (float)$plan['price'] == 0 ? 'Full feature access for 30 days.' : 'Includes continuous updates & cloud storage.' ?>
-                    </p>
 
-                    <ul class="list-unstyled small mb-4">
-                        <li class="mb-2"><i class="bi bi-check-circle-fill text-success me-2"></i> Up to <strong><?= $plan['max_users'] ?> Team Users</strong></li>
-                        <li class="mb-2"><i class="bi bi-check-circle-fill text-success me-2"></i> <strong><?= $plan['max_items'] ?></strong> Item Catalog</li>
-                        <li class="mb-2"><i class="bi bi-check-circle-fill text-success me-2"></i> <strong>GST & Non-GST</strong> Billing</li>
-                        <li class="mb-2"><i class="bi bi-check-circle-fill text-success me-2"></i> A4, A5 & <strong>3-inch Thermal</strong></li>
-                        <li class="mb-2"><i class="bi bi-check-circle-fill text-success me-2"></i> Double-Entry <strong>Accounting</strong></li>
-                        <li class="mb-2"><i class="bi bi-check-circle-fill text-success me-2"></i> <strong>GSTR-1 & 3B</strong> Tax Registers</li>
+                    <ul class="pricing-features">
+                        <li><i class="bi bi-check-circle-fill"></i><span>Up to <strong><?= $plan['max_users'] ?> Team Users</strong></span></li>
+                        <li><i class="bi bi-check-circle-fill"></i><span><strong><?= $plan['max_items'] ?></strong> Item Catalog</span></li>
+                        <li><i class="bi bi-check-circle-fill"></i><span><strong>GST & Non-GST</strong> Billing</span></li>
+                        <li><i class="bi bi-check-circle-fill"></i><span>A4, A5 & <strong>3-inch Thermal</strong></span></li>
+                        <li><i class="bi bi-check-circle-fill"></i><span>Double-Entry <strong>Accounting</strong></span></li>
+                        <li><i class="bi bi-check-circle-fill"></i><span><strong>GSTR-1 & 3B</strong> Tax Registers</span></li>
                     </ul>
 
-                    <a href="<?= url('/register') ?>" class="btn <?= $plan['is_popular'] ? 'btn-primary' : 'btn-outline-dark' ?> fw-bold w-100 py-2">
-                        <?= (float)$plan['price'] == 0 ? 'Start 30-Day Trial' : 'Choose ' . e($plan['name']) ?>
-                    </a>
+                    <div class="pricing-footer">
+                        <a href="<?= url('/register') ?>" class="btn <?= $plan['is_popular'] ? 'btn-primary' : 'btn-outline-dark' ?> w-100">
+                            <?= (float)$plan['price'] == 0 ? 'Start 30-Day Trial' : 'Choose ' . e($plan['name']) ?>
+                        </a>
+                    </div>
                 </div>
             </div>
             <?php endforeach; ?>
