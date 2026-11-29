@@ -467,20 +467,35 @@ class SettingsController extends Controller
                 );
 
                 // Update items master catalog
-                $db->execute(
-                    "UPDATE `items` 
-                     SET `opening_stock` = `opening_stock` + :qty, 
-                         `opening_stock_value` = `opening_stock_value` + :val,
-                         `purchase_rate` = CASE WHEN (`purchase_rate` IS NULL OR `purchase_rate` <= 0) AND :rate > 0 THEN :rate ELSE `purchase_rate` END
-                     WHERE `id` = :id AND `company_id` = :comp_id",
-                    [
-                        'qty' => $qty,
-                        'val' => $lineTotal,
-                        'rate' => $rate,
-                        'id' => $itemId,
-                        'comp_id' => $companyId
-                    ]
-                );
+                if ($rate > 0) {
+                    $db->execute(
+                        "UPDATE `items` 
+                         SET `opening_stock` = `opening_stock` + :qty, 
+                             `opening_stock_value` = `opening_stock_value` + :val,
+                             `purchase_rate` = CASE WHEN (`purchase_rate` IS NULL OR `purchase_rate` <= 0) THEN :rate ELSE `purchase_rate` END
+                         WHERE `id` = :id AND `company_id` = :comp_id",
+                        [
+                            'qty' => $qty,
+                            'val' => $lineTotal,
+                            'rate' => $rate,
+                            'id' => $itemId,
+                            'comp_id' => $companyId
+                        ]
+                    );
+                } else {
+                    $db->execute(
+                        "UPDATE `items` 
+                         SET `opening_stock` = `opening_stock` + :qty, 
+                             `opening_stock_value` = `opening_stock_value` + :val
+                         WHERE `id` = :id AND `company_id` = :comp_id",
+                        [
+                            'qty' => $qty,
+                            'val' => $lineTotal,
+                            'id' => $itemId,
+                            'comp_id' => $companyId
+                        ]
+                    );
+                }
             }
 
             AuditLog::log('Opening Stock Updated: ' . $createdEntryNumber, 'Inventory', $entryId);
