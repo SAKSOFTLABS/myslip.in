@@ -763,27 +763,31 @@ class StockReportController extends Controller
         // Base subquery projecting all stock metrics
         $subquery = "
             SELECT 
-                i.id,
-                i.code as item_code,
-                i.name as item_name,
-                i.barcode,
-                COALESCE(i.reorder_level, 0.000) as reorder_level,
-                i.min_stock,
-                i.max_stock,
-                COALESCE(ig.name, 'General') as group_name,
-                COALESCE(u.short_name, 'PCS') as unit_name,
-                {$openingExpr} as opening_stock,
-                {$stockInExpr} as stock_in,
-                {$stockOutExpr} as stock_out,
-                ({$openingExpr} + {$stockInExpr} - {$stockOutExpr}) as current_stock,
+                stock_metrics.*,
+                (stock_metrics.opening_stock + stock_metrics.stock_in - stock_metrics.stock_out) as current_stock,
                 0.000 as reserved_stock,
-                ({$openingExpr} + {$stockInExpr} - {$stockOutExpr}) as available_stock,
-                {$valuationRateExpr} as purchase_rate,
-                ROUND(({$openingExpr} + {$stockInExpr} - {$stockOutExpr}) * {$valuationRateExpr}, 2) as stock_value
-            FROM `items` i
-            LEFT JOIN `item_groups` ig ON i.group_id = ig.id
-            LEFT JOIN `units` u ON i.unit_id = u.id
-            WHERE {$innerWhere}
+                (stock_metrics.opening_stock + stock_metrics.stock_in - stock_metrics.stock_out) as available_stock,
+                ROUND((stock_metrics.opening_stock + stock_metrics.stock_in - stock_metrics.stock_out) * stock_metrics.purchase_rate, 2) as stock_value
+            FROM (
+                SELECT 
+                    i.id,
+                    i.code as item_code,
+                    i.name as item_name,
+                    i.barcode,
+                    COALESCE(i.reorder_level, 0.000) as reorder_level,
+                    i.min_stock,
+                    i.max_stock,
+                    COALESCE(ig.name, 'General') as group_name,
+                    COALESCE(u.short_name, 'PCS') as unit_name,
+                    {$openingExpr} as opening_stock,
+                    {$stockInExpr} as stock_in,
+                    {$stockOutExpr} as stock_out,
+                    {$valuationRateExpr} as purchase_rate
+                FROM `items` i
+                LEFT JOIN `item_groups` ig ON i.group_id = ig.id
+                LEFT JOIN `units` u ON i.unit_id = u.id
+                WHERE {$innerWhere}
+            ) as stock_metrics
         ";
 
         // Summary Statistics Query
