@@ -58,13 +58,17 @@ class VoucherController extends Controller
     public function createReceipt(): void
     {
         $companyId = Session::getCompanyId();
+        $fyId = Session::getFinancialYearId();
         $customers = $this->customerModel->getCustomersWithOutstanding();
         $cashBankAccounts = $this->accountModel->getCashAndBankAccounts();
+        $nextReceiptNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'receipt');
 
         $this->view('transactions.vouchers.receipt_form', [
             'pageTitle' => 'New Customer Receipt',
             'customers' => $customers,
-            'cashBankAccounts' => $cashBankAccounts
+            'cashBankAccounts' => $cashBankAccounts,
+            'nextReceiptNumber' => $nextReceiptNumber,
+            'companyId' => $companyId
         ]);
     }
 
@@ -79,10 +83,24 @@ class VoucherController extends Controller
         $depositAccountId = (int)$this->request->input('deposit_account_id');
         $receiptDate = parseDateToDb($this->request->input('receipt_date')) ?: date('Y-m-d');
         $amount = (float)$this->request->input('amount', 0.00);
-        $paymentMode = $this->request->input('payment_mode', 'cash');
-        $chequeNo = trim($this->request->input('cheque_no', ''));
-        $utrNo = trim($this->request->input('utr_no', ''));
-        $notes = trim($this->request->input('notes', ''));
+        $chequeNo = trim((string)$this->request->input('cheque_no', ''));
+        $utrNo = trim((string)$this->request->input('utr_no', ''));
+        $notes = trim((string)$this->request->input('notes', ''));
+
+        // Auto-determine payment mode without needing manual Payment Mode field
+        $paymentMode = $this->request->input('payment_mode');
+        if (empty($paymentMode)) {
+            $depositAcc = $this->accountModel->find($depositAccountId);
+            if ($depositAcc && !empty($depositAcc['is_cash'])) {
+                $paymentMode = 'cash';
+            } elseif (!empty($chequeNo)) {
+                $paymentMode = 'cheque';
+            } elseif (!empty($utrNo)) {
+                $paymentMode = 'neft_rtgs';
+            } else {
+                $paymentMode = 'bank';
+            }
+        }
 
         if ($customerId <= 0 || $depositAccountId <= 0 || $amount <= 0) {
             $this->flash('danger', 'Please provide valid customer, deposit account, and amount.');
@@ -166,15 +184,19 @@ class VoucherController extends Controller
     public function createPayment(): void
     {
         $companyId = Session::getCompanyId();
+        $fyId = Session::getFinancialYearId();
         $vendors = $this->vendorModel->getVendorsWithOutstanding();
         $cashBankAccounts = $this->accountModel->getCashAndBankAccounts();
         $expenseAccounts = $this->accountModel->all([], 'account_name ASC');
+        $nextPaymentNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'payment');
 
         $this->view('transactions.vouchers.payment_form', [
             'pageTitle' => 'New Payment Voucher',
             'vendors' => $vendors,
             'cashBankAccounts' => $cashBankAccounts,
-            'expenseAccounts' => $expenseAccounts
+            'expenseAccounts' => $expenseAccounts,
+            'nextPaymentNumber' => $nextPaymentNumber,
+            'companyId' => $companyId
         ]);
     }
 
@@ -190,10 +212,24 @@ class VoucherController extends Controller
         $paidFromAccountId = (int)$this->request->input('paid_from_account_id');
         $paymentDate = parseDateToDb($this->request->input('payment_date')) ?: date('Y-m-d');
         $amount = (float)$this->request->input('amount', 0.00);
-        $paymentMode = $this->request->input('payment_mode', 'cash');
-        $chequeNo = trim($this->request->input('cheque_no', ''));
-        $utrNo = trim($this->request->input('utr_no', ''));
-        $notes = trim($this->request->input('notes', ''));
+        $chequeNo = trim((string)$this->request->input('cheque_no', ''));
+        $utrNo = trim((string)$this->request->input('utr_no', ''));
+        $notes = trim((string)$this->request->input('notes', ''));
+
+        // Auto-determine payment mode without needing manual Payment Mode field
+        $paymentMode = $this->request->input('payment_mode');
+        if (empty($paymentMode)) {
+            $fromAcc = $this->accountModel->find($paidFromAccountId);
+            if ($fromAcc && !empty($fromAcc['is_cash'])) {
+                $paymentMode = 'cash';
+            } elseif (!empty($chequeNo)) {
+                $paymentMode = 'cheque';
+            } elseif (!empty($utrNo)) {
+                $paymentMode = 'neft_rtgs';
+            } else {
+                $paymentMode = 'bank';
+            }
+        }
 
         if ((!$vendorId && !$expenseAccountId) || $paidFromAccountId <= 0 || $amount <= 0) {
             $this->flash('danger', 'Please specify payee (vendor or expense account), payment source, and amount.');
