@@ -45,6 +45,7 @@ $isRegister = str_contains($requestUri, 'register') || str_contains($requestUri,
     </style>
 </head>
 <body>
+<?php \App\Core\View::partial('preloader'); ?>
 
 <div class="auth-card">
     <div class="auth-header">

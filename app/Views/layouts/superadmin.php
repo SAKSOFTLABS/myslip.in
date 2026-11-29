@@ -153,6 +153,7 @@ $isLogsActive = str_contains($currentUri, '/sakadmin/logs') || str_contains($cur
     </style>
 </head>
 <body>
+<?php \App\Core\View::partial('preloader'); ?>
 
 <div class="app-wrapper">
     <!-- Super Admin Sidebar -->

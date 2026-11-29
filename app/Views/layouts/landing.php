@@ -18,6 +18,7 @@
     <link href="<?= asset('css/landing.css') ?>?v=<?= time() ?>" rel="stylesheet">
 </head>
 <body>
+<?php \App\Core\View::partial('preloader'); ?>
 
 <!-- Navbar -->
 <nav class="navbar navbar-expand-lg navbar-dark bg-dark sticky-top shadow-sm py-3" style="background-color: #0f172a !important;">

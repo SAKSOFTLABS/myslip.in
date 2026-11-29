@@ -25,6 +25,7 @@
     </script>
 </head>
 <body>
+<?php \App\Core\View::partial('preloader'); ?>
 
 <div class="app-wrapper">
     <!-- Sidebar -->
