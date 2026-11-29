@@ -154,7 +154,14 @@ Router::get('/api/company/available-bill-designs', 'BillDesignApiController@avai
 // Settings, Backup & Team
 Router::get('/settings', 'SettingsController@index', $saasMiddlewares);
 Router::get('/settings/opening-stock', 'SettingsController@openingStock', $saasMiddlewares);
+Router::get('/settings/opening-stock/create', 'SettingsController@openingStockCreate', $saasMiddlewares);
+Router::post('/settings/opening-stock/store', 'SettingsController@saveOpeningStock', $saasMiddlewares);
 Router::post('/settings/opening-stock', 'SettingsController@saveOpeningStock', $saasMiddlewares);
+Router::get('/settings/opening-stock/view/{id}', 'SettingsController@openingStockView', $saasMiddlewares);
+Router::get('/settings/opening-stock/edit/{id}', 'SettingsController@openingStockEdit', $saasMiddlewares);
+Router::post('/settings/opening-stock/update/{id}', 'SettingsController@openingStockUpdate', $saasMiddlewares);
+Router::post('/settings/opening-stock/delete/{id}', 'SettingsController@openingStockDelete', $saasMiddlewares);
+Router::get('/settings/opening-stock/delete/{id}', 'SettingsController@openingStockDelete', $saasMiddlewares);
 Router::get('/settings/company', 'SettingsController@company', $saasMiddlewares);
 Router::post('/settings/company/update', 'SettingsController@updateCompany', $saasMiddlewares);
 Router::get('/settings/invoice', 'SettingsController@invoice', $saasMiddlewares);

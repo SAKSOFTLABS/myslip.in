@@ -1,0 +1,683 @@
+<?php
+$isEdit = !empty($isEdit) && !empty($entry);
+$companyId = \App\Core\Session::getCompanyId() ?? 0;
+$availableUnits = $units ?? (new \App\Models\Unit())->getAvailableUnits($companyId);
+$availableGroups = $groups ?? (new \App\Models\ItemGroup())->all([], 'name ASC');
+$existingItemsJson = !empty($entry['items']) ? json_encode($entry['items']) : '[]';
+?>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h4 class="fw-bold mb-0 text-primary">
+            <i class="bi bi-boxes me-2"></i> <?= $isEdit ? 'Edit Opening Stock: ' . e($entry['entry_number']) : 'New Opening Stock & Inventory Adjustment' ?>
+        </h4>
+        <span class="text-muted small">Update stock quantities: New Stock = Existing Stock + Opening Stock Value</span>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="<?= url('/settings/opening-stock') ?>" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i> Opening Stock List
+        </a>
+        <a href="<?= url('/items') ?>" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-box-seam me-1"></i> View Items & Stock
+        </a>
+    </div>
+</div>
+
+<form id="openingStockForm" action="<?= $isEdit ? url('/settings/opening-stock/update/' . $entry['id']) : url('/settings/opening-stock/store') ?>" method="POST">
+    <?= csrf_field() ?>
+
+    <!-- Top Card: Entry Meta & Controls (Same style as Purchase Bill) -->
+    <div class="card-custom mb-3">
+        <div class="card-body p-3">
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold small">Opening Stock Entry #</label>
+                    <input type="text" class="form-control form-control-sm bg-light fw-bold text-primary font-monospace" 
+                           value="<?= e($isEdit ? $entry['entry_number'] : $nextEntryNumber) ?>" readonly>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold small">Entry Date <span class="text-danger">*</span></label>
+                    <input type="date" name="entry_date" class="form-control form-control-sm" 
+                           value="<?= e($isEdit ? $entry['entry_date'] : date('Y-m-d')) ?>" required>
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold small">Reference / Remarks (Optional)</label>
+                    <input type="text" name="notes" class="form-control form-control-sm" 
+                           value="<?= e($isEdit ? ($entry['notes'] ?? '') : '') ?>"
+                           placeholder="e.g. Initial inventory onboarding / Physical warehouse count">
+                </div>
+            </div>
+
+            <!-- Quick Barcode & Add Line Bar (Same as Purchase Bill) -->
+            <div class="row mt-2 pt-2 border-top g-2 align-items-center">
+                <div class="col-md-5">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-warning text-dark fw-bold">
+                            <i class="bi bi-upc-scan me-1"></i> Scan Barcode
+                        </span>
+                        <input type="text" 
+                               id="barcodeScannerInput" 
+                               class="form-control" 
+                               placeholder="Scan barcode & press Enter..." 
+                               onkeydown="if(event.key==='Enter'){event.preventDefault(); handleBarcodeScan(this.value); this.value='';}">
+                    </div>
+                </div>
+                <div class="col-md-7 text-end d-flex justify-content-end gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-success fw-bold" data-bs-toggle="modal" data-bs-target="#quickProductModal" title="Quick Add New Product">
+                        <i class="bi bi-box-seam me-1"></i> + Add Product
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="addOpeningStockRow()">
+                        <i class="bi bi-plus-circle me-1"></i> Add Item Line
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Items Grid Table (Same design as Purchase Bill) -->
+    <div class="card-custom mb-3">
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table billing-grid-table table-bordered mb-0">
+                    <thead class="table-light">
+                        <tr class="align-middle">
+                            <th style="width: 45px;" class="text-center">#</th>
+                            <th style="min-width: 260px;">Item Description</th>
+                            <th style="width: 140px;" class="text-center bg-info-subtle text-info-emphasis">Current Stock</th>
+                            <th style="width: 150px;" class="text-center text-primary">Opening Stock (+ Qty)</th>
+                            <th style="width: 120px;" class="text-center">Unit</th>
+                            <th style="width: 130px;" class="text-end">Cost Rate (₹)</th>
+                            <th style="width: 140px;" class="text-center bg-success-subtle text-success-emphasis">New Total Stock</th>
+                            <th style="width: 140px;" class="text-end">Total Value (₹)</th>
+                            <th style="width: 50px;" class="text-center"><i class="bi bi-trash"></i></th>
+                        </tr>
+                    </thead>
+                    <tbody id="openingStockItemsBody">
+                        <!-- Dynamically populated rows -->
+                    </tbody>
+                </table>
+            </div>
+            <div id="emptyGridMessage" class="text-center py-4 text-muted small">
+                <i class="bi bi-inbox fs-3 d-block mb-1 text-secondary"></i>
+                No items added yet. Click <strong>"Add Item Line"</strong> or scan a barcode to add items.
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Summary (Same design as Purchase Bill) -->
+    <div class="row g-3 mb-4">
+        <div class="col-lg-6">
+            <div class="card-custom h-100">
+                <div class="card-body">
+                    <label class="form-label fw-semibold small">Stock Adjustment Notes / Audit Reason</label>
+                    <textarea name="notes" class="form-control" rows="5" placeholder="Reason for opening stock entry (e.g. FY 2026-2027 opening inventory setup, warehouse count matching, or initial master stock upload)..."><?= e($isEdit ? ($entry['notes'] ?? '') : '') ?></textarea>
+                    <div class="form-text small text-muted mt-2">
+                        <i class="bi bi-info-circle me-1"></i> Saving will automatically update each item's stock (<strong>Existing Stock + Opening Stock Value</strong>) and sync the inventory ledger.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="card-custom">
+                <div class="card-body p-3">
+                    <table class="table table-sm table-borderless mb-0">
+                        <tbody>
+                            <tr>
+                                <td class="text-muted">Total Line Items:</td>
+                                <td class="text-end fw-semibold"><span id="displayTotalItems">0</span></td>
+                            </tr>
+                            <tr>
+                                <td class="text-muted">Total Base / Current Stock:</td>
+                                <td class="text-end fw-semibold text-secondary"><span id="displayTotalCurrentStock">0.000</span></td>
+                            </tr>
+                            <tr class="bg-primary-subtle rounded">
+                                <td class="text-primary fw-bold">Total Opening Stock Added:</td>
+                                <td class="text-end text-primary fw-bold fs-5">+ <span id="displayTotalAddQty">0.000</span></td>
+                            </tr>
+                            <tr>
+                                <td class="text-muted fw-semibold">Resulting Total Stock:</td>
+                                <td class="text-end fw-bold text-success fs-5"><span id="displayTotalNewStock">0.000</span></td>
+                            </tr>
+                            <tr class="border-top border-2">
+                                <td class="fs-5 fw-bold text-dark">Total Added Valuation:</td>
+                                <td class="text-end fs-4 fw-bold text-success">₹ <span id="displayTotalValue">0.00</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <div class="mt-3 pt-3 border-top d-flex gap-2 justify-content-end">
+                        <a href="<?= url('/settings/opening-stock') ?>" class="btn btn-outline-secondary">
+                            <i class="bi bi-x-circle me-1"></i> Cancel
+                        </a>
+                        <button type="button" class="btn btn-primary fw-bold px-4 shadow-sm" onclick="submitOpeningStockForm()">
+                            <i class="bi bi-check-circle-fill me-1"></i> <?= $isEdit ? 'Update & Re-calculate Stock' : 'Save & Update Stock' ?>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</form>
+
+<!-- Quick Add Product Modal (Identical to Purchase Bill modal) -->
+<div class="modal fade" id="quickProductModal" tabindex="-1" aria-labelledby="quickProductModalLabel" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content shadow-lg border-0">
+            <div class="modal-header bg-success text-white py-2">
+                <h5 class="modal-title fs-6 fw-bold" id="quickProductModalLabel">
+                    <i class="bi bi-box-seam me-2"></i> Add New Product / Item
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="quickProductForm">
+                <?= csrf_field() ?>
+                <div class="modal-body p-3">
+                    <div id="quickProductAlert" class="alert alert-danger d-none py-2 small"></div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-8">
+                            <label class="form-label fw-semibold small">Product / Item Name <span class="text-danger">*</span></label>
+                            <input type="text" name="name" id="quickProductName" class="form-control form-control-sm" placeholder="e.g. Wireless Mouse / Basmati Rice 1kg" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small">Item Code / SKU</label>
+                            <input type="text" name="code" id="quickProductCode" class="form-control form-control-sm text-uppercase" placeholder="e.g. ITM-001">
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small">Primary Unit <span class="text-danger">*</span></label>
+                            <select name="unit_id" id="quickProductUnit" class="form-select form-select-sm" required>
+                                <?php foreach ($availableUnits as $u): ?>
+                                    <option value="<?= $u['id'] ?>" <?= (strtoupper($u['short_name'] ?? '') === 'PCS' || strtoupper($u['name'] ?? '') === 'PIECES') ? 'selected' : '' ?>>
+                                        <?= e($u['name']) ?> (<?= e($u['short_name']) ?>)
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small">Category / Group</label>
+                            <select name="group_id" id="quickProductGroup" class="form-select form-select-sm">
+                                <option value="">-- General / No Group --</option>
+                                <?php foreach ($availableGroups as $g): ?>
+                                    <option value="<?= $g['id'] ?>"><?= e($g['name']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small">Barcode</label>
+                            <input type="text" name="barcode" id="quickProductBarcode" class="form-control form-control-sm" placeholder="Scan or enter barcode">
+                        </div>
+                    </div>
+
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small">Purchase / Cost Rate (₹)</label>
+                            <input type="number" step="0.01" name="purchase_rate" id="quickProductPurchaseRate" class="form-control form-control-sm" placeholder="0.00" value="0.00">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small">Selling Rate (₹)</label>
+                            <input type="number" step="0.01" name="selling_rate" id="quickProductSellingRate" class="form-control form-control-sm" placeholder="0.00" value="0.00">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small">MRP (₹)</label>
+                            <input type="number" step="0.01" name="mrp" id="quickProductMrp" class="form-control form-control-sm" placeholder="0.00" value="0.00">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" id="saveQuickProductBtn" class="btn btn-sm btn-success fw-bold px-3">
+                        <i class="bi bi-save me-1"></i> Save & Select Product
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+// Catalog items loaded from backend
+let catalogItems = <?= json_encode($items ?? []) ?>;
+const existingEntryItems = <?= $existingItemsJson ?>;
+let rowIndexCounter = 0;
+
+document.addEventListener('DOMContentLoaded', function() {
+    if (existingEntryItems && existingEntryItems.length > 0) {
+        existingEntryItems.forEach(item => {
+            // In edit mode, previous_stock represents the stock before this entry
+            const prevStock = parseFloat(item.previous_stock || 0);
+            const qty = parseFloat(item.quantity || 0);
+            const rate = parseFloat(item.rate || 0);
+
+            addOpeningStockRow({
+                itemId: item.item_id,
+                name: item.item_name || 'Selected Item',
+                code: item.item_code || '',
+                barcode: item.item_barcode || '',
+                currentStock: prevStock,
+                addQty: qty,
+                unit: item.unit_name || 'PCS',
+                rate: rate
+            });
+        });
+    } else {
+        // Add 1 blank row for convenience
+        addOpeningStockRow();
+    }
+
+    // Quick product form submission
+    document.getElementById('quickProductForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+        const alertBox = document.getElementById('quickProductAlert');
+        const submitBtn = document.getElementById('saveQuickProductBtn');
+        alertBox.classList.add('d-none');
+        submitBtn.disabled = true;
+
+        const formData = new FormData(this);
+
+        fetch('<?= url('/api/items/quick-store') ?>', {
+            method: 'POST',
+            body: formData,
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest'
+            }
+        })
+        .then(res => res.json())
+        .then(data => {
+            submitBtn.disabled = false;
+            if (data.success && data.item) {
+                const newItem = {
+                    id: data.item.id,
+                    name: data.item.name,
+                    code: data.item.code || '',
+                    barcode: data.item.barcode || '',
+                    purchase_rate: parseFloat(data.item.purchase_rate || 0),
+                    unit_name: data.item.unit_name || 'PCS',
+                    current_stock: 0
+                };
+                catalogItems.push(newItem);
+
+                // Add row for the newly created product
+                addOpeningStockRow({
+                    itemId: newItem.id,
+                    name: newItem.name,
+                    code: newItem.code,
+                    barcode: newItem.barcode,
+                    currentStock: 0,
+                    addQty: 1,
+                    unit: newItem.unit_name,
+                    rate: newItem.purchase_rate
+                });
+
+                // Reset and close modal
+                document.getElementById('quickProductForm').reset();
+                bootstrap.Modal.getInstance(document.getElementById('quickProductModal')).hide();
+            } else {
+                alertBox.textContent = data.message || 'Failed to save product.';
+                alertBox.classList.remove('d-none');
+            }
+        })
+        .catch(err => {
+            submitBtn.disabled = false;
+            alertBox.textContent = 'Server communication error.';
+            alertBox.classList.remove('d-none');
+        });
+    });
+});
+
+function addOpeningStockRow(presetData = null) {
+    const tbody = document.getElementById('openingStockItemsBody');
+    document.getElementById('emptyGridMessage').style.display = 'none';
+
+    rowIndexCounter++;
+    const rowId = 'stockRow_' + rowIndexCounter;
+
+    const tr = document.createElement('tr');
+    tr.id = rowId;
+    tr.className = 'align-middle';
+
+    const itemId = presetData ? presetData.itemId : '';
+    const itemName = presetData ? presetData.name : '';
+    const itemCode = presetData ? presetData.code : '';
+    const itemBarcode = presetData ? presetData.barcode : '';
+    const currentStock = presetData ? parseFloat(presetData.currentStock || 0) : 0.000;
+    const addQty = presetData ? parseFloat(presetData.addQty || 0) : '';
+    const unit = presetData ? presetData.unit : 'PCS';
+    const rate = presetData ? parseFloat(presetData.rate || 0) : '0.00';
+    const newStock = presetData ? (currentStock + (parseFloat(addQty) || 0)) : currentStock;
+    const lineTotal = presetData ? ((parseFloat(addQty) || 0) * (parseFloat(rate) || 0)).toFixed(2) : '0.00';
+
+    tr.innerHTML = `
+        <td class="text-center fw-bold text-muted row-index">${tbody.children.length + 1}</td>
+        
+        <td>
+            <div class="position-relative">
+                <input type="hidden" name="items[${rowIndexCounter}][item_id]" class="row-item-id" value="${itemId}">
+                <div class="input-group input-group-sm">
+                    <input type="text" 
+                           class="form-control row-item-name" 
+                           placeholder="Type to search name, code, barcode..." 
+                           value="${itemName ? itemName + (itemCode ? ' [' + itemCode + ']' : '') : ''}" 
+                           autocomplete="off"
+                           oninput="handleItemSearch(this, ${rowIndexCounter})"
+                           onfocus="handleItemSearch(this, ${rowIndexCounter})">
+                    ${itemId ? `<button type="button" class="btn btn-outline-secondary" onclick="clearRowItem(${rowIndexCounter})" title="Change Item"><i class="bi bi-x"></i></button>` : ''}
+                </div>
+                <div class="dropdown-menu w-100 shadow item-autocomplete-dropdown p-0" id="dropdown_${rowIndexCounter}" style="max-height: 250px; overflow-y: auto;"></div>
+            </div>
+            ${itemCode ? `<div class="small text-muted mt-1 font-monospace">Code: ${itemCode}</div>` : ''}
+        </td>
+
+        <!-- Current Stock (Read Only) -->
+        <td class="text-center bg-info-subtle">
+            <input type="text" 
+                   class="form-control form-control-sm text-center fw-bold bg-white text-info-emphasis border-info-subtle row-current-stock" 
+                   value="${currentStock.toFixed(3)}" 
+                   readonly>
+        </td>
+
+        <!-- Opening Stock (+ Qty) -->
+        <td>
+            <input type="number" 
+                   step="0.001" 
+                   name="items[${rowIndexCounter}][quantity]" 
+                   class="form-control form-control-sm text-center fw-bold text-primary border-primary row-add-qty" 
+                   value="${addQty}" 
+                   placeholder="0.000"
+                   oninput="recalcRow(${rowIndexCounter})"
+                   required>
+        </td>
+
+        <!-- Unit -->
+        <td class="text-center">
+            <span class="badge bg-light text-dark border px-2 py-1 row-unit-label">${unit}</span>
+        </td>
+
+        <!-- Cost Rate (₹) -->
+        <td>
+            <input type="number" 
+                   step="0.01" 
+                   name="items[${rowIndexCounter}][rate]" 
+                   class="form-control form-control-sm text-end row-rate" 
+                   value="${rate}" 
+                   placeholder="0.00"
+                   oninput="recalcRow(${rowIndexCounter})">
+        </td>
+
+        <!-- New Total Stock (Read Only, Green Highlight) -->
+        <td class="text-center bg-success-subtle">
+            <input type="text" 
+                   class="form-control form-control-sm text-center fw-bold bg-white text-success border-success-subtle row-new-stock" 
+                   value="${newStock.toFixed(3)}" 
+                   readonly>
+        </td>
+
+        <!-- Total Value (Read Only) -->
+        <td class="text-end">
+            <input type="text" 
+                   class="form-control form-control-sm text-end fw-bold bg-light row-line-total" 
+                   value="${lineTotal}" 
+                   readonly>
+        </td>
+
+        <!-- Remove -->
+        <td class="text-center">
+            <button type="button" class="btn btn-sm btn-outline-danger border-0 p-1" onclick="removeStockRow('${rowId}')" title="Remove line">
+                <i class="bi bi-trash fs-6"></i>
+            </button>
+        </td>
+    `;
+
+    tbody.appendChild(tr);
+    recalcAllTotals();
+
+    // Auto focus on name input if it's a freshly added blank row
+    if (!presetData) {
+        tr.querySelector('.row-item-name').focus();
+    }
+}
+
+function removeStockRow(rowId) {
+    const row = document.getElementById(rowId);
+    if (row) {
+        row.remove();
+        renumberRows();
+        recalcAllTotals();
+    }
+}
+
+function renumberRows() {
+    const tbody = document.getElementById('openingStockItemsBody');
+    const rows = tbody.querySelectorAll('tr');
+    if (rows.length === 0) {
+        document.getElementById('emptyGridMessage').style.display = 'block';
+    } else {
+        document.getElementById('emptyGridMessage').style.display = 'none';
+        rows.forEach((r, idx) => {
+            r.querySelector('.row-index').textContent = idx + 1;
+        });
+    }
+}
+
+function handleItemSearch(input, rowIndex) {
+    const dropdown = document.getElementById('dropdown_' + rowIndex);
+    const query = input.value.trim().toLowerCase();
+
+    const matches = catalogItems.filter(item => {
+        const nameMatch = (item.name || '').toLowerCase().includes(query);
+        const codeMatch = (item.code || '').toLowerCase().includes(query);
+        const barMatch = (item.barcode || '').toLowerCase().includes(query);
+        return nameMatch || codeMatch || barMatch;
+    }).slice(0, 15);
+
+    if (matches.length === 0) {
+        dropdown.innerHTML = `
+            <div class="p-2 text-muted small text-center">
+                No matching product found. 
+                <a href="javascript:void(0)" class="text-success fw-bold d-block mt-1" onclick="openQuickModalWithName('${query}')">
+                    <i class="bi bi-plus-circle me-1"></i> Add "${query}" as New Product
+                </a>
+            </div>
+        `;
+        dropdown.classList.add('show');
+        return;
+    }
+
+    let html = '';
+    matches.forEach(item => {
+        const currentStock = parseFloat(item.current_stock || 0);
+        html += `
+            <a href="javascript:void(0)" class="dropdown-item py-2 px-3 border-bottom" onclick="selectRowItem(${rowIndex}, ${item.id})">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <strong class="text-dark">${escapeHtml(item.name)}</strong>
+                        <div class="small text-muted font-monospace">${item.code ? 'Code: ' + escapeHtml(item.code) : ''} ${item.barcode ? '| Barcode: ' + escapeHtml(item.barcode) : ''}</div>
+                    </div>
+                    <div class="text-end">
+                        <span class="badge bg-info-subtle text-info-emphasis">In Hand: ${currentStock.toFixed(3)} ${item.unit_name || 'PCS'}</span>
+                        <div class="small text-muted">Cost: ₹${parseFloat(item.purchase_rate || 0).toFixed(2)}</div>
+                    </div>
+                </div>
+            </a>
+        `;
+    });
+
+    dropdown.innerHTML = html;
+    dropdown.classList.add('show');
+}
+
+function selectRowItem(rowIndex, itemId) {
+    const item = catalogItems.find(i => i.id == itemId);
+    if (!item) return;
+
+    const row = document.getElementById('dropdown_' + rowIndex).closest('tr');
+    row.querySelector('.row-item-id').value = item.id;
+    row.querySelector('.row-item-name').value = item.name + (item.code ? ' [' + item.code + ']' : '');
+    
+    const stockVal = parseFloat(item.current_stock || 0);
+    row.querySelector('.row-current-stock').value = stockVal.toFixed(3);
+    row.querySelector('.row-unit-label').textContent = item.unit_name || 'PCS';
+    
+    const rateInput = row.querySelector('.row-rate');
+    if (!rateInput.value || parseFloat(rateInput.value) === 0) {
+        rateInput.value = parseFloat(item.purchase_rate || 0).toFixed(2);
+    }
+
+    const qtyInput = row.querySelector('.row-add-qty');
+    if (!qtyInput.value || parseFloat(qtyInput.value) === 0) {
+        qtyInput.value = 1;
+    }
+
+    // Hide dropdown
+    const dropdown = document.getElementById('dropdown_' + rowIndex);
+    dropdown.classList.remove('show');
+    dropdown.innerHTML = '';
+
+    recalcRow(rowIndex);
+    qtyInput.focus();
+    qtyInput.select();
+}
+
+function clearRowItem(rowIndex) {
+    const row = document.getElementById('dropdown_' + rowIndex).closest('tr');
+    row.querySelector('.row-item-id').value = '';
+    const nameInput = row.querySelector('.row-item-name');
+    nameInput.value = '';
+    row.querySelector('.row-current-stock').value = '0.000';
+    row.querySelector('.row-add-qty').value = '';
+    row.querySelector('.row-new-stock').value = '0.000';
+    row.querySelector('.row-line-total').value = '0.00';
+    nameInput.focus();
+    recalcAllTotals();
+}
+
+function recalcRow(rowIndex) {
+    const dropdown = document.getElementById('dropdown_' + rowIndex);
+    if (!dropdown) return;
+    const row = dropdown.closest('tr');
+
+    const currentStock = parseFloat(row.querySelector('.row-current-stock').value) || 0;
+    const addQty = parseFloat(row.querySelector('.row-add-qty').value) || 0;
+    const rate = parseFloat(row.querySelector('.row-rate').value) || 0;
+
+    const newStock = currentStock + addQty;
+    const lineTotal = addQty * rate;
+
+    row.querySelector('.row-new-stock').value = newStock.toFixed(3);
+    row.querySelector('.row-line-total').value = lineTotal.toFixed(2);
+
+    recalcAllTotals();
+}
+
+function recalcAllTotals() {
+    const tbody = document.getElementById('openingStockItemsBody');
+    const rows = tbody.querySelectorAll('tr');
+
+    let totalItems = 0;
+    let totalCurrentStock = 0;
+    let totalAddQty = 0;
+    let totalNewStock = 0;
+    let totalValue = 0;
+
+    rows.forEach(r => {
+        const itemId = r.querySelector('.row-item-id').value;
+        const currentStock = parseFloat(r.querySelector('.row-current-stock').value) || 0;
+        const addQty = parseFloat(r.querySelector('.row-add-qty').value) || 0;
+        const lineTotal = parseFloat(r.querySelector('.row-line-total').value) || 0;
+
+        if (itemId && addQty > 0) {
+            totalItems++;
+            totalCurrentStock += currentStock;
+            totalAddQty += addQty;
+            totalNewStock += (currentStock + addQty);
+            totalValue += lineTotal;
+        }
+    });
+
+    document.getElementById('displayTotalItems').textContent = totalItems;
+    document.getElementById('displayTotalCurrentStock').textContent = totalCurrentStock.toFixed(3);
+    document.getElementById('displayTotalAddQty').textContent = totalAddQty.toFixed(3);
+    document.getElementById('displayTotalNewStock').textContent = totalNewStock.toFixed(3);
+    document.getElementById('displayTotalValue').textContent = totalValue.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+}
+
+function handleBarcodeScan(barcode) {
+    barcode = barcode.trim();
+    if (!barcode) return;
+
+    const item = catalogItems.find(i => (i.barcode || '').toLowerCase() === barcode.toLowerCase());
+    if (item) {
+        // Check if item already exists in table
+        const tbody = document.getElementById('openingStockItemsBody');
+        const existingRow = Array.from(tbody.querySelectorAll('tr')).find(r => r.querySelector('.row-item-id').value == item.id);
+
+        if (existingRow) {
+            const qtyInput = existingRow.querySelector('.row-add-qty');
+            qtyInput.value = (parseFloat(qtyInput.value || 0) + 1).toFixed(3);
+            const dropdownId = existingRow.querySelector('.item-autocomplete-dropdown').id.replace('dropdown_', '');
+            recalcRow(parseInt(dropdownId));
+        } else {
+            addOpeningStockRow({
+                itemId: item.id,
+                name: item.name,
+                code: item.code,
+                barcode: item.barcode,
+                currentStock: parseFloat(item.current_stock || 0),
+                addQty: 1,
+                unit: item.unit_name || 'PCS',
+                rate: parseFloat(item.purchase_rate || 0)
+            });
+        }
+    } else {
+        alert('Product with barcode "' + barcode + '" not found. Please click "+ Add Product" to register it.');
+    }
+}
+
+function openQuickModalWithName(name) {
+    document.getElementById('quickProductName').value = name;
+    new bootstrap.Modal(document.getElementById('quickProductModal')).show();
+}
+
+function submitOpeningStockForm() {
+    const tbody = document.getElementById('openingStockItemsBody');
+    const rows = tbody.querySelectorAll('tr');
+
+    let validCount = 0;
+    rows.forEach(r => {
+        const itemId = r.querySelector('.row-item-id').value;
+        const qty = parseFloat(r.querySelector('.row-add-qty').value) || 0;
+        if (itemId && qty > 0) validCount++;
+    });
+
+    if (validCount === 0) {
+        alert('Please add at least one product with an opening stock quantity greater than 0.');
+        return;
+    }
+
+    document.getElementById('openingStockForm').submit();
+}
+
+// Close autocomplete dropdowns on clicking outside
+document.addEventListener('click', function(e) {
+    if (!e.target.closest('.position-relative')) {
+        document.querySelectorAll('.item-autocomplete-dropdown').forEach(d => {
+            d.classList.remove('show');
+            d.innerHTML = '';
+        });
+    }
+});
+
+function escapeHtml(text) {
+    if (!text) return '';
+    return text.replace(/&/g, "&amp;")
+               .replace(/</g, "&lt;")
+               .replace(/>/g, "&gt;")
+               .replace(/"/g, "&quot;")
+               .replace(/'/g, "&#039;");
+}
+</script>

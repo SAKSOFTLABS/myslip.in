@@ -11,6 +11,7 @@ use App\Models\Item;
 use App\Models\Unit;
 use App\Models\ItemGroup;
 use App\Models\AuditLog;
+use App\Models\OpeningStockEntry;
 use App\Services\StockEngine;
 
 class SettingsController extends Controller
@@ -292,14 +293,47 @@ class SettingsController extends Controller
     }
 
     /**
-     * Display Opening Stock Entry Interface (Designed same as Purchase)
+     * Display Opening Stock Entries List (Same workflow as Purchases)
      */
     public function openingStock(): void
     {
         $this->ensureOpeningStockTables();
 
+        $startDate = $this->request->input('start_date');
+        $endDate = $this->request->input('end_date');
+        $search = $this->request->input('search');
+
+        $entryModel = new OpeningStockEntry();
+        $entries = $entryModel->getEntryList([
+            'start_date' => parseDateToDb($startDate),
+            'end_date' => parseDateToDb($endDate),
+            'search' => $search
+        ]);
+
+        $summaryStats = $entryModel->getSummaryStats([
+            'start_date' => parseDateToDb($startDate),
+            'end_date' => parseDateToDb($endDate),
+            'search' => $search
+        ]);
+
+        $this->view('settings.opening_stock.index', [
+            'pageTitle' => 'Opening Stock Entries',
+            'entries' => $entries,
+            'summaryStats' => $summaryStats,
+            'startDate' => $startDate,
+            'endDate' => $endDate,
+            'search' => $search
+        ]);
+    }
+
+    /**
+     * Display Create Opening Stock Interface (Same design as Purchase Bill)
+     */
+    public function openingStockCreate(): void
+    {
+        $this->ensureOpeningStockTables();
+
         $companyId = Session::getCompanyId();
-        $fyId = Session::getFinancialYearId();
         $db = Database::getInstance();
 
         $itemModel = new Item();
@@ -318,23 +352,13 @@ class SettingsController extends Controller
         );
         $nextEntryNumber = sprintf("OPN-%s-%04d", date('Y'), $count + 1);
 
-        // Fetch recent opening stock entries for history ledger
-        $recentEntries = $db->fetchAll(
-            "SELECT ose.*, u.full_name as user_name 
-             FROM `opening_stock_entries` ose 
-             LEFT JOIN `users` u ON ose.created_by = u.id 
-             WHERE ose.company_id = :comp_id 
-             ORDER BY ose.id DESC LIMIT 20",
-            ['comp_id' => $companyId]
-        );
-
-        $this->view('settings.opening_stock', [
-            'pageTitle' => 'Opening Stock & Inventory Adjustment',
+        $this->view('settings.opening_stock.form', [
+            'pageTitle' => 'New Opening Stock & Inventory Adjustment',
+            'isEdit' => false,
             'items' => $items,
             'units' => $units,
             'groups' => $groups,
-            'nextEntryNumber' => $nextEntryNumber,
-            'recentEntries' => $recentEntries
+            'nextEntryNumber' => $nextEntryNumber
         ]);
     }
 
@@ -502,6 +526,339 @@ class SettingsController extends Controller
         });
 
         $this->flash('success', "Opening Stock [{$createdEntryNumber}] recorded successfully! Updated quantities for " . count($validItems) . " items.");
+        $this->redirect('/settings/opening-stock');
+    }
+
+    /**
+     * View Opening Stock Voucher Details
+     */
+    public function openingStockView(int $id): void
+    {
+        $this->ensureOpeningStockTables();
+
+        $companyId = Session::getCompanyId();
+        $entryModel = new OpeningStockEntry();
+        $entry = $entryModel->getEntryWithItems($id);
+
+        if (!$entry || (int)$entry['company_id'] !== $companyId) {
+            $this->flash('danger', 'Opening stock entry not found.');
+            $this->redirect('/settings/opening-stock');
+            return;
+        }
+
+        $this->view('settings.opening_stock.view', [
+            'pageTitle' => 'Opening Stock Voucher: ' . $entry['entry_number'],
+            'entry' => $entry
+        ]);
+    }
+
+    /**
+     * Display Edit Opening Stock Entry Interface
+     */
+    public function openingStockEdit(int $id): void
+    {
+        $this->ensureOpeningStockTables();
+
+        $companyId = Session::getCompanyId();
+        $entryModel = new OpeningStockEntry();
+        $entry = $entryModel->getEntryWithItems($id);
+
+        if (!$entry || (int)$entry['company_id'] !== $companyId) {
+            $this->flash('danger', 'Opening stock entry not found.');
+            $this->redirect('/settings/opening-stock');
+            return;
+        }
+
+        $itemModel = new Item();
+        $items = $itemModel->getItemsWithDetails();
+
+        $unitModel = new Unit();
+        $units = $unitModel->getAvailableUnits($companyId);
+
+        $groupModel = new ItemGroup();
+        $groups = $groupModel->all([], 'name ASC');
+
+        $this->view('settings.opening_stock.form', [
+            'pageTitle' => 'Edit Opening Stock: ' . $entry['entry_number'],
+            'isEdit' => true,
+            'entry' => $entry,
+            'items' => $items,
+            'units' => $units,
+            'groups' => $groups
+        ]);
+    }
+
+    /**
+     * Update Existing Opening Stock Entry (revert old adjustments and apply new)
+     */
+    public function openingStockUpdate(int $id): void
+    {
+        $this->validateCsrf();
+        $this->ensureOpeningStockTables();
+
+        $companyId = Session::getCompanyId();
+        $fyId = Session::getFinancialYearId();
+        $userId = Session::getUserId();
+
+        $entryModel = new OpeningStockEntry();
+        $entry = $entryModel->getEntryWithItems($id);
+        if (!$entry || (int)$entry['company_id'] !== $companyId) {
+            $this->flash('danger', 'Opening stock entry not found.');
+            $this->redirect('/settings/opening-stock');
+            return;
+        }
+
+        $entryDate = trim($this->request->input('entry_date', date('Y-m-d')));
+        if (empty($entryDate)) {
+            $entryDate = date('Y-m-d');
+        }
+        $notes = trim($this->request->input('notes', ''));
+        $rawItems = $this->request->input('items', []);
+
+        $validItems = [];
+        $totalQty = 0.000;
+        $totalValue = 0.00;
+
+        if (is_array($rawItems)) {
+            foreach ($rawItems as $row) {
+                $itemId = isset($row['item_id']) ? (int)$row['item_id'] : 0;
+                $qty = isset($row['quantity']) ? (float)$row['quantity'] : 0.0;
+                $rate = isset($row['rate']) ? (float)$row['rate'] : 0.0;
+
+                if ($itemId > 0 && $qty > 0) {
+                    $lineTotal = round($qty * $rate, 2);
+                    $totalQty += $qty;
+                    $totalValue += $lineTotal;
+
+                    $validItems[] = [
+                        'item_id' => $itemId,
+                        'quantity' => $qty,
+                        'rate' => $rate,
+                        'total_value' => $lineTotal
+                    ];
+                }
+            }
+        }
+
+        if (empty($validItems)) {
+            $this->flash('danger', 'Please enter at least one item with a valid opening stock quantity.');
+            $this->redirect('/settings/opening-stock/edit/' . $id);
+            return;
+        }
+
+        $db = Database::getInstance();
+        $entryNumber = $entry['entry_number'];
+
+        $db->transaction(function(Database $db) use (
+            $companyId, $fyId, $userId, $id, $entry, $entryNumber, $entryDate, $notes, $validItems, $totalQty, $totalValue
+        ) {
+            // 1. Revert previous opening stock impacts from items catalog
+            foreach ($entry['items'] as $oldItem) {
+                $oldItemId = (int)$oldItem['item_id'];
+                $oldQty = (float)$oldItem['quantity'];
+                $oldVal = (float)$oldItem['total_value'];
+
+                $db->execute(
+                    "UPDATE `items` 
+                     SET `opening_stock` = GREATEST(0, `opening_stock` - :qty), 
+                         `opening_stock_value` = GREATEST(0, `opening_stock_value` - :val) 
+                     WHERE `id` = :id AND `company_id` = :comp_id",
+                    [
+                        'qty' => $oldQty,
+                        'val' => $oldVal,
+                        'id' => $oldItemId,
+                        'comp_id' => $companyId
+                    ]
+                );
+            }
+
+            // 2. Clear old stock movements and old line items
+            $db->execute(
+                "DELETE FROM `stock_movements` 
+                 WHERE `company_id` = :comp_id AND `transaction_type` = 'opening' AND `transaction_id` = :id",
+                ['comp_id' => $companyId, 'id' => $id]
+            );
+
+            $db->execute(
+                "DELETE FROM `opening_stock_entry_items` 
+                 WHERE `company_id` = :comp_id AND `opening_stock_entry_id` = :id",
+                ['comp_id' => $companyId, 'id' => $id]
+            );
+
+            // 3. Update entry master record
+            $db->execute(
+                "UPDATE `opening_stock_entries` 
+                 SET `entry_date` = :entry_date, 
+                     `total_items` = :tot_items, 
+                     `total_qty` = :tot_qty, 
+                     `total_value` = :tot_val, 
+                     `notes` = :notes 
+                 WHERE `id` = :id AND `company_id` = :comp_id",
+                [
+                    'entry_date' => $entryDate,
+                    'tot_items' => count($validItems),
+                    'tot_qty' => $totalQty,
+                    'tot_val' => $totalValue,
+                    'notes' => $notes,
+                    'id' => $id,
+                    'comp_id' => $companyId
+                ]
+            );
+
+            // 4. Insert updated line items, record new stock movements, update catalog
+            foreach ($validItems as $row) {
+                $itemId = $row['item_id'];
+                $qty = $row['quantity'];
+                $rate = $row['rate'];
+                $lineTotal = $row['total_value'];
+
+                // Current stock after reverting old transaction
+                $currentStock = StockEngine::getItemStock($companyId, $itemId);
+                $newStock = $currentStock + $qty;
+
+                $db->execute(
+                    "INSERT INTO `opening_stock_entry_items` 
+                     (`opening_stock_entry_id`, `company_id`, `item_id`, `previous_stock`, `quantity`, `new_stock`, `rate`, `total_value`) 
+                     VALUES 
+                     (:entry_id, :comp_id, :item_id, :prev_stock, :qty, :new_stock, :rate, :total_val)",
+                    [
+                        'entry_id' => $id,
+                        'comp_id' => $companyId,
+                        'item_id' => $itemId,
+                        'prev_stock' => $currentStock,
+                        'qty' => $qty,
+                        'new_stock' => $newStock,
+                        'rate' => $rate,
+                        'total_val' => $lineTotal
+                    ]
+                );
+
+                StockEngine::recordMovement(
+                    $companyId,
+                    $fyId,
+                    $itemId,
+                    'opening',
+                    $id,
+                    null,
+                    $entryDate,
+                    $qty,
+                    0,
+                    $rate,
+                    $lineTotal,
+                    'Opening Stock Entry #' . $entryNumber . ($notes ? ' — ' . $notes : '')
+                );
+
+                if ($rate > 0) {
+                    $db->execute(
+                        "UPDATE `items` 
+                         SET `opening_stock` = `opening_stock` + :qty, 
+                             `opening_stock_value` = `opening_stock_value` + :val,
+                             `purchase_rate` = CASE WHEN (`purchase_rate` IS NULL OR `purchase_rate` <= 0) THEN :rate ELSE `purchase_rate` END 
+                         WHERE `id` = :id AND `company_id` = :comp_id",
+                        [
+                            'qty' => $qty,
+                            'val' => $lineTotal,
+                            'rate' => $rate,
+                            'id' => $itemId,
+                            'comp_id' => $companyId
+                        ]
+                    );
+                } else {
+                    $db->execute(
+                        "UPDATE `items` 
+                         SET `opening_stock` = `opening_stock` + :qty, 
+                             `opening_stock_value` = `opening_stock_value` + :val 
+                         WHERE `id` = :id AND `company_id` = :comp_id",
+                        [
+                            'qty' => $qty,
+                            'val' => $lineTotal,
+                            'id' => $itemId,
+                            'comp_id' => $companyId
+                        ]
+                    );
+                }
+            }
+
+            AuditLog::log('Opening Stock Updated: ' . $entryNumber, 'Inventory', $id);
+        });
+
+        $this->flash('success', "Opening Stock [{$entryNumber}] updated successfully! Adjusted quantities for " . count($validItems) . " items.");
+        $this->redirect('/settings/opening-stock');
+    }
+
+    /**
+     * Delete Opening Stock Entry (reverts all stock movements and catalog quantities)
+     */
+    public function openingStockDelete(int $id): void
+    {
+        $this->ensureOpeningStockTables();
+
+        $companyId = Session::getCompanyId();
+        $entryModel = new OpeningStockEntry();
+        $entry = $entryModel->getEntryWithItems($id);
+
+        if (!$entry || (int)$entry['company_id'] !== $companyId) {
+            $this->flash('danger', 'Opening stock entry not found.');
+            $this->redirect('/settings/opening-stock');
+            return;
+        }
+
+        $db = Database::getInstance();
+        $entryNumber = $entry['entry_number'];
+
+        try {
+            $db->transaction(function(Database $db) use ($companyId, $id, $entry, $entryNumber) {
+                // 1. Revert master item catalog opening stock and valuation
+                if (!empty($entry['items'])) {
+                    foreach ($entry['items'] as $item) {
+                        $itemId = (int)$item['item_id'];
+                        $qty = (float)$item['quantity'];
+                        $val = (float)$item['total_value'];
+
+                        $db->execute(
+                            "UPDATE `items` 
+                             SET `opening_stock` = GREATEST(0, `opening_stock` - :qty), 
+                                 `opening_stock_value` = GREATEST(0, `opening_stock_value` - :val) 
+                             WHERE `id` = :id AND `company_id` = :comp_id",
+                            [
+                                'qty' => $qty,
+                                'val' => $val,
+                                'id' => $itemId,
+                                'comp_id' => $companyId
+                            ]
+                        );
+                    }
+                }
+
+                // 2. Delete stock movement ledger records
+                $db->execute(
+                    "DELETE FROM `stock_movements` 
+                     WHERE `company_id` = :comp_id AND `transaction_type` = 'opening' AND `transaction_id` = :id",
+                    ['comp_id' => $companyId, 'id' => $id]
+                );
+
+                // 3. Delete entry line items
+                $db->execute(
+                    "DELETE FROM `opening_stock_entry_items` 
+                     WHERE `company_id` = :comp_id AND `opening_stock_entry_id` = :id",
+                    ['comp_id' => $companyId, 'id' => $id]
+                );
+
+                // 4. Delete master entry
+                $db->execute(
+                    "DELETE FROM `opening_stock_entries` 
+                     WHERE `company_id` = :comp_id AND `id` = :id",
+                    ['comp_id' => $companyId, 'id' => $id]
+                );
+
+                AuditLog::log('Opening Stock Deleted: ' . $entryNumber, 'Inventory', $id);
+            });
+
+            $this->flash('success', "Opening Stock [{$entryNumber}] has been permanently deleted and stock reverted.");
+        } catch (\Throwable $e) {
+            $this->flash('danger', 'Error deleting opening stock voucher: ' . $e->getMessage());
+        }
+
         $this->redirect('/settings/opening-stock');
     }
 
