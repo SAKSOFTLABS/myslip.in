@@ -338,6 +338,12 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
                             <span class="submenu-title">Financial & Overview</span>
                         </a>
                     </li>
+                    <li class="submenu-item <?= str_contains($currentUri, '/reports/stock') ? 'active' : '' ?>">
+                        <a href="<?= url('/reports/stock') ?>" class="submenu-link">
+                            <i class="bi bi-boxes submenu-icon text-info"></i>
+                            <span class="submenu-title">Stock Report</span>
+                        </a>
+                    </li>
                     <li class="submenu-item <?= str_contains($currentUri, '/reports/sales') ? 'active' : '' ?>">
                         <a href="<?= url('/reports/sales') ?>" class="submenu-link">
                             <i class="bi bi-graph-up-arrow submenu-icon"></i>

@@ -20,6 +20,12 @@
                         <a href="<?= url('/reports/item-profit') ?>" class="text-decoration-none fw-semibold">Item Gross Profit Report</a>
                         <i class="bi bi-chevron-right text-muted"></i>
                     </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                        <a href="<?= url('/reports/stock') ?>" class="text-decoration-none fw-semibold text-primary">
+                            <i class="bi bi-boxes me-1 text-primary"></i> Stock Report & Inventory Valuation
+                        </a>
+                        <i class="bi bi-chevron-right text-muted"></i>
+                    </li>
                 </ul>
             </div>
         </div>
