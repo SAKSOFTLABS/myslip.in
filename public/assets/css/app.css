@@ -122,6 +122,16 @@ body {
     margin: 0;
 }
 
+.menu-header {
+    padding: 16px 20px 6px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #64748b;
+    list-style: none;
+}
+
 .menu-item {
     margin: 3px 10px;
     position: relative;
