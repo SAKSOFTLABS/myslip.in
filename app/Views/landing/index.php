@@ -16,8 +16,11 @@
                     <a href="<?= url('/register') ?>" class="btn btn-primary btn-lg fw-bold px-4 shadow">
                         <i class="bi bi-lightning-charge-fill me-1"></i> Start 30-Day Free Trial
                     </a>
-                    <a href="#pricing" class="btn btn-outline-light btn-lg fw-bold px-4">
-                        <i class="bi bi-award me-1"></i> View Pricing
+                    <a href="<?= url('/download') ?>" class="btn btn-outline-info btn-lg fw-bold px-4">
+                        <i class="bi bi-windows me-1"></i> Download for Windows
+                    </a>
+                    <a href="#pricing" class="btn btn-outline-light btn-lg fw-bold px-3">
+                        <i class="bi bi-award me-1"></i> Pricing
                     </a>
                 </div>
                 <div class="d-flex align-items-center gap-4 text-secondary small justify-content-center justify-content-lg-start">
@@ -204,6 +207,50 @@
                 </div>
             </div>
             <?php endforeach; ?>
+        </div>
+    </div>
+</section>
+
+<!-- Windows Desktop Application Banner Section -->
+<section id="desktop-app" class="py-5" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); border-top: 1px solid rgba(255,255,255,0.1); border-bottom: 1px solid rgba(255,255,255,0.1);">
+    <div class="container py-4">
+        <div class="row align-items-center g-4">
+            <div class="col-lg-7 text-center text-lg-start">
+                <div class="badge bg-primary-subtle text-primary border border-primary-subtle fw-bold mb-3 px-3 py-2 rounded-pill">
+                    <i class="bi bi-windows me-1"></i> Native Windows Desktop Experience
+                </div>
+                <h2 class="fw-bold text-white mb-3">Install MYSLIP Directly on Your PC</h2>
+                <p class="lead mb-4" style="color: #cbd5e1; font-size: 1.05rem;">
+                    Prefer desktop software? Download the official MYSLIP Windows Installer. Choose your own installation folder on your PC, get 1-click Desktop and Start Menu shortcuts, and enjoy ultra-fast billing without address bar or browser distraction.
+                </p>
+                <div class="d-flex flex-wrap gap-4 small mb-4 justify-content-center justify-content-lg-start" style="color: #94a3b8;">
+                    <div><i class="bi bi-folder-check text-info me-1"></i> Choose Custom Installation Folder</div>
+                    <div><i class="bi bi-app-indicator text-success me-1"></i> Desktop & Start Menu Shortcuts</div>
+                    <div><i class="bi bi-shield-check text-warning me-1"></i> Windows 11, 10, 8 & 7 Ready</div>
+                </div>
+                <div class="d-flex flex-column flex-sm-row gap-3 justify-content-center justify-content-lg-start">
+                    <a href="<?= url('/download') ?>" class="btn btn-primary btn-lg fw-bold px-4 py-3 shadow-lg d-inline-flex align-items-center justify-content-center gap-2">
+                        <i class="bi bi-download fs-5"></i>
+                        <span>Download Windows Installer (.exe)</span>
+                    </a>
+                    <a href="<?= url('/download/zip') ?>" class="btn btn-outline-light btn-lg fw-semibold px-4 py-3 d-inline-flex align-items-center justify-content-center gap-2">
+                        <i class="bi bi-file-earmark-zip fs-5 text-warning"></i>
+                        <span>Download ZIP Package</span>
+                    </a>
+                </div>
+            </div>
+            <div class="col-lg-5 text-center">
+                <div class="p-4 rounded-4" style="background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); box-shadow: 0 20px 40px rgba(0,0,0,0.5);">
+                    <div class="d-inline-flex p-3 rounded-4 mb-3" style="background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.2);">
+                        <i class="bi bi-pc-display-horizontal text-info" style="font-size: 3.5rem;"></i>
+                    </div>
+                    <h5 class="text-white fw-bold mb-2">MYSLIP Setup Wizard</h5>
+                    <p class="text-secondary small mb-3">Custom destination folder picker, zero external dependencies, 1-click desktop shortcuts, built-in uninstaller.</p>
+                    <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
+                        <i class="bi bi-check-circle-fill me-1"></i> Version 1.0.0 &bull; 64-Bit & 32-Bit &bull; Size: ~10 MB
+                    </span>
+                </div>
+            </div>
         </div>
     </div>
 </section>

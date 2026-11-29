@@ -20,6 +20,8 @@ Router::get('/invoices/view/{id}', 'InvoicePrintController@publicView');
 Router::get('/download', 'LandingController@downloadApp');
 Router::get('/download/app', 'LandingController@downloadApp');
 Router::get('/download/exe', 'LandingController@downloadApp');
+Router::get('/download/setup', 'LandingController@downloadApp');
+Router::get('/download/zip', 'LandingController@downloadZip');
 
 // -------------------------------------------------------------
 // 2. TENANT ONBOARDING & COMPANY SWITCHING (Requires Login)

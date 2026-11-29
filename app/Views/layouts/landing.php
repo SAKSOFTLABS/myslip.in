@@ -37,6 +37,7 @@
                 <li class="nav-item"><a class="nav-link text-light" href="#accounting">Accounting</a></li>
                 <li class="nav-item"><a class="nav-link text-light" href="#gst">GST Compliance</a></li>
                 <li class="nav-item"><a class="nav-link text-light" href="#pricing">Pricing</a></li>
+                <li class="nav-item"><a class="nav-link text-light" href="#desktop-app"><i class="bi bi-windows me-1 text-info"></i> Windows App</a></li>
                 <li class="nav-item"><a class="nav-link text-light" href="#faq">FAQ</a></li>
             </ul>
 
@@ -46,6 +47,9 @@
                         <i class="bi bi-speedometer2 me-1"></i> Dashboard
                     </a>
                 <?php else: ?>
+                    <a href="<?= url('/download') ?>" class="btn btn-outline-info btn-sm px-3 fw-bold d-none d-sm-inline-flex align-items-center gap-1" title="Download Windows Desktop App (.exe)">
+                        <i class="bi bi-windows"></i> <span>Download App</span>
+                    </a>
                     <a href="<?= url('/login') ?>" class="btn btn-outline-light btn-sm px-3 fw-bold">Login</a>
                     <a href="<?= url('/register') ?>" class="btn btn-primary btn-sm px-3 fw-bold">
                         Start 30-Day Free Trial
@@ -84,6 +88,7 @@
                     <li class="mb-2"><a href="#features" class="text-secondary text-decoration-none">Customer Ledger</a></li>
                     <li class="mb-2"><a href="#features" class="text-secondary text-decoration-none">GSTR Reports</a></li>
                     <li class="mb-2"><a href="#pricing" class="text-secondary text-decoration-none">Pricing Plans</a></li>
+                    <li class="mb-2"><a href="<?= url('/download') ?>" class="text-info text-decoration-none fw-semibold"><i class="bi bi-windows me-1"></i> Windows App (.exe)</a></li>
                 </ul>
             </div>
 

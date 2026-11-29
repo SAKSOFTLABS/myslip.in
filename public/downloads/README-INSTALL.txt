@@ -1,12 +1,12 @@
-﻿==================================================
+==================================================
    MYSLIP.IN — Windows Desktop Application
 ==================================================
 
 How to use:
-1. Double-click "MySlip.exe" to run MYSLIP directly as a Windows application.
-2. It runs without an address bar or browser tabs, giving you a full desktop software experience.
-3. On first run, it automatically creates a "MYSLIP Billing" shortcut on your Desktop.
-4. You can also pin "MySlip.exe" to your Windows Taskbar or Start Menu.
+1. Double-click "MySlip-Setup.exe" to install MYSLIP on your Windows PC.
+2. You can choose any installation directory during setup.
+3. Automatically creates shortcuts on your Desktop and Start Menu.
+4. Run without browser tabs or address bar for a native accounting software experience.
 
 Website: https://myslip.in
 Login: https://myslip.in/login
