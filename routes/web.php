@@ -153,6 +153,8 @@ Router::get('/api/company/available-bill-designs', 'BillDesignApiController@avai
 
 // Settings, Backup & Team
 Router::get('/settings', 'SettingsController@index', $saasMiddlewares);
+Router::get('/settings/opening-stock', 'SettingsController@openingStock', $saasMiddlewares);
+Router::post('/settings/opening-stock', 'SettingsController@saveOpeningStock', $saasMiddlewares);
 Router::get('/settings/company', 'SettingsController@company', $saasMiddlewares);
 Router::post('/settings/company/update', 'SettingsController@updateCompany', $saasMiddlewares);
 Router::get('/settings/invoice', 'SettingsController@invoice', $saasMiddlewares);

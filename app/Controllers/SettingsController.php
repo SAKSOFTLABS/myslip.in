@@ -7,7 +7,11 @@ use App\Core\Database;
 use App\Models\Company;
 use App\Models\InvoiceSetting;
 use App\Models\User;
+use App\Models\Item;
+use App\Models\Unit;
+use App\Models\ItemGroup;
 use App\Models\AuditLog;
+use App\Services\StockEngine;
 
 class SettingsController extends Controller
 {
@@ -285,5 +289,241 @@ class SettingsController extends Controller
             'users' => $companyUsers,
             'roles' => $roles
         ]);
+    }
+
+    /**
+     * Display Opening Stock Entry Interface (Designed same as Purchase)
+     */
+    public function openingStock(): void
+    {
+        $this->ensureOpeningStockTables();
+
+        $companyId = Session::getCompanyId();
+        $fyId = Session::getFinancialYearId();
+        $db = Database::getInstance();
+
+        $itemModel = new Item();
+        $items = $itemModel->getItemsWithDetails();
+
+        $unitModel = new Unit();
+        $units = $unitModel->getAvailableUnits($companyId);
+
+        $groupModel = new ItemGroup();
+        $groups = $groupModel->all([], 'name ASC');
+
+        // Generate next entry number
+        $count = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `opening_stock_entries` WHERE `company_id` = :comp_id",
+            ['comp_id' => $companyId]
+        );
+        $nextEntryNumber = sprintf("OPN-%s-%04d", date('Y'), $count + 1);
+
+        // Fetch recent opening stock entries for history ledger
+        $recentEntries = $db->fetchAll(
+            "SELECT ose.*, u.full_name as user_name 
+             FROM `opening_stock_entries` ose 
+             LEFT JOIN `users` u ON ose.created_by = u.id 
+             WHERE ose.company_id = :comp_id 
+             ORDER BY ose.id DESC LIMIT 20",
+            ['comp_id' => $companyId]
+        );
+
+        $this->view('settings.opening_stock', [
+            'pageTitle' => 'Opening Stock & Inventory Adjustment',
+            'items' => $items,
+            'units' => $units,
+            'groups' => $groups,
+            'nextEntryNumber' => $nextEntryNumber,
+            'recentEntries' => $recentEntries
+        ]);
+    }
+
+    /**
+     * Save Opening Stock Entry & Update Quantities (existing stock + opening stock value)
+     */
+    public function saveOpeningStock(): void
+    {
+        $this->validateCsrf();
+        $this->ensureOpeningStockTables();
+
+        $companyId = Session::getCompanyId();
+        $fyId = Session::getFinancialYearId();
+        $userId = Session::getUserId();
+
+        $entryDate = trim($this->request->input('entry_date', date('Y-m-d')));
+        if (empty($entryDate)) {
+            $entryDate = date('Y-m-d');
+        }
+        $notes = trim($this->request->input('notes', ''));
+        $rawItems = $this->request->input('items', []);
+
+        // Filter valid items with positive quantity
+        $validItems = [];
+        $totalQty = 0.000;
+        $totalValue = 0.00;
+
+        if (is_array($rawItems)) {
+            foreach ($rawItems as $row) {
+                $itemId = isset($row['item_id']) ? (int)$row['item_id'] : 0;
+                $qty = isset($row['quantity']) ? (float)$row['quantity'] : 0.0;
+                $rate = isset($row['rate']) ? (float)$row['rate'] : 0.0;
+
+                if ($itemId > 0 && $qty > 0) {
+                    $lineTotal = round($qty * $rate, 2);
+                    $totalQty += $qty;
+                    $totalValue += $lineTotal;
+
+                    $validItems[] = [
+                        'item_id' => $itemId,
+                        'quantity' => $qty,
+                        'rate' => $rate,
+                        'total_value' => $lineTotal
+                    ];
+                }
+            }
+        }
+
+        if (empty($validItems)) {
+            $this->flash('danger', 'Please enter at least one item with a valid opening stock quantity.');
+            $this->redirect('/settings/opening-stock');
+        }
+
+        $db = Database::getInstance();
+        $createdEntryNumber = '';
+
+        $db->transaction(function(Database $db) use (
+            $companyId, $fyId, $userId, $entryDate, $notes, $validItems, $totalQty, $totalValue, &$createdEntryNumber
+        ) {
+            // Generate official entry number
+            $count = (int)$db->fetchValue(
+                "SELECT COUNT(*) FROM `opening_stock_entries` WHERE `company_id` = :comp_id",
+                ['comp_id' => $companyId]
+            );
+            $createdEntryNumber = sprintf("OPN-%s-%04d", date('Y', strtotime($entryDate)), $count + 1);
+
+            // 1. Insert master record
+            $db->execute(
+                "INSERT INTO `opening_stock_entries` 
+                 (`company_id`, `financial_year_id`, `entry_number`, `entry_date`, `total_items`, `total_qty`, `total_value`, `notes`, `created_by`) 
+                 VALUES 
+                 (:comp_id, :fy_id, :entry_no, :entry_date, :tot_items, :tot_qty, :tot_val, :notes, :user_id)",
+                [
+                    'comp_id' => $companyId,
+                    'fy_id' => $fyId,
+                    'entry_no' => $createdEntryNumber,
+                    'entry_date' => $entryDate,
+                    'tot_items' => count($validItems),
+                    'tot_qty' => $totalQty,
+                    'tot_val' => $totalValue,
+                    'notes' => $notes,
+                    'user_id' => $userId
+                ]
+            );
+            $entryId = (int)$db->lastInsertId();
+
+            // 2. Insert item lines and record stock movements
+            foreach ($validItems as $row) {
+                $itemId = $row['item_id'];
+                $qty = $row['quantity'];
+                $rate = $row['rate'];
+                $lineTotal = $row['total_value'];
+
+                // Get current stock before this transaction
+                $currentStock = StockEngine::getItemStock($companyId, $itemId);
+                $newStock = $currentStock + $qty;
+
+                // Line record
+                $db->execute(
+                    "INSERT INTO `opening_stock_entry_items` 
+                     (`opening_stock_entry_id`, `company_id`, `item_id`, `previous_stock`, `quantity`, `new_stock`, `rate`, `total_value`) 
+                     VALUES 
+                     (:entry_id, :comp_id, :item_id, :prev_stock, :qty, :new_stock, :rate, :total_val)",
+                    [
+                        'entry_id' => $entryId,
+                        'comp_id' => $companyId,
+                        'item_id' => $itemId,
+                        'prev_stock' => $currentStock,
+                        'qty' => $qty,
+                        'new_stock' => $newStock,
+                        'rate' => $rate,
+                        'total_val' => $lineTotal
+                    ]
+                );
+
+                // Record Stock Movement ledger entry
+                StockEngine::recordMovement(
+                    $companyId,
+                    $fyId,
+                    $itemId,
+                    'opening',
+                    $entryId,
+                    null,
+                    $entryDate,
+                    $qty,
+                    0,
+                    $rate,
+                    $lineTotal,
+                    'Opening Stock Entry #' . $createdEntryNumber . ($notes ? ' — ' . $notes : '')
+                );
+
+                // Update items master catalog
+                $db->execute(
+                    "UPDATE `items` 
+                     SET `opening_stock` = `opening_stock` + :qty, 
+                         `opening_stock_value` = `opening_stock_value` + :val,
+                         `purchase_rate` = CASE WHEN (`purchase_rate` IS NULL OR `purchase_rate` <= 0) AND :rate > 0 THEN :rate ELSE `purchase_rate` END
+                     WHERE `id` = :id AND `company_id` = :comp_id",
+                    [
+                        'qty' => $qty,
+                        'val' => $lineTotal,
+                        'rate' => $rate,
+                        'id' => $itemId,
+                        'comp_id' => $companyId
+                    ]
+                );
+            }
+
+            AuditLog::log('Opening Stock Updated: ' . $createdEntryNumber, 'Inventory', $entryId);
+        });
+
+        $this->flash('success', "Opening Stock [{$createdEntryNumber}] recorded successfully! Updated quantities for " . count($validItems) . " items.");
+        $this->redirect('/settings/opening-stock');
+    }
+
+    /**
+     * Self-healing helper ensuring tables exist
+     */
+    private function ensureOpeningStockTables(): void
+    {
+        $db = Database::getInstance();
+        $db->execute("CREATE TABLE IF NOT EXISTS `opening_stock_entries` (
+            `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            `company_id` INT UNSIGNED NOT NULL,
+            `financial_year_id` INT UNSIGNED NOT NULL,
+            `entry_number` VARCHAR(50) NOT NULL,
+            `entry_date` DATE NOT NULL,
+            `total_items` INT UNSIGNED NOT NULL DEFAULT 0,
+            `total_qty` DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+            `total_value` DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+            `notes` TEXT NULL,
+            `created_by` INT UNSIGNED NOT NULL,
+            `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX `idx_ose_comp_fy` (`company_id`, `financial_year_id`),
+            INDEX `idx_ose_date` (`entry_date`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+        $db->execute("CREATE TABLE IF NOT EXISTS `opening_stock_entry_items` (
+            `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            `opening_stock_entry_id` INT UNSIGNED NOT NULL,
+            `company_id` INT UNSIGNED NOT NULL,
+            `item_id` INT UNSIGNED NOT NULL,
+            `previous_stock` DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+            `quantity` DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+            `new_stock` DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+            `rate` DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+            `total_value` DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+            INDEX `idx_osei_entry` (`opening_stock_entry_id`),
+            INDEX `idx_osei_item` (`item_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
     }
 }

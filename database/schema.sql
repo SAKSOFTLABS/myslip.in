@@ -941,4 +941,36 @@ CREATE TABLE IF NOT EXISTS `bill_design_settings` (
     `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 26. Opening Stock Entries
+CREATE TABLE IF NOT EXISTS `opening_stock_entries` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `company_id` INT UNSIGNED NOT NULL,
+    `financial_year_id` INT UNSIGNED NOT NULL,
+    `entry_number` VARCHAR(50) NOT NULL,
+    `entry_date` DATE NOT NULL,
+    `total_items` INT UNSIGNED NOT NULL DEFAULT 0,
+    `total_qty` DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+    `total_value` DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+    `notes` TEXT NULL,
+    `created_by` INT UNSIGNED NOT NULL,
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_ose_comp_fy` (`company_id`, `financial_year_id`),
+    INDEX `idx_ose_date` (`entry_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 27. Opening Stock Entry Line Items
+CREATE TABLE IF NOT EXISTS `opening_stock_entry_items` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `opening_stock_entry_id` INT UNSIGNED NOT NULL,
+    `company_id` INT UNSIGNED NOT NULL,
+    `item_id` INT UNSIGNED NOT NULL,
+    `previous_stock` DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+    `quantity` DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+    `new_stock` DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+    `rate` DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+    `total_value` DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+    INDEX `idx_osei_entry` (`opening_stock_entry_id`),
+    INDEX `idx_osei_item` (`item_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;
