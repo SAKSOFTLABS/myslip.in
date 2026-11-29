@@ -237,8 +237,20 @@ function full_url(string $path = ''): string
     $appUrl = rtrim($config['url'] ?? '', '/');
 
     if (!empty($_SERVER['HTTP_HOST'])) {
-        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || ($_SERVER['SERVER_PORT'] ?? 80) == 443 ? 'https://' : 'http://';
+        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || ($_SERVER['SERVER_PORT'] ?? 80) == 443
+            || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https')
+            || (!empty($_SERVER['HTTP_X_FORWARDED_SSL']) && strtolower($_SERVER['HTTP_X_FORWARDED_SSL']) === 'on');
+
+        $scheme = $isHttps ? 'https://' : 'http://';
+        if (str_starts_with($appUrl, 'https://')) {
+            $scheme = 'https://';
+        }
         $appUrl = $scheme . $_SERVER['HTTP_HOST'];
+    }
+
+    if (empty($appUrl) || $appUrl === 'http://' || $appUrl === 'https://') {
+        $appUrl = 'https://myslip.in';
     }
 
     $urlPath = url($path);

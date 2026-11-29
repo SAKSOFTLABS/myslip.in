@@ -218,6 +218,46 @@ class MailService
     }
 
     /**
+     * Ensure a URL is fully qualified with scheme and domain (e.g. https://myslip.in/...)
+     */
+    public static function absoluteUrl(string $path = ''): string
+    {
+        $trimmed = trim($path);
+        if (str_starts_with($trimmed, 'http://') || str_starts_with($trimmed, 'https://')) {
+            return $trimmed;
+        }
+
+        $domain = '';
+        if (!empty($_SERVER['HTTP_HOST'])) {
+            $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                || ($_SERVER['SERVER_PORT'] ?? 80) == 443
+                || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https')
+                || (!empty($_SERVER['HTTP_X_FORWARDED_SSL']) && strtolower($_SERVER['HTTP_X_FORWARDED_SSL']) === 'on');
+
+            if (str_contains($_SERVER['HTTP_HOST'], 'myslip.in')) {
+                $isHttps = true;
+            }
+
+            $scheme = $isHttps ? 'https://' : 'http://';
+            $domain = $scheme . $_SERVER['HTTP_HOST'];
+        }
+
+        if (empty($domain)) {
+            $appUrl = function_exists('env') ? env('APP_URL', '') : '';
+            if (!empty($appUrl) && (str_starts_with($appUrl, 'http://') || str_starts_with($appUrl, 'https://'))) {
+                $domain = rtrim($appUrl, '/');
+            }
+        }
+
+        if (empty($domain) || str_contains($domain, 'localhost') || str_contains($domain, '127.0.0.1')) {
+            $domain = 'https://myslip.in';
+        }
+
+        $cleanPath = '/' . ltrim($trimmed, '/');
+        return rtrim($domain, '/') . $cleanPath;
+    }
+
+    /**
      * Send Welcome Email to newly registered tenant
      */
     public static function sendWelcomeEmail(array $user, ?array $company = null): bool
@@ -231,9 +271,9 @@ class MailService
             return false;
         }
 
-        $appUrl = function_exists('url') ? url('/') : 'https://myslip.in';
-        $loginUrl = function_exists('url') ? url('/login') : 'https://myslip.in/login';
-        $dashboardUrl = function_exists('url') ? url('/dashboard') : 'https://myslip.in/dashboard';
+        $appUrl = self::absoluteUrl('/');
+        $loginUrl = self::absoluteUrl('/login');
+        $dashboardUrl = self::absoluteUrl('/dashboard');
         $subject = 'Welcome to MYSLIP — Your Billing & Accounting Platform!';
 
         $companySection = '';
@@ -326,6 +366,9 @@ class MailService
             return false;
         }
 
+        // Guarantee fully qualified absolute destination URL
+        $resetUrl = self::absoluteUrl($resetUrl);
+
         $subject = 'Reset Your MYSLIP Password';
 
         $htmlBody = self::renderTemplate([
@@ -387,7 +430,7 @@ class MailService
         }
 
         $subject = 'Security Alert: Your MYSLIP Password Was Changed';
-        $loginUrl = function_exists('url') ? url('/login') : 'https://myslip.in/login';
+        $loginUrl = self::absoluteUrl('/login');
 
         $htmlBody = self::renderTemplate([
             'preheader' => 'Security Alert: Your MYSLIP password was recently updated.',

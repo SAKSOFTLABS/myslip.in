@@ -222,7 +222,7 @@ class AuthController extends Controller
                 'token' => $token
             ]);
 
-            $resetUrl = url('/reset-password?token=' . $token . '&email=' . urlencode($email));
+            $resetUrl = MailService::absoluteUrl('/reset-password?token=' . $token . '&email=' . urlencode($email));
             $mailSent = MailService::sendPasswordResetEmail($user['email'], $user['full_name'], $resetUrl, 60);
 
             AuditLog::log('Password Reset Requested', 'Auth', (int)$user['id']);
