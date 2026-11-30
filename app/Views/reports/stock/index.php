@@ -404,57 +404,44 @@ function sortIcon($col, $currentSort, $currentDir) {
                 <thead class="table-light">
                     <tr>
                         <th style="width: 45px;" class="text-center">Sl.</th>
-                        <th style="width: 110px;">
-                            <a href="<?= sortUrl('item_code', $currentSort, $currentDir, $filters) ?>">
-                                Code <?= sortIcon('item_code', $currentSort, $currentDir) ?>
-                            </a>
-                        </th>
-                        <th style="min-width: 220px;">
+                        <th style="min-width: 250px;">
                             <a href="<?= sortUrl('item_name', $currentSort, $currentDir, $filters) ?>">
                                 Item Name <?= sortIcon('item_name', $currentSort, $currentDir) ?>
                             </a>
                         </th>
-                        <th style="width: 120px;">
+                        <th style="width: 130px;">
                             <a href="<?= sortUrl('group_name', $currentSort, $currentDir, $filters) ?>">
                                 Group <?= sortIcon('group_name', $currentSort, $currentDir) ?>
                             </a>
                         </th>
-                        <th style="width: 110px;">Barcode</th>
                         <th style="width: 75px;" class="text-center">Unit</th>
-                        <th style="width: 115px;" class="text-end">
+                        <th style="width: 120px;" class="text-end">
                             <a href="<?= sortUrl('opening_stock', $currentSort, $currentDir, $filters) ?>">
                                 Opening <?= sortIcon('opening_stock', $currentSort, $currentDir) ?>
                             </a>
                         </th>
-                        <th style="width: 100px;" class="text-end text-success">
+                        <th style="width: 110px;" class="text-end text-success">
                             <a href="<?= sortUrl('stock_in', $currentSort, $currentDir, $filters) ?>" class="text-success">
                                 In (+) <?= sortIcon('stock_in', $currentSort, $currentDir) ?>
                             </a>
                         </th>
-                        <th style="width: 100px;" class="text-end text-danger">
+                        <th style="width: 110px;" class="text-end text-danger">
                             <a href="<?= sortUrl('stock_out', $currentSort, $currentDir, $filters) ?>" class="text-danger">
                                 Out (-) <?= sortIcon('stock_out', $currentSort, $currentDir) ?>
                             </a>
                         </th>
-                        <th style="width: 125px;" class="text-end bg-primary-subtle text-primary">
+                        <th style="width: 130px;" class="text-end bg-primary-subtle text-primary">
                             <a href="<?= sortUrl('current_stock', $currentSort, $currentDir, $filters) ?>" class="text-primary fw-bold">
                                 Current Stock <?= sortIcon('current_stock', $currentSort, $currentDir) ?>
                             </a>
                         </th>
-                        <th style="width: 95px;" class="text-end text-muted">Reserved</th>
-                        <th style="width: 115px;" class="text-end">Available</th>
-                        <th style="width: 100px;" class="text-end">
-                            <a href="<?= sortUrl('reorder_level', $currentSort, $currentDir, $filters) ?>">
-                                Reorder <?= sortIcon('reorder_level', $currentSort, $currentDir) ?>
-                            </a>
-                        </th>
-                        <th style="width: 110px;" class="text-center">Status</th>
-                        <th style="width: 115px;" class="text-end">
+                        <th style="width: 120px;" class="text-center">Status</th>
+                        <th style="width: 120px;" class="text-end">
                             <a href="<?= sortUrl('purchase_rate', $currentSort, $currentDir, $filters) ?>">
                                 Rate (₹) <?= sortIcon('purchase_rate', $currentSort, $currentDir) ?>
                             </a>
                         </th>
-                        <th style="width: 130px;" class="text-end fw-bold">
+                        <th style="width: 140px;" class="text-end fw-bold">
                             <a href="<?= sortUrl('stock_value', $currentSort, $currentDir, $filters) ?>" class="text-dark">
                                 Valuation (₹) <?= sortIcon('stock_value', $currentSort, $currentDir) ?>
                             </a>
@@ -464,7 +451,7 @@ function sortIcon($col, $currentSort, $currentDir) {
                 <tbody class="small">
                     <?php if (empty($items)): ?>
                         <tr>
-                            <td colspan="16" class="text-center py-5 text-muted">
+                            <td colspan="11" class="text-center py-5 text-muted">
                                 <i class="bi bi-box-seam fs-1 d-block mb-2 text-secondary"></i>
                                 <span class="fw-semibold fs-6">No inventory items matched your selected filters.</span>
                                 <p class="small text-muted mt-1">Try resetting the filters or clearing the date/status constraints.</p>
@@ -499,7 +486,6 @@ function sortIcon($col, $currentSort, $currentDir) {
                         ?>
                             <tr>
                                 <td class="text-center text-muted fw-semibold"><?= $pageStartNumber + $idx + 1 ?></td>
-                                <td class="font-monospace text-secondary"><?= e($row['item_code'] ?: '-') ?></td>
                                 
                                 <!-- Item Name (Hyperlink to Stock History) -->
                                 <td>
@@ -509,7 +495,6 @@ function sortIcon($col, $currentSort, $currentDir) {
                                 </td>
 
                                 <td class="text-secondary"><?= e($row['group_name'] ?: 'General') ?></td>
-                                <td class="font-monospace text-muted small"><?= e($row['barcode'] ?: '-') ?></td>
                                 <td class="text-center"><span class="badge bg-light text-dark border px-2"><?= e($row['unit_name'] ?: 'PCS') ?></span></td>
                                 
                                 <td class="text-end font-monospace text-secondary">
@@ -531,18 +516,6 @@ function sortIcon($col, $currentSort, $currentDir) {
                                        title="Click to view Stock History for this item">
                                         <?= number_format($currStock, 3) ?>
                                     </a>
-                                </td>
-
-                                <td class="text-end font-monospace text-muted">
-                                    <?= number_format((float)$row['reserved_stock'], 3) ?>
-                                </td>
-
-                                <td class="text-end font-monospace fw-semibold">
-                                    <?= number_format((float)$row['available_stock'], 3) ?>
-                                </td>
-
-                                <td class="text-end font-monospace text-secondary">
-                                    <?= $reorder > 0 ? number_format($reorder, 3) : '-' ?>
                                 </td>
 
                                 <td class="text-center">
@@ -567,18 +540,13 @@ function sortIcon($col, $currentSort, $currentDir) {
                 <?php if (!empty($items)): ?>
                 <tfoot class="table-light border-top border-2 fw-bold">
                     <tr>
-                        <td colspan="6" class="text-uppercase text-end pe-3">Grand Total (Current Selection):</td>
+                        <td colspan="4" class="text-uppercase text-end pe-3">Grand Total (Current Selection):</td>
                         <td class="text-end font-monospace">-</td>
                         <td class="text-end font-monospace text-success">-</td>
                         <td class="text-end font-monospace text-danger">-</td>
                         <td class="text-end font-monospace fs-6 text-primary bg-primary-subtle">
                             <?= number_format((float)$summaryStats['total_qty'], 3) ?>
                         </td>
-                        <td class="text-end font-monospace">0.000</td>
-                        <td class="text-end font-monospace">
-                            <?= number_format((float)$summaryStats['total_qty'], 3) ?>
-                        </td>
-                        <td class="text-end">-</td>
                         <td class="text-center">-</td>
                         <td class="text-end">-</td>
                         <td class="text-end font-monospace fs-6 text-success">

@@ -182,18 +182,13 @@ class StockReportController extends Controller
 
         $headers = [
             'Sl. No.',
-            'Item Code',
             'Item Name',
             'Item Group',
-            'Barcode',
             'Unit',
             'Opening Stock',
             'Stock In',
             'Stock Out',
             'Current Stock',
-            'Reserved Stock',
-            'Available Stock',
-            'Reorder Level',
             'Stock Status',
             'Purchase Rate (₹)',
             'Stock Value (₹)'
@@ -218,18 +213,13 @@ class StockReportController extends Controller
 
             $csvRows[] = [
                 $index + 1,
-                $row['item_code'] ?: '-',
                 $row['item_name'],
                 $row['group_name'] ?: 'General',
-                $row['barcode'] ?: '-',
                 $row['unit_name'] ?: 'PCS',
                 number_format((float)$row['opening_stock'], 3, '.', ''),
                 number_format((float)$row['stock_in'], 3, '.', ''),
                 number_format((float)$row['stock_out'], 3, '.', ''),
                 number_format((float)$row['current_stock'], 3, '.', ''),
-                number_format((float)$row['reserved_stock'], 3, '.', ''),
-                number_format((float)$row['available_stock'], 3, '.', ''),
-                number_format((float)$row['reorder_level'], 3, '.', ''),
                 $statusText,
                 number_format((float)$row['purchase_rate'], 2, '.', ''),
                 number_format((float)$row['stock_value'], 2, '.', '')
@@ -237,12 +227,10 @@ class StockReportController extends Controller
         }
 
         $summaryRow = [
-            '', '', 'TOTAL', '', '', '',
+            '', 'TOTAL', '', '',
             '', '', '',
             number_format($totalStockQty, 3, '.', ''),
-            '0.000',
-            number_format($totalStockQty, 3, '.', ''),
-            '', '', '',
+            '', '',
             number_format($totalStockVal, 2, '.', '')
         ];
 
