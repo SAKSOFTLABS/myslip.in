@@ -472,11 +472,6 @@ function sortItemIcon($col, $currentSort, $currentDir) {
                 <thead>
                     <tr>
                         <th style="width: 45px;" class="text-center">#</th>
-                        <th style="width: 100px;">
-                            <a href="<?= sortItemUrl('item_code', $currentSort, $currentDir, $filters) ?>">
-                                Item Code <?= sortItemIcon('item_code', $currentSort, $currentDir) ?>
-                            </a>
-                        </th>
                         <th style="min-width: 180px;">
                             <a href="<?= sortItemUrl('item_name', $currentSort, $currentDir, $filters) ?>">
                                 Item Name <?= sortItemIcon('item_name', $currentSort, $currentDir) ?>
@@ -519,13 +514,12 @@ function sortItemIcon($col, $currentSort, $currentDir) {
                                 Net Sales (₹) <?= sortItemIcon('net_sales', $currentSort, $currentDir) ?>
                             </a>
                         </th>
-                        <th style="width: 80px;" class="text-center d-print-none">History</th>
                     </tr>
                 </thead>
                 <tbody class="small">
                     <?php if (empty($rows)): ?>
                         <tr>
-                            <td colspan="<?= $gstEnabled ? 15 : 13 ?>" class="text-center py-5 text-muted">
+                            <td colspan="<?= $gstEnabled ? 13 : 11 ?>" class="text-center py-5 text-muted">
                                 <i class="bi bi-box-seam fs-1 d-block mb-2 text-secondary"></i>
                                 <span class="fw-semibold">No item sales records found matching the selected filters.</span>
                             </td>
@@ -537,14 +531,9 @@ function sortItemIcon($col, $currentSort, $currentDir) {
                         foreach ($rows as $idx => $r): 
                             $hasReturn = ((float)$r['returned_qty'] > 0);
                             $itemHistoryUrl = url('/reports/sales/item-history/' . (int)$r['item_id'] . (!empty($currentQueryString) ? '?return_query=' . urlencode($currentQueryString) : ''));
-                            $stockLedgerUrl = url('/reports/stock/history/' . (int)$r['item_id']);
                         ?>
                             <tr class="item-sales-row" onclick="window.location.href='<?= $itemHistoryUrl ?>'" title="Click to view Sales History of <?= e($r['item_name']) ?>">
                                 <td class="text-center text-muted fw-semibold"><?= $pageStartNumber + $idx + 1 ?></td>
-                                
-                                <td class="font-monospace text-secondary">
-                                    <?= e($r['item_code'] ?: '-') ?>
-                                </td>
 
                                 <!-- Item Name (Hyperlink to Item Sales History) -->
                                 <td>
@@ -592,16 +581,6 @@ function sortItemIcon($col, $currentSort, $currentDir) {
                                 <td class="text-end font-monospace fw-bold text-success bg-success-subtle fs-6">
                                     ₹ <?= number_format((float)$r['net_sales'], 2) ?>
                                 </td>
-
-                                <!-- Action: Sales History & Stock Ledger -->
-                                <td class="text-center d-print-none text-nowrap">
-                                    <a href="<?= $itemHistoryUrl ?>" class="btn btn-xs btn-outline-primary py-0 px-2" title="View all invoices containing this item" onclick="event.stopPropagation()">
-                                        <i class="bi bi-clock-history me-1"></i> Sales
-                                    </a>
-                                    <a href="<?= $stockLedgerUrl ?>" class="btn btn-xs btn-outline-secondary py-0 px-1 ms-1" title="View Stock Ledger" onclick="event.stopPropagation()">
-                                        <i class="bi bi-boxes"></i>
-                                    </a>
-                                </td>
                             </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>
@@ -611,7 +590,7 @@ function sortItemIcon($col, $currentSort, $currentDir) {
                 <?php if (!empty($rows)): ?>
                 <tfoot class="table-light border-top border-2 fw-bold small">
                     <tr>
-                        <td colspan="6" class="text-uppercase text-end pe-3">Grand Total (Current Selection):</td>
+                        <td colspan="5" class="text-uppercase text-end pe-3">Grand Total (Current Selection):</td>
                         <td class="text-end font-monospace">
                             <?= number_format((float)$summary['total_sold_qty'], 3) ?>
                         </td>
@@ -633,7 +612,6 @@ function sortItemIcon($col, $currentSort, $currentDir) {
                         <td class="text-end font-monospace fs-6 text-success bg-success-subtle">
                             ₹ <?= number_format((float)$summary['net_sales'], 2) ?>
                         </td>
-                        <td class="d-print-none"></td>
                     </tr>
                 </tfoot>
                 <?php endif; ?>
