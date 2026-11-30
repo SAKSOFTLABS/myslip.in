@@ -248,9 +248,9 @@ function initSidebarNavigation() {
 
             const isOpen = parent.classList.contains('open');
 
-            // Optional accordion: close other non-active dropdowns
+            // Enforce accordion: close other open dropdowns
             sidebar.querySelectorAll('.menu-dropdown.open').forEach(function(other) {
-                if (other !== parent && !other.classList.contains('active')) {
+                if (other !== parent) {
                     other.classList.remove('open');
                 }
             });
@@ -260,7 +260,7 @@ function initSidebarNavigation() {
     });
 
     // Auto-close mobile drawer when navigating
-    sidebar.querySelectorAll('.menu-link:not(.menu-toggle), .submenu-link').forEach(function(link) {
+    sidebar.querySelectorAll('.menu-link:not(.menu-toggle), .submenu-link, .nested-link').forEach(function(link) {
         link.addEventListener('click', function() {
             if (!isDesktop()) {
                 sidebar.classList.remove('show');

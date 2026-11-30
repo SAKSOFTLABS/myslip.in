@@ -1,31 +1,42 @@
 <?php
-$currentUri = $_SERVER['REQUEST_URI'] ?? '';
+$currentUri = $_SERVER['REQUEST_URI'] ?? '/';
+$parsedPath = parse_url($currentUri, PHP_URL_PATH) ?? '/';
+$path = rtrim($parsedPath, '/') ?: '/';
+
 $gstEnabled = \App\Core\Session::get('gst_enabled', true);
 $isSuperAdmin = \App\Core\Session::isSuperAdmin();
 
-// Detect active parent sections
-$isMasterActive = str_contains($currentUri, '/items') ||
-                  str_contains($currentUri, '/customers') ||
-                  str_contains($currentUri, '/vendors') ||
-                  str_contains($currentUri, '/accounts') ||
-                  str_contains($currentUri, '/units');
+// Detect active parent sections strictly by path prefix (preventing cross-section overlaps)
+$isMasterActive = str_starts_with($path, '/items') ||
+                  str_starts_with($path, '/customers') ||
+                  str_starts_with($path, '/vendors') ||
+                  str_starts_with($path, '/accounts') ||
+                  str_starts_with($path, '/units');
 
-$isTransactionsActive = (str_contains($currentUri, '/sales') && !str_contains($currentUri, '/returns')) ||
-                        (str_contains($currentUri, '/purchases') && !str_contains($currentUri, '/returns')) ||
-                        str_contains($currentUri, '/returns') ||
-                        str_contains($currentUri, '/vouchers/receipts') ||
-                        str_contains($currentUri, '/vouchers/payments') ||
-                        str_contains($currentUri, '/vouchers/journals');
+$isReportsActive = str_starts_with($path, '/reports');
+$isSalesReportActive = $isReportsActive && (
+    str_starts_with($path, '/reports/sales') ||
+    str_starts_with($path, '/reports/profit') ||
+    str_starts_with($path, '/reports/item-profit')
+);
+$isPurchaseReportActive = $isReportsActive && (
+    str_starts_with($path, '/reports/purchases') ||
+    str_starts_with($path, '/reports/purchase')
+);
 
-$isReportsActive = str_contains($currentUri, '/reports');
-$isSalesReportActive = str_contains($currentUri, '/reports/sales') || str_contains($currentUri, '/reports/profit');
-$isPurchaseReportActive = str_contains($currentUri, '/reports/purchases') || str_contains($currentUri, '/reports/purchase');
+// Transactions must NOT be active when viewing /reports/*
+$isTransactionsActive = !$isReportsActive && (
+    str_starts_with($path, '/sales') ||
+    str_starts_with($path, '/purchases') ||
+    str_starts_with($path, '/returns') ||
+    str_starts_with($path, '/vouchers')
+);
 
-$isSettingsActive = ($currentUri === '/settings' || str_contains($currentUri, '/settings/')) ||
-                    str_contains($currentUri, '/subscription') ||
-                    str_contains($currentUri, '/backup');
+$isSettingsActive = str_starts_with($path, '/settings') ||
+                    str_starts_with($path, '/subscription') ||
+                    str_starts_with($path, '/backup');
 
-$isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($currentUri, '/admin');
+$isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '/admin');
 ?>
 <style>
 /* Scoped Sidebar Resets and Fixes */
@@ -140,7 +151,7 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
 }
 
 .app-sidebar .menu-dropdown.open > ul.submenu {
-    max-height: 500px !important;
+    max-height: 1200px !important;
     opacity: 1 !important;
     padding: 4px 0 6px 0 !important;
 }
@@ -186,7 +197,7 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
     color: #38bdf8 !important;
 }
 
-.app-sidebar li.submenu-item.active > a.submenu-link::before {
+.app-sidebar li.submenu-item.active:not(.nested-dropdown) > a.submenu-link::before {
     content: '' !important;
     position: absolute !important;
     left: 6px !important;
@@ -221,7 +232,7 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
     border-left: 2px solid rgba(56, 189, 248, 0.25);
 }
 .app-sidebar .nested-dropdown.open > ul.nested-submenu {
-    max-height: 300px !important;
+    max-height: 400px !important;
     opacity: 1 !important;
     padding: 2px 0 4px 0 !important;
 }
@@ -232,6 +243,14 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
 }
 .app-sidebar .nested-dropdown.open > .nested-toggle .nested-arrow {
     transform: rotate(90deg) !important;
+    color: #38bdf8 !important;
+}
+.app-sidebar .nested-dropdown.active > .nested-toggle {
+    color: #ffffff !important;
+    font-weight: 600 !important;
+}
+.app-sidebar .nested-dropdown.active > .nested-toggle .submenu-icon,
+.app-sidebar .nested-dropdown.active > .nested-toggle .nested-arrow {
     color: #38bdf8 !important;
 }
 .app-sidebar li.nested-item {
@@ -258,6 +277,20 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
     background-color: rgba(56, 189, 248, 0.15) !important;
     color: #38bdf8 !important;
     font-weight: 600 !important;
+    position: relative !important;
+}
+.app-sidebar li.nested-item.active > a.nested-link::before {
+    content: '' !important;
+    position: absolute !important;
+    left: 2px !important;
+    top: 50% !important;
+    transform: translateY(-50%) !important;
+    width: 3px !important;
+    height: 12px !important;
+    background-color: #38bdf8 !important;
+    border-radius: 2px !important;
+}
+    font-weight: 600 !important;
 }
 .app-sidebar a.nested-link .nested-icon {
     font-size: 0.8rem !important;
@@ -282,7 +315,7 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
     <div class="sidebar-menu-wrapper">
         <ul class="sidebar-menu">
             <!-- 1. Dashboard -->
-            <li class="menu-item <?= (str_contains($currentUri, '/dashboard') || $currentUri === '/' || $currentUri === '') ? 'active' : '' ?>">
+            <li class="menu-item <?= ($path === '/' || $path === '/dashboard') ? 'active' : '' ?>">
                 <a href="<?= url('/dashboard') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="Dashboard">
                     <i class="bi bi-speedometer2 menu-icon"></i>
                     <span class="menu-title">Dashboard</span>
@@ -297,31 +330,31 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
                     <i class="bi bi-chevron-right menu-arrow"></i>
                 </a>
                 <ul class="submenu">
-                    <li class="submenu-item <?= str_contains($currentUri, '/items') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= str_starts_with($path, '/items') ? 'active' : '' ?>">
                         <a href="<?= url('/items') ?>" class="submenu-link">
                             <i class="bi bi-box-seam submenu-icon"></i>
                             <span class="submenu-title">Item & Inventory</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/customers') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= str_starts_with($path, '/customers') ? 'active' : '' ?>">
                         <a href="<?= url('/customers') ?>" class="submenu-link">
                             <i class="bi bi-people submenu-icon"></i>
                             <span class="submenu-title">Customers</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/vendors') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= str_starts_with($path, '/vendors') ? 'active' : '' ?>">
                         <a href="<?= url('/vendors') ?>" class="submenu-link">
                             <i class="bi bi-truck submenu-icon"></i>
                             <span class="submenu-title">Vendors</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/accounts') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= str_starts_with($path, '/accounts') ? 'active' : '' ?>">
                         <a href="<?= url('/accounts') ?>" class="submenu-link">
                             <i class="bi bi-journal-bookmark submenu-icon"></i>
                             <span class="submenu-title">Chart of Accounts</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/units') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= str_starts_with($path, '/units') ? 'active' : '' ?>">
                         <a href="<?= url('/units') ?>" class="submenu-link">
                             <i class="bi bi-rulers submenu-icon"></i>
                             <span class="submenu-title">Units & Groups</span>
@@ -338,43 +371,43 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
                     <i class="bi bi-chevron-right menu-arrow"></i>
                 </a>
                 <ul class="submenu">
-                    <li class="submenu-item <?= (str_contains($currentUri, '/sales') && !str_contains($currentUri, '/returns')) ? 'active' : '' ?>">
+                    <li class="submenu-item <?= (!$isReportsActive && str_starts_with($path, '/sales')) ? 'active' : '' ?>">
                         <a href="<?= url('/sales') ?>" class="submenu-link">
                             <i class="bi bi-file-earmark-text submenu-icon"></i>
                             <span class="submenu-title">Sales</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= (str_contains($currentUri, '/purchases') && !str_contains($currentUri, '/returns')) ? 'active' : '' ?>">
+                    <li class="submenu-item <?= (!$isReportsActive && str_starts_with($path, '/purchases')) ? 'active' : '' ?>">
                         <a href="<?= url('/purchases') ?>" class="submenu-link">
                             <i class="bi bi-bag-check submenu-icon"></i>
                             <span class="submenu-title">Purchase</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/returns') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= (!$isReportsActive && str_starts_with($path, '/returns') && !str_contains($currentUri, 'purchaseReturnTab')) ? 'active' : '' ?>">
                         <a href="<?= url('/returns#salesReturnTab') ?>" class="submenu-link">
                             <i class="bi bi-arrow-return-left submenu-icon"></i>
                             <span class="submenu-title">Sales Return</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/returns') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= (!$isReportsActive && str_contains($currentUri, 'purchaseReturnTab')) ? 'active' : '' ?>">
                         <a href="<?= url('/returns#purchaseReturnTab') ?>" class="submenu-link">
                             <i class="bi bi-arrow-return-right submenu-icon"></i>
                             <span class="submenu-title">Purchase Return</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/vouchers/receipts') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= (!$isReportsActive && str_starts_with($path, '/vouchers/receipts')) ? 'active' : '' ?>">
                         <a href="<?= url('/vouchers/receipts') ?>" class="submenu-link">
                             <i class="bi bi-cash-stack submenu-icon"></i>
                             <span class="submenu-title">Receipt</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/vouchers/payments') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= (!$isReportsActive && str_starts_with($path, '/vouchers/payments')) ? 'active' : '' ?>">
                         <a href="<?= url('/vouchers/payments') ?>" class="submenu-link">
                             <i class="bi bi-credit-card-2-back submenu-icon"></i>
                             <span class="submenu-title">Payment</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/vouchers/journals') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= (!$isReportsActive && str_starts_with($path, '/vouchers/journals')) ? 'active' : '' ?>">
                         <a href="<?= url('/vouchers/journals') ?>" class="submenu-link">
                             <i class="bi bi-journal-check submenu-icon"></i>
                             <span class="submenu-title">Journal Entries</span>
@@ -391,20 +424,20 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
                     <i class="bi bi-chevron-right menu-arrow"></i>
                 </a>
                 <ul class="submenu">
-                    <li class="submenu-item <?= ($currentUri === '/reports' || $currentUri === '/reports/') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= ($path === '/reports') ? 'active' : '' ?>">
                         <a href="<?= url('/reports') ?>" class="submenu-link">
                             <i class="bi bi-pie-chart submenu-icon"></i>
                             <span class="submenu-title">Financial & Overview</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/reports/stock') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= str_starts_with($path, '/reports/stock') ? 'active' : '' ?>">
                         <a href="<?= url('/reports/stock') ?>" class="submenu-link">
                             <i class="bi bi-boxes submenu-icon text-info"></i>
                             <span class="submenu-title">Stock Report</span>
                         </a>
                     </li>
                     <!-- Sales Report (Collapsible Submenu) -->
-                    <li class="submenu-item nested-dropdown <?= $isSalesReportActive ? 'open' : '' ?>">
+                    <li class="submenu-item nested-dropdown <?= $isSalesReportActive ? 'open active' : '' ?>">
                         <a href="javascript:void(0)" class="submenu-link nested-toggle d-flex justify-content-between align-items-center">
                             <span class="d-flex align-items-center">
                                 <i class="bi bi-graph-up-arrow submenu-icon text-success"></i>
@@ -413,19 +446,19 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
                             <i class="bi bi-chevron-right nested-arrow"></i>
                         </a>
                         <ul class="nested-submenu">
-                            <li class="nested-item <?= (str_contains($currentUri, '/reports/sales/bill-wise') || $currentUri === '/reports/sales' || $currentUri === '/reports/sales/') ? 'active' : '' ?>">
+                            <li class="nested-item <?= (str_starts_with($path, '/reports/sales/bill-wise') || $path === '/reports/sales') ? 'active' : '' ?>">
                                 <a href="<?= url('/reports/sales/bill-wise') ?>" class="nested-link">
                                     <i class="bi bi-receipt nested-icon"></i>
                                     <span>Bill Wise Sales Report</span>
                                 </a>
                             </li>
-                            <li class="nested-item <?= str_contains($currentUri, '/reports/sales/item-wise') ? 'active' : '' ?>">
+                            <li class="nested-item <?= (str_starts_with($path, '/reports/sales/item-wise') || str_starts_with($path, '/reports/sales/item-history')) ? 'active' : '' ?>">
                                 <a href="<?= url('/reports/sales/item-wise') ?>" class="nested-link">
                                     <i class="bi bi-box-seam nested-icon"></i>
                                     <span>Item Wise Sales Report</span>
                                 </a>
                             </li>
-                            <li class="nested-item <?= (str_contains($currentUri, '/reports/sales/profit') || str_contains($currentUri, '/reports/profit-report') || str_contains($currentUri, '/reports/item-profit')) ? 'active' : '' ?>">
+                            <li class="nested-item <?= (str_starts_with($path, '/reports/sales/profit') || str_starts_with($path, '/reports/profit-report') || str_starts_with($path, '/reports/item-profit')) ? 'active' : '' ?>">
                                 <a href="<?= url('/reports/sales/profit') ?>" class="nested-link">
                                     <i class="bi bi-cash-coin nested-icon"></i>
                                     <span>Profit Report</span>
@@ -434,7 +467,7 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
                         </ul>
                     </li>
                     <!-- Purchase Report (Collapsible Submenu) -->
-                    <li class="submenu-item nested-dropdown <?= $isPurchaseReportActive ? 'open' : '' ?>">
+                    <li class="submenu-item nested-dropdown <?= $isPurchaseReportActive ? 'open active' : '' ?>">
                         <a href="javascript:void(0)" class="submenu-link nested-toggle d-flex justify-content-between align-items-center">
                             <span class="d-flex align-items-center">
                                 <i class="bi bi-bag-check submenu-icon text-primary"></i>
@@ -443,13 +476,13 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
                             <i class="bi bi-chevron-right nested-arrow"></i>
                         </a>
                         <ul class="nested-submenu">
-                            <li class="nested-item <?= (str_contains($currentUri, '/reports/purchases/bill-wise') || str_contains($currentUri, '/reports/purchase/bill-wise') || $currentUri === '/reports/purchases' || $currentUri === '/reports/purchases/') ? 'active' : '' ?>">
+                            <li class="nested-item <?= (str_starts_with($path, '/reports/purchases/bill-wise') || str_starts_with($path, '/reports/purchase/bill-wise') || $path === '/reports/purchases' || $path === '/reports/purchase') ? 'active' : '' ?>">
                                 <a href="<?= url('/reports/purchases/bill-wise') ?>" class="nested-link">
                                     <i class="bi bi-receipt nested-icon"></i>
                                     <span>Bill Wise Purchase Report</span>
                                 </a>
                             </li>
-                            <li class="nested-item <?= (str_contains($currentUri, '/reports/purchases/item-wise') || str_contains($currentUri, '/reports/purchase/item-wise')) ? 'active' : '' ?>">
+                            <li class="nested-item <?= (str_starts_with($path, '/reports/purchases/item-wise') || str_starts_with($path, '/reports/purchase/item-wise') || str_starts_with($path, '/reports/purchases/item-history')) ? 'active' : '' ?>">
                                 <a href="<?= url('/reports/purchases/item-wise') ?>" class="nested-link">
                                     <i class="bi bi-box-seam nested-icon"></i>
                                     <span>Item Wise Purchase Report</span>
@@ -457,26 +490,26 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
                             </li>
                         </ul>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/reports/profit-loss') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= str_starts_with($path, '/reports/profit-loss') ? 'active' : '' ?>">
                         <a href="<?= url('/reports/profit-loss') ?>" class="submenu-link">
                             <i class="bi bi-calculator submenu-icon"></i>
                             <span class="submenu-title">Profit & Loss</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/reports/cash-book') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= str_starts_with($path, '/reports/cash-book') ? 'active' : '' ?>">
                         <a href="<?= url('/reports/cash-book') ?>" class="submenu-link">
                             <i class="bi bi-book submenu-icon"></i>
                             <span class="submenu-title">Cash Book</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/reports/trial-balance') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= str_starts_with($path, '/reports/trial-balance') ? 'active' : '' ?>">
                         <a href="<?= url('/reports/trial-balance') ?>" class="submenu-link">
                             <i class="bi bi-scale submenu-icon"></i>
                             <span class="submenu-title">Trial Balance</span>
                         </a>
                     </li>
                     <?php if ($gstEnabled): ?>
-                    <li class="submenu-item <?= str_contains($currentUri, '/reports/gst') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= str_starts_with($path, '/reports/gst') ? 'active' : '' ?>">
                         <a href="<?= url('/reports/gst') ?>" class="submenu-link text-warning">
                             <i class="bi bi-shield-check submenu-icon"></i>
                             <span class="submenu-title">GST Reports (GSTR-1/3B)</span>
@@ -494,31 +527,31 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
                     <i class="bi bi-chevron-right menu-arrow"></i>
                 </a>
                 <ul class="submenu">
-                    <li class="submenu-item <?= ($currentUri === '/settings' || str_contains($currentUri, '/settings/users') || str_contains($currentUri, '/settings/invoice')) ? 'active' : '' ?>">
+                    <li class="submenu-item <?= ($path === '/settings' || str_starts_with($path, '/settings/users') || str_starts_with($path, '/settings/invoice') || str_starts_with($path, '/settings/company')) ? 'active' : '' ?>">
                         <a href="<?= url('/settings') ?>" class="submenu-link">
                             <i class="bi bi-building-gear submenu-icon"></i>
                             <span class="submenu-title">Company Set Up</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/settings/opening-stock') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= str_starts_with($path, '/settings/opening-stock') ? 'active' : '' ?>">
                         <a href="<?= url('/settings/opening-stock') ?>" class="submenu-link">
                             <i class="bi bi-boxes submenu-icon"></i>
                             <span class="submenu-title">Opening Stock</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/settings/bill-designs') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= str_starts_with($path, '/settings/bill-designs') ? 'active' : '' ?>">
                         <a href="<?= url('/settings/bill-designs') ?>" class="submenu-link">
                             <i class="bi bi-palette submenu-icon"></i>
                             <span class="submenu-title">Bill Designs</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/subscription') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= str_starts_with($path, '/subscription') ? 'active' : '' ?>">
                         <a href="<?= url('/subscription/plans') ?>" class="submenu-link">
                             <i class="bi bi-award submenu-icon"></i>
                             <span class="submenu-title">Subscription & License</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/backup') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= str_starts_with($path, '/backup') ? 'active' : '' ?>">
                         <a href="<?= url('/backup') ?>" class="submenu-link">
                             <i class="bi bi-cloud-arrow-down submenu-icon"></i>
                             <span class="submenu-title">Backup & Restore</span>
@@ -555,15 +588,28 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
 <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
 <script>
-// Expand/collapse nested submenus inside sidebar
+// Expand/collapse nested submenus inside sidebar (enforcing accordion)
 document.addEventListener('click', function(e) {
     const toggle = e.target.closest('.nested-toggle');
     if (!toggle) return;
     e.preventDefault();
     e.stopPropagation();
+
     const dropdown = toggle.closest('.nested-dropdown');
-    if (dropdown) {
-        dropdown.classList.toggle('open');
+    if (!dropdown) return;
+
+    const isOpen = dropdown.classList.contains('open');
+    const parentSubmenu = dropdown.closest('.submenu');
+
+    // Accordion: close sibling nested dropdowns if opening this one
+    if (parentSubmenu && !isOpen) {
+        parentSubmenu.querySelectorAll('.nested-dropdown.open').forEach(function(other) {
+            if (other !== dropdown) {
+                other.classList.remove('open');
+            }
+        });
     }
+
+    dropdown.classList.toggle('open', !isOpen);
 });
 </script>

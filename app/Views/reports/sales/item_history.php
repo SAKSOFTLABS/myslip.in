@@ -7,11 +7,12 @@ $totalQty = 0;
 $totalTaxable = 0;
 $totalTax = 0;
 $totalAmount = 0;
+$transactions = is_array($transactions ?? null) ? $transactions : [];
 foreach ($transactions as $t) {
-    $totalQty += (float)$t['quantity'];
-    $totalTaxable += (float)$t['taxable_amount'];
-    $totalTax += (float)$t['tax_amount'];
-    $totalAmount += (float)$t['total_amount'];
+    $totalQty += (float)($t['quantity'] ?? 0);
+    $totalTaxable += (float)($t['taxable_amount'] ?? 0);
+    $totalTax += (float)($t['tax_amount'] ?? 0);
+    $totalAmount += (float)($t['total_amount'] ?? 0);
 }
 ?>
 
