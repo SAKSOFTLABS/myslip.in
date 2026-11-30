@@ -13,16 +13,26 @@
             <div class="card-body">
                 <ul class="list-group list-group-flush">
                     <li class="list-group-item d-flex justify-content-between align-items-center px-0">
-                        <a href="<?= url('/reports/sales') ?>" class="text-decoration-none fw-semibold">Sales Register (Bill-Wise)</a>
+                        <a href="<?= url('/reports/sales/bill-wise') ?>" class="text-decoration-none fw-semibold">
+                            <i class="bi bi-file-earmark-spreadsheet me-2 text-primary"></i>Bill Wise Sales Report
+                        </a>
                         <i class="bi bi-chevron-right text-muted"></i>
                     </li>
                     <li class="list-group-item d-flex justify-content-between align-items-center px-0">
-                        <a href="<?= url('/reports/item-profit') ?>" class="text-decoration-none fw-semibold">Item Gross Profit Report</a>
+                        <a href="<?= url('/reports/sales/item-wise') ?>" class="text-decoration-none fw-semibold">
+                            <i class="bi bi-grid-3x3-gap me-2 text-primary"></i>Item Wise Sales Report
+                        </a>
+                        <i class="bi bi-chevron-right text-muted"></i>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                        <a href="<?= url('/reports/sales/profit') ?>" class="text-decoration-none fw-semibold">
+                            <i class="bi bi-graph-up-arrow me-2 text-success"></i>Sale Wise Profit Report
+                        </a>
                         <i class="bi bi-chevron-right text-muted"></i>
                     </li>
                     <li class="list-group-item d-flex justify-content-between align-items-center px-0">
                         <a href="<?= url('/reports/stock') ?>" class="text-decoration-none fw-semibold text-primary">
-                            <i class="bi bi-boxes me-1 text-primary"></i> Stock Report & Inventory Valuation
+                            <i class="bi bi-boxes me-2 text-primary"></i>Stock Report & Valuation
                         </a>
                         <i class="bi bi-chevron-right text-muted"></i>
                     </li>

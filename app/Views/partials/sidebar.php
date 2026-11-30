@@ -18,6 +18,7 @@ $isTransactionsActive = (str_contains($currentUri, '/sales') && !str_contains($c
                         str_contains($currentUri, '/vouchers/journals');
 
 $isReportsActive = str_contains($currentUri, '/reports');
+$isSalesReportActive = str_contains($currentUri, '/reports/sales') || str_contains($currentUri, '/reports/profit');
 
 $isSettingsActive = ($currentUri === '/settings' || str_contains($currentUri, '/settings/')) ||
                     str_contains($currentUri, '/subscription') ||
@@ -205,6 +206,63 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
     transform: rotate(90deg) !important;
     color: #38bdf8 !important;
 }
+
+/* 7. Nested Submenu Hierarchy for Multi-level Reports */
+.app-sidebar ul.nested-submenu {
+    list-style: none !important;
+    list-style-type: none !important;
+    margin: 2px 0 4px 14px !important;
+    padding: 0 !important;
+    max-height: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition: max-height 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease !important;
+    border-left: 2px solid rgba(56, 189, 248, 0.25);
+}
+.app-sidebar .nested-dropdown.open > ul.nested-submenu {
+    max-height: 300px !important;
+    opacity: 1 !important;
+    padding: 2px 0 4px 0 !important;
+}
+.app-sidebar .nested-dropdown > .nested-toggle .nested-arrow {
+    font-size: 0.65rem !important;
+    transition: transform 0.2s ease, color 0.2s ease !important;
+    color: #64748b;
+}
+.app-sidebar .nested-dropdown.open > .nested-toggle .nested-arrow {
+    transform: rotate(90deg) !important;
+    color: #38bdf8 !important;
+}
+.app-sidebar li.nested-item {
+    list-style: none !important;
+    list-style-type: none !important;
+    margin: 1px 4px !important;
+}
+.app-sidebar a.nested-link {
+    display: flex !important;
+    align-items: center !important;
+    padding: 6px 10px !important;
+    color: #94a3b8 !important;
+    text-decoration: none !important;
+    border-radius: 5px !important;
+    font-size: 0.78rem !important;
+    font-weight: 500 !important;
+    transition: all 0.15s ease !important;
+}
+.app-sidebar a.nested-link:hover {
+    background-color: rgba(255, 255, 255, 0.08) !important;
+    color: #ffffff !important;
+}
+.app-sidebar li.nested-item.active > a.nested-link {
+    background-color: rgba(56, 189, 248, 0.15) !important;
+    color: #38bdf8 !important;
+    font-weight: 600 !important;
+}
+.app-sidebar a.nested-link .nested-icon {
+    font-size: 0.8rem !important;
+    margin-right: 7px !important;
+    opacity: 0.85;
+}
 </style>
 <aside class="app-sidebar" id="appSidebar">
     <!-- Sidebar Header & Brand -->
@@ -344,11 +402,35 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
                             <span class="submenu-title">Stock Report</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= str_contains($currentUri, '/reports/sales') ? 'active' : '' ?>">
-                        <a href="<?= url('/reports/sales') ?>" class="submenu-link">
-                            <i class="bi bi-graph-up-arrow submenu-icon"></i>
-                            <span class="submenu-title">Sales Report</span>
+                    <!-- Sales Report (Collapsible Submenu) -->
+                    <li class="submenu-item nested-dropdown <?= $isSalesReportActive ? 'open' : '' ?>">
+                        <a href="javascript:void(0)" class="submenu-link nested-toggle d-flex justify-content-between align-items-center">
+                            <span class="d-flex align-items-center">
+                                <i class="bi bi-graph-up-arrow submenu-icon text-success"></i>
+                                <span class="submenu-title">Sales Report</span>
+                            </span>
+                            <i class="bi bi-chevron-right nested-arrow"></i>
                         </a>
+                        <ul class="nested-submenu">
+                            <li class="nested-item <?= (str_contains($currentUri, '/reports/sales/bill-wise') || $currentUri === '/reports/sales' || $currentUri === '/reports/sales/') ? 'active' : '' ?>">
+                                <a href="<?= url('/reports/sales/bill-wise') ?>" class="nested-link">
+                                    <i class="bi bi-receipt nested-icon"></i>
+                                    <span>Bill Wise Sales Report</span>
+                                </a>
+                            </li>
+                            <li class="nested-item <?= str_contains($currentUri, '/reports/sales/item-wise') ? 'active' : '' ?>">
+                                <a href="<?= url('/reports/sales/item-wise') ?>" class="nested-link">
+                                    <i class="bi bi-box-seam nested-icon"></i>
+                                    <span>Item Wise Sales Report</span>
+                                </a>
+                            </li>
+                            <li class="nested-item <?= (str_contains($currentUri, '/reports/sales/profit') || str_contains($currentUri, '/reports/profit-report') || str_contains($currentUri, '/reports/item-profit')) ? 'active' : '' ?>">
+                                <a href="<?= url('/reports/sales/profit') ?>" class="nested-link">
+                                    <i class="bi bi-cash-coin nested-icon"></i>
+                                    <span>Profit Report</span>
+                                </a>
+                            </li>
+                        </ul>
                     </li>
                     <li class="submenu-item <?= str_contains($currentUri, '/reports/profit-loss') ? 'active' : '' ?>">
                         <a href="<?= url('/reports/profit-loss') ?>" class="submenu-link">
@@ -446,3 +528,17 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
     </div>
 </aside>
 <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+<script>
+// Expand/collapse nested submenus inside sidebar
+document.addEventListener('click', function(e) {
+    const toggle = e.target.closest('.nested-toggle');
+    if (!toggle) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const dropdown = toggle.closest('.nested-dropdown');
+    if (dropdown) {
+        dropdown.classList.toggle('open');
+    }
+});
+</script>

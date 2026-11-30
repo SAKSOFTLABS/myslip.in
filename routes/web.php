@@ -126,7 +126,20 @@ Router::post('/vouchers/journals/store', 'VoucherController@storeJournal', $saas
 
 // Reports & Financial Statements
 Router::get('/reports', 'ReportController@index', $saasMiddlewares);
-Router::get('/reports/sales', 'ReportController@salesReport', $saasMiddlewares);
+
+// Sales Report Module Suite
+Router::get('/reports/sales', 'SalesReportController@billWise', $saasMiddlewares);
+Router::get('/reports/sales/bill-wise', 'SalesReportController@billWise', $saasMiddlewares);
+Router::get('/reports/sales/bill-wise/export', 'SalesReportController@exportBillWise', $saasMiddlewares);
+Router::get('/reports/sales/payments/{id}', 'SalesReportController@paymentHistory', $saasMiddlewares);
+Router::get('/reports/sales/item-wise', 'SalesReportController@itemWise', $saasMiddlewares);
+Router::get('/reports/sales/item-wise/export', 'SalesReportController@exportItemWise', $saasMiddlewares);
+Router::get('/reports/sales/item-history/{id}', 'SalesReportController@itemSalesHistory', $saasMiddlewares);
+Router::get('/reports/sales/profit', 'SalesReportController@profit', $saasMiddlewares);
+Router::get('/reports/profit-report', 'SalesReportController@profit', $saasMiddlewares);
+Router::get('/reports/sales/profit/export', 'SalesReportController@exportProfit', $saasMiddlewares);
+Router::get('/reports/sales/profit/invoice/{id}', 'SalesReportController@profitInvoice', $saasMiddlewares);
+Router::get('/reports/sales/profit/invoice/{id}/export', 'SalesReportController@exportProfitInvoice', $saasMiddlewares);
 Router::get('/reports/cash-book', 'ReportController@cashBook', $saasMiddlewares);
 Router::get('/reports/trial-balance', 'ReportController@trialBalance', $saasMiddlewares);
 Router::get('/reports/profit-loss', 'ReportController@profitAndLoss', $saasMiddlewares);
