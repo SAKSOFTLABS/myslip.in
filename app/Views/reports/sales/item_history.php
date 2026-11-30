@@ -1,6 +1,6 @@
 <?php
 $companyName = \App\Core\Session::get('company_name', 'MYSLIP');
-$backUrl = url('/reports/sales/item-wise');
+$backUrl = url('/reports/sales/item-wise' . (!empty($returnQueryString) ? '?' . $returnQueryString : ''));
 
 $totalQty = 0;
 $totalTaxable = 0;

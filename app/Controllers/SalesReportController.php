@@ -1072,11 +1072,14 @@ class SalesReportController extends Controller
 
         $customers = (new Customer())->all(['status' => 'active'], 'name ASC');
 
+        $returnQuery = trim($this->request->input('return_query', ''));
+
         $this->view('reports.sales.item_history', [
             'pageTitle' => 'Sales History: ' . $item['name'],
             'item' => $item,
             'transactions' => $transactions,
             'customers' => $customers,
+            'returnQueryString' => $returnQuery,
             'filters' => [
                 'from_date' => $fromDate,
                 'to_date' => $toDate,

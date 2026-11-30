@@ -132,6 +132,22 @@ function sortItemIcon($col, $currentSort, $currentDir) {
     color: #0d6efd;
 }
 
+.item-sales-row {
+    cursor: pointer;
+    transition: background-color 0.15s ease-in-out;
+}
+.item-sales-row:hover {
+    background-color: #f0f7ff !important;
+}
+.item-sales-link {
+    color: #0d6efd;
+    font-weight: 600;
+    text-decoration: none;
+}
+.item-sales-link:hover {
+    color: #0a58ca;
+    text-decoration: underline !important;
+}
 .item-stock-link {
     color: #0d6efd;
     font-weight: 600;
@@ -517,21 +533,24 @@ function sortItemIcon($col, $currentSort, $currentDir) {
                     <?php else: ?>
                         <?php 
                         $pageStartNumber = (($currentPage - 1) * $perPage);
+                        $currentQueryString = http_build_query($filters);
                         foreach ($rows as $idx => $r): 
                             $hasReturn = ((float)$r['returned_qty'] > 0);
+                            $itemHistoryUrl = url('/reports/sales/item-history/' . (int)$r['item_id'] . (!empty($currentQueryString) ? '?return_query=' . urlencode($currentQueryString) : ''));
+                            $stockLedgerUrl = url('/reports/stock/history/' . (int)$r['item_id']);
                         ?>
-                            <tr>
+                            <tr class="item-sales-row" onclick="window.location.href='<?= $itemHistoryUrl ?>'" title="Click to view Sales History of <?= e($r['item_name']) ?>">
                                 <td class="text-center text-muted fw-semibold"><?= $pageStartNumber + $idx + 1 ?></td>
                                 
                                 <td class="font-monospace text-secondary">
                                     <?= e($r['item_code'] ?: '-') ?>
                                 </td>
 
-                                <!-- Item Name (Hyperlink to Stock History Ledger) -->
+                                <!-- Item Name (Hyperlink to Item Sales History) -->
                                 <td>
-                                    <a href="<?= url('/reports/stock/history/' . (int)$r['item_id']) ?>" class="item-stock-link d-inline-flex align-items-center gap-1" title="Click to view Stock Transaction Ledger">
+                                    <a href="<?= $itemHistoryUrl ?>" class="item-sales-link d-inline-flex align-items-center gap-1" title="Click to view Sales History of <?= e($r['item_name']) ?>" onclick="event.stopPropagation()">
                                         <span><?= e($r['item_name']) ?></span>
-                                        <i class="bi bi-clock-history text-muted small ms-1" style="font-size: 0.75rem;" title="View stock ledger"></i>
+                                        <i class="bi bi-clock-history text-muted small ms-1" style="font-size: 0.75rem;"></i>
                                     </a>
                                 </td>
 
@@ -574,10 +593,13 @@ function sortItemIcon($col, $currentSort, $currentDir) {
                                     ₹ <?= number_format((float)$r['net_sales'], 2) ?>
                                 </td>
 
-                                <!-- Action: Sales History for Item -->
-                                <td class="text-center d-print-none">
-                                    <a href="<?= url('/reports/sales/item-history/' . (int)$r['item_id']) ?>" class="btn btn-xs btn-outline-primary py-0 px-2" title="View all invoices containing this item">
+                                <!-- Action: Sales History & Stock Ledger -->
+                                <td class="text-center d-print-none text-nowrap">
+                                    <a href="<?= $itemHistoryUrl ?>" class="btn btn-xs btn-outline-primary py-0 px-2" title="View all invoices containing this item" onclick="event.stopPropagation()">
                                         <i class="bi bi-clock-history me-1"></i> Sales
+                                    </a>
+                                    <a href="<?= $stockLedgerUrl ?>" class="btn btn-xs btn-outline-secondary py-0 px-1 ms-1" title="View Stock Ledger" onclick="event.stopPropagation()">
+                                        <i class="bi bi-boxes"></i>
                                     </a>
                                 </td>
                             </tr>
