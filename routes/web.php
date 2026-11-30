@@ -134,9 +134,15 @@ Router::get('/reports/item-profit', 'ReportController@itemProfit', $saasMiddlewa
 Router::get('/reports/stock', 'StockReportController@index', $saasMiddlewares);
 Router::get('/reports/stock-report', 'StockReportController@index', $saasMiddlewares);
 Router::get('/reports/stock/export', 'StockReportController@export', $saasMiddlewares);
+Router::get('/reports/stock/history/{id}', 'StockReportController@history', $saasMiddlewares);
 Router::get('/reports/stock/history/{itemId}', 'StockReportController@history', $saasMiddlewares);
+Router::get('/reports/stock/history', 'StockReportController@history', $saasMiddlewares);
+Router::get('/reports/stock-history/{id}', 'StockReportController@history', $saasMiddlewares);
 Router::get('/reports/stock-history/{itemId}', 'StockReportController@history', $saasMiddlewares);
+Router::get('/reports/stock-history', 'StockReportController@history', $saasMiddlewares);
+Router::get('/reports/stock/history/{id}/export', 'StockReportController@exportHistory', $saasMiddlewares);
 Router::get('/reports/stock/history/{itemId}/export', 'StockReportController@exportHistory', $saasMiddlewares);
+Router::get('/reports/stock/history/export', 'StockReportController@exportHistory', $saasMiddlewares);
 Router::get('/reports/gst', 'GstReportController@index', $saasMiddlewares);
 Router::get('/reports/gst/gstr1', 'GstReportController@gstr1', $saasMiddlewares);
 Router::get('/reports/gst/gstr3b', 'GstReportController@gstr3b', $saasMiddlewares);

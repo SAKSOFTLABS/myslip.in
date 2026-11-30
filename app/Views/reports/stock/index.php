@@ -81,6 +81,27 @@ function sortIcon($col, $currentSort, $currentDir) {
 .stock-report-table th a:hover {
     color: #0d6efd;
 }
+.stock-history-link {
+    color: #0d6efd;
+    font-weight: 600;
+    text-decoration: none;
+    transition: color 0.15s ease-in-out;
+}
+.stock-history-link:hover {
+    color: #0a58ca;
+    text-decoration: underline !important;
+}
+.stock-history-qty-link {
+    color: #0d6efd;
+    font-weight: 700;
+    text-decoration: underline;
+    display: inline-block;
+    transition: all 0.15s ease-in-out;
+}
+.stock-history-qty-link:hover {
+    color: #0a58ca;
+    transform: scale(1.05);
+}
 
 /* Print layout optimizations */
 @media print {
@@ -489,8 +510,11 @@ function sortIcon($col, $currentSort, $currentDir) {
                                 
                                 <!-- Item Name (Hyperlink to Stock History) -->
                                 <td>
-                                    <a href="<?= url('/reports/stock/history/' . $row['id']) ?>" class="fw-bold text-dark text-decoration-none hover-primary" title="Click to view full stock transaction ledger">
-                                        <?= e($row['item_name']) ?>
+                                    <a href="<?= url('/reports/stock/history/' . (int)$row['id']) ?>" 
+                                       class="stock-history-link d-inline-flex align-items-center gap-1" 
+                                       title="Click to view Stock History ledger for <?= e($row['item_name']) ?>">
+                                        <span><?= e($row['item_name']) ?></span>
+                                        <i class="bi bi-clock-history text-muted small ms-1" style="font-size: 0.75rem;"></i>
                                     </a>
                                 </td>
 
@@ -511,9 +535,9 @@ function sortIcon($col, $currentSort, $currentDir) {
 
                                 <!-- Current Stock (Hyperlink to Stock History) -->
                                 <td class="text-end bg-primary-subtle">
-                                    <a href="<?= url('/reports/stock/history/' . $row['id']) ?>" 
-                                       class="font-monospace fs-6 fw-bold text-primary text-decoration-underline" 
-                                       title="Click to view Stock History for this item">
+                                    <a href="<?= url('/reports/stock/history/' . (int)$row['id']) ?>" 
+                                       class="stock-history-qty-link font-monospace fs-6" 
+                                       title="Click to view Stock History ledger for <?= e($row['item_name']) ?>">
                                         <?= number_format($currStock, 3) ?>
                                     </a>
                                 </td>

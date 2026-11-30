@@ -20,6 +20,8 @@ class StockReportController extends Controller
         $fyId = Session::getFinancialYearId();
         $db = Database::getInstance();
 
+        $this->ensureOpeningStockTables();
+
         // 1. Capture & Sanitize Filter Parameters
         $search = trim($this->request->input('search', ''));
         $groupId = (int)$this->request->input('group_id', 0);
@@ -241,10 +243,19 @@ class StockReportController extends Controller
     /**
      * Display Detailed Stock History Ledger for a specific item
      */
-    public function history(int $itemId): void
+    public function history(mixed $id = null): void
     {
         $companyId = Session::getCompanyId();
         $db = Database::getInstance();
+
+        $this->ensureOpeningStockTables();
+
+        $itemId = (int)($id ?: $this->request->input('id') ?: $this->request->input('item_id'));
+        if ($itemId <= 0) {
+            $this->flash('danger', 'Please select an item to view its stock history.');
+            $this->redirect('/reports/stock');
+            return;
+        }
 
         // 1. Verify Item & Tenant Isolation
         $item = $db->fetchOne(
@@ -307,7 +318,7 @@ class StockReportController extends Controller
                     END as voucher_number,
                     CASE 
                         WHEN sm.transaction_type = 'purchase' THEN p.supplier_invoice_number
-                        WHEN sm.transaction_type = 'sale' THEN s.po_number
+                        WHEN sm.transaction_type = 'sale' THEN s.reference_no
                         WHEN sm.transaction_type = 'opening' THEN ose.notes
                         WHEN sm.transaction_type = 'sales_return' THEN sr.reason
                         WHEN sm.transaction_type = 'purchase_return' THEN pr.reason
@@ -444,10 +455,18 @@ class StockReportController extends Controller
     /**
      * Export Item Stock History to CSV / Excel
      */
-    public function exportHistory(int $itemId): void
+    public function exportHistory(mixed $id = null): void
     {
         $companyId = Session::getCompanyId();
         $db = Database::getInstance();
+
+        $this->ensureOpeningStockTables();
+
+        $itemId = (int)($id ?: $this->request->input('id') ?: $this->request->input('item_id'));
+        if ($itemId <= 0) {
+            $this->redirect('/reports/stock');
+            return;
+        }
 
         $item = $db->fetchOne("SELECT * FROM `items` WHERE id = :id AND company_id = :comp_id", [
             'id' => $itemId,
@@ -495,7 +514,7 @@ class StockReportController extends Controller
                     END as voucher_number,
                     CASE 
                         WHEN sm.transaction_type = 'purchase' THEN p.supplier_invoice_number
-                        WHEN sm.transaction_type = 'sale' THEN s.po_number
+                        WHEN sm.transaction_type = 'sale' THEN s.reference_no
                         WHEN sm.transaction_type = 'opening' THEN ose.notes
                         WHEN sm.transaction_type = 'sales_return' THEN sr.reason
                         WHEN sm.transaction_type = 'purchase_return' THEN pr.reason
@@ -834,5 +853,46 @@ class StockReportController extends Controller
             'totalRecords' => $totalRecords,
             'totalPages' => max(1, $totalPages)
         ];
+    }
+
+    /**
+     * Ensure opening stock tables exist to avoid missing table SQL errors
+     */
+    private function ensureOpeningStockTables(): void
+    {
+        try {
+            $db = Database::getInstance();
+            $db->execute("CREATE TABLE IF NOT EXISTS `opening_stock_entries` (
+                `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                `company_id` INT UNSIGNED NOT NULL,
+                `financial_year_id` INT UNSIGNED NOT NULL,
+                `entry_number` VARCHAR(50) NOT NULL,
+                `entry_date` DATE NOT NULL,
+                `total_items` INT UNSIGNED NOT NULL DEFAULT 0,
+                `total_qty` DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+                `total_value` DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+                `notes` TEXT NULL,
+                `created_by` INT UNSIGNED NOT NULL,
+                `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX `idx_ose_comp_fy` (`company_id`, `financial_year_id`),
+                INDEX `idx_ose_date` (`entry_date`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+            $db->execute("CREATE TABLE IF NOT EXISTS `opening_stock_entry_items` (
+                `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                `opening_stock_entry_id` INT UNSIGNED NOT NULL,
+                `company_id` INT UNSIGNED NOT NULL,
+                `item_id` INT UNSIGNED NOT NULL,
+                `previous_stock` DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+                `quantity` DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+                `new_stock` DECIMAL(15, 3) NOT NULL DEFAULT 0.000,
+                `rate` DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+                `total_value` DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+                INDEX `idx_osei_entry` (`opening_stock_entry_id`),
+                INDEX `idx_osei_item` (`item_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+        } catch (\Throwable $e) {
+            // Ignore if already created or insufficient DDL privileges
+        }
     }
 }
