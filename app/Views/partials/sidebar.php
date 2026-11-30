@@ -19,6 +19,7 @@ $isTransactionsActive = (str_contains($currentUri, '/sales') && !str_contains($c
 
 $isReportsActive = str_contains($currentUri, '/reports');
 $isSalesReportActive = str_contains($currentUri, '/reports/sales') || str_contains($currentUri, '/reports/profit');
+$isPurchaseReportActive = str_contains($currentUri, '/reports/purchases') || str_contains($currentUri, '/reports/purchase');
 
 $isSettingsActive = ($currentUri === '/settings' || str_contains($currentUri, '/settings/')) ||
                     str_contains($currentUri, '/subscription') ||
@@ -428,6 +429,30 @@ $isAdminActive = str_contains($currentUri, '/sakadmin') || str_contains($current
                                 <a href="<?= url('/reports/sales/profit') ?>" class="nested-link">
                                     <i class="bi bi-cash-coin nested-icon"></i>
                                     <span>Profit Report</span>
+                                </a>
+                            </li>
+                        </ul>
+                    </li>
+                    <!-- Purchase Report (Collapsible Submenu) -->
+                    <li class="submenu-item nested-dropdown <?= $isPurchaseReportActive ? 'open' : '' ?>">
+                        <a href="javascript:void(0)" class="submenu-link nested-toggle d-flex justify-content-between align-items-center">
+                            <span class="d-flex align-items-center">
+                                <i class="bi bi-bag-check submenu-icon text-primary"></i>
+                                <span class="submenu-title">Purchase Report</span>
+                            </span>
+                            <i class="bi bi-chevron-right nested-arrow"></i>
+                        </a>
+                        <ul class="nested-submenu">
+                            <li class="nested-item <?= (str_contains($currentUri, '/reports/purchases/bill-wise') || str_contains($currentUri, '/reports/purchase/bill-wise') || $currentUri === '/reports/purchases' || $currentUri === '/reports/purchases/') ? 'active' : '' ?>">
+                                <a href="<?= url('/reports/purchases/bill-wise') ?>" class="nested-link">
+                                    <i class="bi bi-receipt nested-icon"></i>
+                                    <span>Bill Wise Purchase Report</span>
+                                </a>
+                            </li>
+                            <li class="nested-item <?= (str_contains($currentUri, '/reports/purchases/item-wise') || str_contains($currentUri, '/reports/purchase/item-wise')) ? 'active' : '' ?>">
+                                <a href="<?= url('/reports/purchases/item-wise') ?>" class="nested-link">
+                                    <i class="bi bi-box-seam nested-icon"></i>
+                                    <span>Item Wise Purchase Report</span>
                                 </a>
                             </li>
                         </ul>
