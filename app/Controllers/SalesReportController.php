@@ -163,7 +163,8 @@ class SalesReportController extends Controller
             'perPage' => $perPage,
             'customers' => $customers,
             'users' => $users,
-            'filters' => $filterParams
+            'filters' => $filterParams,
+            'gstEnabled' => Session::get('gst_enabled', false)
         ]);
     }
 
@@ -202,6 +203,8 @@ class SalesReportController extends Controller
 
         $dataset = $this->buildBillWiseDataset($companyId, $filterParams, null, null);
 
+        $gstEnabled = Session::get('gst_enabled', false);
+
         $headers = [
             'Sl. No.',
             'Date',
@@ -211,16 +214,20 @@ class SalesReportController extends Controller
             'Customer Mobile',
             'Payment Type',
             'Subtotal (₹)',
-            'Discount (₹)',
-            'Taxable Amount (₹)',
-            'Tax Amount (₹)',
+            'Discount (₹)'
+        ];
+        if ($gstEnabled) {
+            $headers[] = 'Taxable Amount (₹)';
+            $headers[] = 'Tax Amount (₹)';
+        }
+        $headers = array_merge($headers, [
             'Round Off (₹)',
             'Invoice Total (₹)',
             'Paid Amount (₹)',
             'Balance Due (₹)',
             'Sales Status',
             'Created By'
-        ];
+        ]);
 
         $csvRows = [];
         $totSubtotal = 0.00;
@@ -251,7 +258,7 @@ class SalesReportController extends Controller
                 $statusLabel = 'Partially Paid';
             }
 
-            $csvRows[] = [
+            $rowItem = [
                 $idx + 1,
                 date('d-m-Y', strtotime($r['invoice_date'])),
                 $r['invoice_number'],
@@ -260,30 +267,39 @@ class SalesReportController extends Controller
                 $r['customer_mobile'] ?: '-',
                 strtoupper($r['payment_mode']),
                 number_format((float)$r['gross_amount'], 2, '.', ''),
-                number_format((float)$r['total_discount'], 2, '.', ''),
-                number_format((float)$r['taxable_amount'], 2, '.', ''),
-                number_format((float)$r['total_tax_amount'], 2, '.', ''),
+                number_format((float)$r['total_discount'], 2, '.', '')
+            ];
+            if ($gstEnabled) {
+                $rowItem[] = number_format((float)$r['taxable_amount'], 2, '.', '');
+                $rowItem[] = number_format((float)$r['total_tax_amount'], 2, '.', '');
+            }
+            $rowItem = array_merge($rowItem, [
                 number_format((float)$r['round_off'], 2, '.', ''),
                 number_format((float)$r['grand_total'], 2, '.', ''),
                 number_format((float)$r['paid_amount'], 2, '.', ''),
                 number_format((float)$r['balance_amount'], 2, '.', ''),
                 $statusLabel,
                 $r['created_by_name'] ?: 'Admin'
-            ];
+            ]);
+            $csvRows[] = $rowItem;
         }
 
         $summaryRow = [
             '', 'TOTAL', '', '', '', '', '',
             number_format($totSubtotal, 2, '.', ''),
-            number_format($totDiscount, 2, '.', ''),
-            number_format($totTaxable, 2, '.', ''),
-            number_format($totTax, 2, '.', ''),
+            number_format($totDiscount, 2, '.', '')
+        ];
+        if ($gstEnabled) {
+            $summaryRow[] = number_format($totTaxable, 2, '.', '');
+            $summaryRow[] = number_format($totTax, 2, '.', '');
+        }
+        $summaryRow = array_merge($summaryRow, [
             '',
             number_format($totTotal, 2, '.', ''),
             number_format($totPaid, 2, '.', ''),
             number_format($totBalance, 2, '.', ''),
             '', ''
-        ];
+        ]);
 
         ExportEngine::exportCsv('bill_wise_sales_report_' . date('Ymd_His'), $headers, $csvRows, $summaryRow);
     }
