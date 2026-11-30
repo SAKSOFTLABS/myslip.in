@@ -1,7 +1,19 @@
 <?php
 $companyName = \App\Core\Session::get('company_name', 'MYSLIP');
+$gstEnabled = $gstEnabled ?? \App\Core\Session::get('gst_enabled', false);
 $currentSort = $filters['sort'] ?? 'gross_sales';
 $currentDir = $filters['direction'] ?? 'desc';
+
+$selectedCustomerId = (int)($filters['customer_id'] ?? 0);
+$selectedCustomerDisplay = '';
+if ($selectedCustomerId > 0 && !empty($customers)) {
+    foreach ($customers as $c) {
+        if ((int)$c['id'] === $selectedCustomerId) {
+            $selectedCustomerDisplay = $c['name'] . (!empty($c['mobile']) ? ' (' . $c['mobile'] . ')' : '');
+            break;
+        }
+    }
+}
 
 function sortItemUrl($col, $currentSort, $currentDir, $filters) {
     $nextDir = ($currentSort === $col && $currentDir === 'asc') ? 'desc' : 'asc';
@@ -20,6 +32,46 @@ function sortItemIcon($col, $currentSort, $currentDir) {
 ?>
 
 <style>
+/* Type & Select Customer Dropdown */
+.type-select-wrapper {
+    position: relative;
+}
+.type-select-dropdown {
+    position: absolute;
+    top: calc(100% + 2px);
+    left: 0;
+    right: 0;
+    z-index: 1050;
+    max-height: 250px;
+    overflow-y: auto;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+}
+.type-select-option {
+    padding: 7px 10px;
+    cursor: pointer;
+    border-bottom: 1px solid #f1f5f9;
+    font-size: 12px;
+    transition: background-color 0.1s ease;
+}
+.type-select-option:last-child {
+    border-bottom: none;
+}
+.type-select-option:hover,
+.type-select-option.active {
+    background-color: #f0f7ff;
+    color: #0d6efd;
+}
+.type-select-option .cust-title {
+    font-weight: 600;
+}
+.type-select-option .cust-meta {
+    font-size: 11px;
+    color: #64748b;
+}
+
 /* Compact Summary Cards */
 .summary-card-small {
     transition: all 0.2s ease-in-out;
@@ -280,14 +332,9 @@ function sortItemIcon($col, $currentSort, $currentDir) {
             <div class="d-flex flex-wrap align-items-center gap-1 mb-2 pb-2 border-bottom">
                 <span class="small text-muted fw-semibold me-2"><i class="bi bi-calendar3 me-1"></i> Quick Dates:</span>
                 <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 <?= $filters['date_preset'] === 'today' ? 'active btn-secondary text-white' : '' ?>" onclick="setItemDatePreset('today')">Today</button>
-                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 <?= $filters['date_preset'] === 'yesterday' ? 'active btn-secondary text-white' : '' ?>" onclick="setItemDatePreset('yesterday')">Yesterday</button>
                 <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 <?= $filters['date_preset'] === 'this_week' ? 'active btn-secondary text-white' : '' ?>" onclick="setItemDatePreset('this_week')">This Week</button>
-                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 <?= $filters['date_preset'] === 'prev_week' ? 'active btn-secondary text-white' : '' ?>" onclick="setItemDatePreset('prev_week')">Prev Week</button>
                 <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 <?= $filters['date_preset'] === 'this_month' ? 'active btn-secondary text-white' : '' ?>" onclick="setItemDatePreset('this_month')">This Month</button>
-                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 <?= $filters['date_preset'] === 'prev_month' ? 'active btn-secondary text-white' : '' ?>" onclick="setItemDatePreset('prev_month')">Prev Month</button>
                 <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 <?= $filters['date_preset'] === 'current_fy' ? 'active btn-secondary text-white' : '' ?>" onclick="setItemDatePreset('current_fy')">Current FY</button>
-                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 <?= $filters['date_preset'] === 'prev_fy' ? 'active btn-secondary text-white' : '' ?>" onclick="setItemDatePreset('prev_fy')">Prev FY</button>
-                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 <?= empty($filters['date_preset']) && empty($filters['from_date']) ? 'active btn-secondary text-white' : '' ?>" onclick="setItemDatePreset('all_time')">All Time</button>
             </div>
 
             <!-- Filter Grid -->
@@ -315,17 +362,25 @@ function sortItemIcon($col, $currentSort, $currentDir) {
                     </select>
                 </div>
 
-                <!-- Customer Filter -->
+                <!-- Customer Filter (Type & Select Mode) -->
                 <div class="col-md-3">
-                    <label class="form-label small fw-semibold text-secondary mb-1">Customer</label>
-                    <select name="customer_id" class="form-select form-select-sm">
-                        <option value="0">All Customers</option>
-                        <?php foreach ($customers as $c): ?>
-                            <option value="<?= $c['id'] ?>" <?= $filters['customer_id'] == $c['id'] ? 'selected' : '' ?>>
-                                <?= e($c['name']) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
+                    <label class="form-label small fw-semibold text-secondary mb-1">Customer / Party</label>
+                    <div class="type-select-wrapper position-relative">
+                        <input type="hidden" name="customer_id" id="filterCustomerId" value="<?= $selectedCustomerId ?>">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-light text-muted"><i class="bi bi-person-search"></i></span>
+                            <input type="text" 
+                                   id="customerSearchInput" 
+                                   class="form-control form-control-sm" 
+                                   placeholder="Type name, phone or code..." 
+                                   value="<?= e($selectedCustomerDisplay) ?>" 
+                                   autocomplete="off">
+                            <button type="button" class="btn btn-outline-secondary btn-sm <?= $selectedCustomerId > 0 ? '' : 'd-none' ?>" id="btnClearCustomer" title="Clear selection (All Customers)">
+                                <i class="bi bi-x-lg"></i>
+                            </button>
+                        </div>
+                        <div class="type-select-dropdown shadow rounded-2 border d-none" id="customerDropdownList"></div>
+                    </div>
                 </div>
 
                 <!-- Search Item Name / Code / Barcode -->
@@ -439,8 +494,10 @@ function sortItemIcon($col, $currentSort, $currentDir) {
                             </a>
                         </th>
                         <th style="width: 95px;" class="text-end text-muted">Discount</th>
+                        <?php if ($gstEnabled): ?>
                         <th style="width: 115px;" class="text-end">Taxable</th>
                         <th style="width: 100px;" class="text-end text-muted">Tax</th>
+                        <?php endif; ?>
                         <th style="width: 125px;" class="text-end text-success bg-success-subtle fw-bold">
                             <a href="<?= sortItemUrl('net_sales', $currentSort, $currentDir, $filters) ?>">
                                 Net Sales (₹) <?= sortItemIcon('net_sales', $currentSort, $currentDir) ?>
@@ -452,7 +509,7 @@ function sortItemIcon($col, $currentSort, $currentDir) {
                 <tbody class="small">
                     <?php if (empty($rows)): ?>
                         <tr>
-                            <td colspan="15" class="text-center py-5 text-muted">
+                            <td colspan="<?= $gstEnabled ? 15 : 13 ?>" class="text-center py-5 text-muted">
                                 <i class="bi bi-box-seam fs-1 d-block mb-2 text-secondary"></i>
                                 <span class="fw-semibold">No item sales records found matching the selected filters.</span>
                             </td>
@@ -502,6 +559,7 @@ function sortItemIcon($col, $currentSort, $currentDir) {
                                     <?= (float)$r['discount_amount'] > 0 ? number_format((float)$r['discount_amount'], 2) : '-' ?>
                                 </td>
 
+                                <?php if ($gstEnabled): ?>
                                 <td class="text-end font-monospace">
                                     ₹ <?= number_format((float)$r['taxable_amount'], 2) ?>
                                 </td>
@@ -509,6 +567,7 @@ function sortItemIcon($col, $currentSort, $currentDir) {
                                 <td class="text-end font-monospace text-muted">
                                     ₹ <?= number_format((float)$r['tax_amount'], 2) ?>
                                 </td>
+                                <?php endif; ?>
 
                                 <!-- Net Sales Amount -->
                                 <td class="text-end font-monospace fw-bold text-success bg-success-subtle fs-6">
@@ -546,7 +605,9 @@ function sortItemIcon($col, $currentSort, $currentDir) {
                         <td class="text-end font-monospace text-muted">
                             ₹ <?= number_format((float)$summary['total_discount'], 2) ?>
                         </td>
+                        <?php if ($gstEnabled): ?>
                         <td colspan="2" class="text-end">-</td>
+                        <?php endif; ?>
                         <td class="text-end font-monospace fs-6 text-success bg-success-subtle">
                             ₹ <?= number_format((float)$summary['net_sales'], 2) ?>
                         </td>
@@ -638,4 +699,181 @@ function changeItemPerPage(perPage) {
     urlParams.set('page', 1);
     window.location.search = urlParams.toString();
 }
+
+// =========================================================================
+// Type & Select Customer Autocomplete
+// =========================================================================
+(function() {
+    const customersData = <?= json_encode(array_map(function($c) {
+        return [
+            'id' => (int)$c['id'],
+            'name' => $c['name'],
+            'mobile' => $c['mobile'] ?? '',
+            'code' => $c['customer_code'] ?? '',
+            'city' => $c['city'] ?? ''
+        ];
+    }, $customers)) ?>;
+
+    const input = document.getElementById('customerSearchInput');
+    const hidden = document.getElementById('filterCustomerId');
+    const clearBtn = document.getElementById('btnClearCustomer');
+    const dropdown = document.getElementById('customerDropdownList');
+    let highlightedIndex = -1;
+    let currentOptions = [];
+
+    if (!input || !hidden || !dropdown) return;
+
+    function renderOptions(query) {
+        query = (query || '').trim().toLowerCase();
+        let matches = [];
+
+        if (!query) {
+            matches = customersData.slice(0, 30);
+        } else {
+            matches = customersData.filter(c => {
+                return (c.name && c.name.toLowerCase().includes(query)) ||
+                       (c.mobile && c.mobile.toLowerCase().includes(query)) ||
+                       (c.code && c.code.toLowerCase().includes(query)) ||
+                       (c.city && c.city.toLowerCase().includes(query));
+            }).slice(0, 35);
+        }
+
+        let html = '';
+        html += `
+            <div class="type-select-option text-primary fw-semibold ${highlightedIndex === 0 ? 'active' : ''}" data-idx="0" data-id="0">
+                <i class="bi bi-people me-1"></i> All Customers
+            </div>
+        `;
+
+        currentOptions = [{ id: 0, name: 'All Customers', mobile: '', code: '' }].concat(matches);
+
+        if (matches.length === 0 && query) {
+            html += `<div class="p-2 text-center text-muted small"><i class="bi bi-search me-1"></i> No matching customer found</div>`;
+        } else {
+            matches.forEach((c, i) => {
+                const optIdx = i + 1;
+                const isAct = (highlightedIndex === optIdx);
+                html += `
+                    <div class="type-select-option ${isAct ? 'active' : ''}" data-idx="${optIdx}" data-id="${c.id}">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div>
+                                <span class="cust-title text-dark">${escapeHtml(c.name)}</span>
+                                ${c.code ? `<span class="badge bg-light text-secondary border font-monospace ms-1">${escapeHtml(c.code)}</span>` : ''}
+                            </div>
+                            <div class="cust-meta text-end ps-2">
+                                ${c.mobile ? `<i class="bi bi-telephone me-1"></i>${escapeHtml(c.mobile)}` : ''}
+                                ${c.city ? ` • ${escapeHtml(c.city)}` : ''}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+        }
+
+        dropdown.innerHTML = html;
+        dropdown.classList.remove('d-none');
+
+        dropdown.querySelectorAll('.type-select-option').forEach(el => {
+            el.addEventListener('mousedown', function(e) {
+                e.preventDefault();
+                const id = parseInt(this.getAttribute('data-id'), 10);
+                selectCustomer(id);
+            });
+        });
+    }
+
+    function selectCustomer(id) {
+        if (id === 0) {
+            hidden.value = '0';
+            input.value = '';
+            if (clearBtn) clearBtn.classList.add('d-none');
+        } else {
+            const found = customersData.find(c => c.id === id);
+            if (found) {
+                hidden.value = found.id;
+                input.value = found.name + (found.mobile ? ' (' + found.mobile + ')' : '');
+                if (clearBtn) clearBtn.classList.remove('d-none');
+            }
+        }
+        dropdown.classList.add('d-none');
+        highlightedIndex = -1;
+    }
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    input.addEventListener('focus', function() {
+        highlightedIndex = -1;
+        renderOptions(this.value);
+    });
+
+    input.addEventListener('input', function() {
+        highlightedIndex = -1;
+        if (!this.value.trim()) {
+            hidden.value = '0';
+            if (clearBtn) clearBtn.classList.add('d-none');
+        }
+        renderOptions(this.value);
+    });
+
+    input.addEventListener('keydown', function(e) {
+        if (dropdown.classList.contains('d-none')) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                renderOptions(this.value);
+                return;
+            }
+        }
+
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (currentOptions.length > 0) {
+                highlightedIndex = (highlightedIndex + 1) % currentOptions.length;
+                updateHighlight();
+            }
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (currentOptions.length > 0) {
+                highlightedIndex = (highlightedIndex - 1 + currentOptions.length) % currentOptions.length;
+                updateHighlight();
+            }
+        } else if (e.key === 'Enter') {
+            if (!dropdown.classList.contains('d-none') && highlightedIndex >= 0 && currentOptions[highlightedIndex]) {
+                e.preventDefault();
+                selectCustomer(currentOptions[highlightedIndex].id);
+            }
+        } else if (e.key === 'Escape') {
+            dropdown.classList.add('d-none');
+        }
+    });
+
+    function updateHighlight() {
+        dropdown.querySelectorAll('.type-select-option').forEach(el => {
+            const idx = parseInt(el.getAttribute('data-idx'), 10);
+            if (idx === highlightedIndex) {
+                el.classList.add('active');
+                el.scrollIntoView({ block: 'nearest' });
+            } else {
+                el.classList.remove('active');
+            }
+        });
+    }
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', function() {
+            hidden.value = '0';
+            input.value = '';
+            clearBtn.classList.add('d-none');
+            dropdown.classList.add('d-none');
+            input.focus();
+        });
+    }
+
+    document.addEventListener('click', function(e) {
+        if (!e.target.closest('.type-select-wrapper')) {
+            dropdown.classList.add('d-none');
+        }
+    });
+})();
 </script>

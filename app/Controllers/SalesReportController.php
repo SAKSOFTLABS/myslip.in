@@ -695,7 +695,8 @@ class SalesReportController extends Controller
             'perPage' => $perPage,
             'groups' => $groups,
             'customers' => $customers,
-            'filters' => $filterParams
+            'filters' => $filterParams,
+            'gstEnabled' => Session::get('gst_enabled', false)
         ]);
     }
 
@@ -727,6 +728,8 @@ class SalesReportController extends Controller
 
         $dataset = $this->buildItemWiseDataset($companyId, $filterParams, null, null);
 
+        $gstEnabled = Session::get('gst_enabled', false);
+
         $headers = [
             'Sl. No.',
             'Item Code',
@@ -738,11 +741,13 @@ class SalesReportController extends Controller
             'Returned Quantity',
             'Net Quantity Sold',
             'Total Sales Amount (₹)',
-            'Discount (₹)',
-            'Taxable Amount (₹)',
-            'Tax Amount (₹)',
-            'Net Sales Amount (₹)'
+            'Discount (₹)'
         ];
+        if ($gstEnabled) {
+            $headers[] = 'Taxable Amount (₹)';
+            $headers[] = 'Tax Amount (₹)';
+        }
+        $headers[] = 'Net Sales Amount (₹)';
 
         $csvRows = [];
         $totSoldQty = 0.000;
@@ -764,7 +769,7 @@ class SalesReportController extends Controller
             $totTax += (float)$r['tax_amount'];
             $totNetSales += (float)$r['net_sales'];
 
-            $csvRows[] = [
+            $rowItem = [
                 $idx + 1,
                 $r['item_code'] ?: '-',
                 $r['item_name'],
@@ -775,11 +780,15 @@ class SalesReportController extends Controller
                 number_format((float)$r['returned_qty'], 3, '.', ''),
                 number_format((float)$r['net_qty'], 3, '.', ''),
                 number_format((float)$r['gross_sales'], 2, '.', ''),
-                number_format((float)$r['discount_amount'], 2, '.', ''),
-                number_format((float)$r['taxable_amount'], 2, '.', ''),
-                number_format((float)$r['tax_amount'], 2, '.', ''),
-                number_format((float)$r['net_sales'], 2, '.', '')
+                number_format((float)$r['discount_amount'], 2, '.', '')
             ];
+            if ($gstEnabled) {
+                $rowItem[] = number_format((float)$r['taxable_amount'], 2, '.', '');
+                $rowItem[] = number_format((float)$r['tax_amount'], 2, '.', '');
+            }
+            $rowItem[] = number_format((float)$r['net_sales'], 2, '.', '');
+
+            $csvRows[] = $rowItem;
         }
 
         $summaryRow = [
@@ -788,11 +797,13 @@ class SalesReportController extends Controller
             number_format($totRetQty, 3, '.', ''),
             number_format($totNetQty, 3, '.', ''),
             number_format($totGrossSales, 2, '.', ''),
-            number_format($totDiscount, 2, '.', ''),
-            number_format($totTaxable, 2, '.', ''),
-            number_format($totTax, 2, '.', ''),
-            number_format($totNetSales, 2, '.', '')
+            number_format($totDiscount, 2, '.', '')
         ];
+        if ($gstEnabled) {
+            $summaryRow[] = number_format($totTaxable, 2, '.', '');
+            $summaryRow[] = number_format($totTax, 2, '.', '');
+        }
+        $summaryRow[] = number_format($totNetSales, 2, '.', '');
 
         ExportEngine::exportCsv('item_wise_sales_report_' . date('Ymd_His'), $headers, $csvRows, $summaryRow);
     }
