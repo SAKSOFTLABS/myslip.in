@@ -1,5 +1,6 @@
 <?php
 $companyName = \App\Core\Session::get('company_name', 'MYSLIP');
+$gstEnabled = $gstEnabled ?? \App\Core\Session::get('gst_enabled', false);
 $backUrl = url('/reports/sales/item-wise' . (!empty($returnQueryString) ? '?' . $returnQueryString : ''));
 
 $totalQty = 0;
@@ -143,7 +144,7 @@ foreach ($transactions as $t) {
                     <div class="col-4">
                         <div class="p-2 border rounded bg-light">
                             <div class="text-muted small" style="font-size: 11px;">TOTAL SALES</div>
-                            <div class="fw-bold fs-6 text-dark"><?= currency($totalAmount) ?></div>
+                            <div class="fw-bold fs-6 text-dark"><?= formatCurrency($totalAmount) ?></div>
                         </div>
                     </div>
                 </div>
@@ -156,6 +157,9 @@ foreach ($transactions as $t) {
 <div class="card border-0 shadow-sm mb-3 d-print-none">
     <div class="card-body p-3">
         <form method="GET" action="<?= url('/reports/sales/item-history/' . $item['id']) ?>" class="row g-2 align-items-end">
+            <?php if (!empty($returnQueryString)): ?>
+                <input type="hidden" name="return_query" value="<?= e($returnQueryString) ?>">
+            <?php endif; ?>
             <div class="col-md-3">
                 <label class="form-label small fw-semibold text-muted mb-1">From Date</label>
                 <input type="date" name="from_date" class="form-control form-control-sm" value="<?= e($filters['from_date'] ?? '') ?>">
@@ -183,7 +187,7 @@ foreach ($transactions as $t) {
                 <button type="submit" class="btn btn-primary btn-sm w-100" title="Apply Filter">
                     <i class="bi bi-funnel-fill"></i>
                 </button>
-                <a href="<?= url('/reports/sales/item-history/' . $item['id']) ?>" class="btn btn-outline-secondary btn-sm" title="Reset">
+                <a href="<?= url('/reports/sales/item-history/' . $item['id'] . (!empty($returnQueryString) ? '?return_query=' . rawurlencode($returnQueryString) : '')) ?>" class="btn btn-outline-secondary btn-sm" title="Reset">
                     <i class="bi bi-arrow-counterclockwise"></i>
                 </a>
             </div>
@@ -205,8 +209,10 @@ foreach ($transactions as $t) {
                         <th class="text-end">Qty Sold</th>
                         <th class="text-end">Sales Rate</th>
                         <th class="text-end">Line Discount</th>
-                        <th class="text-end">Taxable Amt</th>
-                        <th class="text-end">Tax Amt</th>
+                        <?php if ($gstEnabled): ?>
+                            <th class="text-end">Taxable Amt</th>
+                            <th class="text-end">Tax Amt</th>
+                        <?php endif; ?>
                         <th class="text-end">Net Sales Amt</th>
                         <th class="text-center">Invoice Status</th>
                         <th class="text-center">Payment</th>
@@ -215,7 +221,7 @@ foreach ($transactions as $t) {
                 <tbody>
                     <?php if (empty($transactions)): ?>
                         <tr>
-                            <td colspan="12" class="text-center py-5 text-muted">
+                            <td colspan="<?= $gstEnabled ? 12 : 10 ?>" class="text-center py-5 text-muted">
                                 <i class="bi bi-inbox fs-2 d-block mb-2 text-secondary"></i>
                                 No sales transactions found for this item with the selected filters.
                             </td>
@@ -237,11 +243,13 @@ foreach ($transactions as $t) {
                                     <?= number_format((float)$row['quantity'], 2) ?>
                                     <span class="small text-muted fw-normal"><?= e($item['unit_name']) ?></span>
                                 </td>
-                                <td class="text-end"><?= currency($row['rate']) ?></td>
-                                <td class="text-end text-muted"><?= (float)$row['discount_amount'] > 0 ? currency($row['discount_amount']) : '-' ?></td>
-                                <td class="text-end"><?= currency($row['taxable_amount']) ?></td>
-                                <td class="text-end text-muted"><?= currency($row['tax_amount']) ?></td>
-                                <td class="text-end fw-bold text-primary"><?= currency($row['total_amount']) ?></td>
+                                <td class="text-end"><?= formatCurrency($row['rate']) ?></td>
+                                <td class="text-end text-muted"><?= (float)$row['discount_amount'] > 0 ? formatCurrency($row['discount_amount']) : '-' ?></td>
+                                <?php if ($gstEnabled): ?>
+                                    <td class="text-end"><?= formatCurrency($row['taxable_amount']) ?></td>
+                                    <td class="text-end text-muted"><?= formatCurrency($row['tax_amount']) ?></td>
+                                <?php endif; ?>
+                                <td class="text-end fw-bold text-primary"><?= formatCurrency($row['total_amount']) ?></td>
                                 <td class="text-center">
                                     <?php
                                     $status = strtolower($row['invoice_status'] ?? 'completed');
@@ -277,9 +285,11 @@ foreach ($transactions as $t) {
                             <td class="text-end text-success"><?= number_format($totalQty, 2) ?> <span class="small"><?= e($item['unit_name']) ?></span></td>
                             <td class="text-end">-</td>
                             <td class="text-end">-</td>
-                            <td class="text-end"><?= currency($totalTaxable) ?></td>
-                            <td class="text-end"><?= currency($totalTax) ?></td>
-                            <td class="text-end text-primary fs-6"><?= currency($totalAmount) ?></td>
+                            <?php if ($gstEnabled): ?>
+                                <td class="text-end"><?= formatCurrency($totalTaxable) ?></td>
+                                <td class="text-end"><?= formatCurrency($totalTax) ?></td>
+                            <?php endif; ?>
+                            <td class="text-end text-primary fs-6"><?= formatCurrency($totalAmount) ?></td>
                             <td colspan="2"></td>
                         </tr>
                     </tfoot>

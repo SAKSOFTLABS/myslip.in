@@ -90,6 +90,16 @@ function formatCurrency(float|int|string|null $amount, bool $withSymbol = true):
 }
 
 /**
+ * Format currency alias (calls formatCurrency)
+ */
+if (!function_exists('currency')) {
+    function currency(float|int|string|null $amount, bool $withSymbol = true): string
+    {
+        return formatCurrency($amount, $withSymbol);
+    }
+}
+
+/**
  * Format quantity with custom decimal places
  */
 function formatQty(float|int|string|null $qty, int $decimals = 2): string

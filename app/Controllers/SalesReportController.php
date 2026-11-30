@@ -1079,6 +1079,7 @@ class SalesReportController extends Controller
             'item' => $item,
             'transactions' => $transactions,
             'customers' => $customers,
+            'gstEnabled' => Session::get('gst_enabled', false),
             'returnQueryString' => $returnQuery,
             'filters' => [
                 'from_date' => $fromDate,
