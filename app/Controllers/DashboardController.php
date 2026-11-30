@@ -72,19 +72,46 @@ class DashboardController extends Controller
         // Current Stock Value (Dynamically computed from actual purchase bills and inventory movements)
         $stockValue = StockEngine::getTotalStockAssetValue($companyId);
 
-        // Month Gross Profit = Taxable Sales - Cost of Goods Sold
+        // Month Gross Profit Calculation (Aligned with Profit Report Engine)
+        // Net Sales Revenue (Excluding Tax & Returns) - Net Cost of Goods Sold
         $cogs = (float)$db->fetchValue(
-            "SELECT COALESCE(SUM(si.quantity * si.cost_rate), 0) 
+            "SELECT COALESCE(SUM(si.quantity * CASE WHEN si.cost_rate > 0 THEN si.cost_rate ELSE COALESCE(NULLIF(i.purchase_rate, 0), 0) END), 0) 
              FROM `sales_items` si
              JOIN `sales` s ON si.sale_id = s.id
+             LEFT JOIN `items` i ON si.item_id = i.id
              WHERE s.company_id = :comp_id AND s.invoice_date BETWEEN :start AND :end AND s.status = 'active'",
             ['comp_id' => $companyId, 'start' => $monthStart, 'end' => $monthEnd]
         );
+
         $monthTaxableSales = (float)$db->fetchValue(
-            "SELECT COALESCE(SUM(taxable_amount), 0) FROM `sales` WHERE `company_id` = :comp_id AND `invoice_date` BETWEEN :start AND :end AND `status` = 'active'",
+            "SELECT COALESCE(SUM(taxable_amount), 0) 
+             FROM `sales` 
+             WHERE `company_id` = :comp_id AND `invoice_date` BETWEEN :start AND :end AND `status` = 'active'",
             ['comp_id' => $companyId, 'start' => $monthStart, 'end' => $monthEnd]
         );
-        $monthProfit = max(0, $monthTaxableSales - $cogs);
+
+        // Account for sales returns in the current month
+        $monthSalesReturns = (float)$db->fetchValue(
+            "SELECT COALESCE(SUM(taxable_amount), 0) 
+             FROM `sales_returns` 
+             WHERE `company_id` = :comp_id AND `return_date` BETWEEN :start AND :end AND `status` = 'active'",
+            ['comp_id' => $companyId, 'start' => $monthStart, 'end' => $monthEnd]
+        );
+
+        $monthReturnCogs = (float)$db->fetchValue(
+            "SELECT COALESCE(SUM(sri.quantity * CASE WHEN si.cost_rate > 0 THEN si.cost_rate ELSE COALESCE(NULLIF(i.purchase_rate, 0), 0) END), 0)
+             FROM `sales_return_items` sri
+             JOIN `sales_returns` sr ON sri.sales_return_id = sr.id
+             LEFT JOIN `sales_items` si ON sr.original_sale_id = si.sale_id AND sri.item_id = si.item_id
+             LEFT JOIN `items` i ON sri.item_id = i.id
+             WHERE sr.company_id = :comp_id AND sr.return_date BETWEEN :start AND :end AND sr.status = 'active'",
+            ['comp_id' => $companyId, 'start' => $monthStart, 'end' => $monthEnd]
+        );
+
+        $netSales = max(0, $monthTaxableSales - $monthSalesReturns);
+        $netCogs = max(0, $cogs - $monthReturnCogs);
+        $monthProfit = $netSales - $netCogs;
+        $monthProfitMargin = $netSales > 0 ? round(($monthProfit / $netSales) * 100, 1) : 0.0;
 
         // 2. Recent Sales & Purchases
         $saleModel = new Sale();
@@ -142,7 +169,9 @@ class DashboardController extends Controller
                 'receivables' => $receivables,
                 'payables' => $payables,
                 'stockValue' => $stockValue,
-                'monthProfit' => $monthProfit
+                'monthProfit' => $monthProfit,
+                'monthProfitMargin' => $monthProfitMargin,
+                'netSales' => $netSales
             ],
             'recentSales' => $recentSales,
             'recentPurchases' => $recentPurchases,

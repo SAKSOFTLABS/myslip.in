@@ -97,15 +97,27 @@
         </div>
     </div>
     <div class="col-xl-3 col-sm-6">
-        <div class="stat-card">
-            <div>
-                <div class="stat-label">Est. Month Gross Profit</div>
-                <div class="stat-value text-success"><?= formatCurrency($stats['monthProfit']) ?></div>
+        <a href="<?= url('/reports/sales/profit?date_preset=this_month') ?>" class="text-decoration-none text-reset d-block h-100" title="View Detailed Month Profit Report">
+            <div class="stat-card">
+                <div>
+                    <div class="stat-label d-flex align-items-center justify-content-between">
+                        <span><?= ($stats['monthProfit'] < 0) ? 'Est. Month Gross Loss' : 'Est. Month Gross Profit' ?></span>
+                        <i class="bi bi-box-arrow-up-right text-muted ms-1" style="font-size: 10px;"></i>
+                    </div>
+                    <div class="stat-value <?= ($stats['monthProfit'] < 0) ? 'text-danger' : 'text-success' ?>">
+                        <?= formatCurrency($stats['monthProfit']) ?>
+                    </div>
+                    <?php if (isset($stats['monthProfitMargin']) && ($stats['netSales'] ?? 0) > 0): ?>
+                        <div class="text-muted mt-1" style="font-size: 11px;">
+                            Margin: <span class="fw-semibold <?= ($stats['monthProfit'] < 0) ? 'text-danger' : 'text-success' ?>"><?= number_format($stats['monthProfitMargin'], 1) ?>%</span>
+                        </div>
+                    <?php endif; ?>
+                </div>
+                <div class="stat-icon <?= ($stats['monthProfit'] < 0) ? 'danger' : 'success' ?>">
+                    <i class="bi <?= ($stats['monthProfit'] < 0) ? 'bi-graph-down-arrow' : 'bi-piggy-bank' ?>"></i>
+                </div>
             </div>
-            <div class="stat-icon success">
-                <i class="bi bi-piggy-bank"></i>
-            </div>
-        </div>
+        </a>
     </div>
 </div>
 
