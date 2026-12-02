@@ -36,11 +36,20 @@ class SalesController extends Controller
         $startDate = $this->request->input('start_date');
         $endDate = $this->request->input('end_date');
         $search = $this->request->input('search');
+        $sort = trim((string)$this->request->input('sort', 'invoice_date'));
+        $dir = strtolower(trim((string)$this->request->input('dir', 'desc'))) === 'asc' ? 'asc' : 'desc';
+
+        $allowedSorts = ['invoice_number', 'invoice_date', 'customer_name', 'payment_mode', 'taxable_amount', 'total_tax_amount', 'grand_total', 'status'];
+        if (!in_array($sort, $allowedSorts, true)) {
+            $sort = 'invoice_date';
+        }
 
         $sales = $this->saleModel->getSalesList([
             'start_date' => parseDateToDb($startDate),
             'end_date' => parseDateToDb($endDate),
-            'search' => $search
+            'search' => $search,
+            'sort' => $sort,
+            'dir' => $dir
         ]);
 
         $this->view('transactions.sales.index', [
@@ -48,7 +57,9 @@ class SalesController extends Controller
             'sales' => $sales,
             'startDate' => $startDate,
             'endDate' => $endDate,
-            'search' => $search
+            'search' => $search,
+            'sort' => $sort,
+            'dir' => $dir
         ]);
     }
 

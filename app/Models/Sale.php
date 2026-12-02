@@ -39,11 +39,29 @@ class Sale extends Model
         }
 
         if (!empty($filters['search'])) {
-            $sql .= " AND (s.invoice_number LIKE :search OR s.customer_name LIKE :search OR s.customer_mobile LIKE :search)";
-            $params['search'] = "%{$filters['search']}%";
+            $sql .= " AND (s.invoice_number LIKE :search1 OR s.customer_name LIKE :search2 OR s.customer_mobile LIKE :search3)";
+            $like = "%{$filters['search']}%";
+            $params['search1'] = $like;
+            $params['search2'] = $like;
+            $params['search3'] = $like;
         }
 
-        $sql .= " ORDER BY s.invoice_date DESC, s.id DESC";
+        $allowedSorts = [
+            'invoice_number' => 's.invoice_number',
+            'invoice_date' => 's.invoice_date',
+            'customer_name' => 's.customer_name',
+            'payment_mode' => 's.payment_mode',
+            'taxable_amount' => 's.taxable_amount',
+            'total_tax_amount' => 's.total_tax_amount',
+            'grand_total' => 's.grand_total',
+            'status' => "CASE WHEN s.status = 'cancelled' THEN 'cancelled' ELSE s.payment_status END",
+        ];
+
+        $sortKey = (string)($filters['sort'] ?? 'invoice_date');
+        $sortCol = $allowedSorts[$sortKey] ?? 's.invoice_date';
+        $sortDir = strtolower((string)($filters['dir'] ?? 'desc')) === 'asc' ? 'ASC' : 'DESC';
+
+        $sql .= " ORDER BY {$sortCol} {$sortDir}, s.id {$sortDir}";
 
         if (!empty($filters['limit'])) {
             $sql .= " LIMIT " . (int)$filters['limit'];

@@ -1,3 +1,42 @@
+<?php
+$currentSort = $sort ?? 'invoice_date';
+$currentDir = $dir ?? 'desc';
+$salesSortUrl = function (string $col, string $defaultDir = 'asc') use ($currentSort, $currentDir, $search, $startDate, $endDate): string {
+    $nextDir = ($currentSort === $col) ? ($currentDir === 'asc' ? 'desc' : 'asc') : $defaultDir;
+    $q = ['sort' => $col, 'dir' => $nextDir];
+    if (!empty($search)) $q['search'] = $search;
+    if (!empty($startDate)) $q['start_date'] = $startDate;
+    if (!empty($endDate)) $q['end_date'] = $endDate;
+    return url('/sales?' . http_build_query($q));
+};
+$salesSortIcon = function (string $col) use ($currentSort, $currentDir): string {
+    if ($currentSort !== $col) {
+        return '<i class="bi bi-arrow-down-up text-muted opacity-50 ms-1" style="font-size: 0.72rem;"></i>';
+    }
+    return $currentDir === 'asc'
+        ? '<i class="bi bi-arrow-up text-primary ms-1" style="font-size: 0.78rem;"></i>'
+        : '<i class="bi bi-arrow-down text-primary ms-1" style="font-size: 0.78rem;"></i>';
+};
+$isGst = \App\Core\Session::get('gst_enabled', true);
+?>
+
+<style>
+.sortable-th a {
+    color: inherit;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+}
+.sortable-th a:hover {
+    color: var(--bs-primary, #0d6efd);
+}
+.sortable-th.active-sort a {
+    color: var(--bs-primary, #0d6efd);
+    font-weight: 700;
+}
+</style>
+
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
         <h4 class="fw-bold mb-1"><i class="bi bi-file-earmark-text me-2 text-primary"></i> Sales Invoices</h4>
@@ -11,6 +50,9 @@
 <div class="card-custom">
     <div class="card-header">
         <form action="<?= url('/sales') ?>" method="GET" class="d-flex flex-wrap gap-2 w-100">
+            <input type="hidden" name="sort" value="<?= e($currentSort) ?>">
+            <input type="hidden" name="dir" value="<?= e($currentDir) ?>">
+
             <div class="input-group input-group-sm" style="max-width: 280px;">
                 <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
                 <input type="search" name="search" class="form-control" placeholder="Search invoice #, customer..." value="<?= e($search ?? '') ?>" autofocus>
@@ -23,7 +65,7 @@
             </div>
 
             <button type="submit" class="btn btn-sm btn-primary">Filter</button>
-            <?php if (!empty($search) || !empty($startDate) || !empty($endDate)): ?>
+            <?php if (!empty($search) || !empty($startDate) || !empty($endDate) || $currentSort !== 'invoice_date' || $currentDir !== 'desc'): ?>
                 <a href="<?= url('/sales') ?>" class="btn btn-sm btn-light border">Reset</a>
             <?php endif; ?>
         </form>
@@ -34,16 +76,48 @@
             <table class="table table-custom table-hover mb-0">
                 <thead>
                     <tr>
-                        <th>Invoice #</th>
-                        <th>Date</th>
-                        <th>Customer Name</th>
-                        <th>Payment Mode</th>
-                        <th class="text-end">Taxable</th>
-                        <?php if (\App\Core\Session::get('gst_enabled', true)): ?>
-                            <th class="text-end">Total Tax</th>
+                        <th class="sortable-th <?= $currentSort === 'invoice_number' ? 'active-sort' : '' ?>">
+                            <a href="<?= $salesSortUrl('invoice_number', 'asc') ?>" title="Sort by Invoice #">
+                                Invoice # <?= $salesSortIcon('invoice_number') ?>
+                            </a>
+                        </th>
+                        <th class="sortable-th <?= $currentSort === 'invoice_date' ? 'active-sort' : '' ?>">
+                            <a href="<?= $salesSortUrl('invoice_date', 'desc') ?>" title="Sort by Date">
+                                Date <?= $salesSortIcon('invoice_date') ?>
+                            </a>
+                        </th>
+                        <th class="sortable-th <?= $currentSort === 'customer_name' ? 'active-sort' : '' ?>">
+                            <a href="<?= $salesSortUrl('customer_name', 'asc') ?>" title="Sort by Customer Name">
+                                Customer Name <?= $salesSortIcon('customer_name') ?>
+                            </a>
+                        </th>
+                        <th class="sortable-th <?= $currentSort === 'payment_mode' ? 'active-sort' : '' ?>">
+                            <a href="<?= $salesSortUrl('payment_mode', 'asc') ?>" title="Sort by Payment Mode">
+                                Payment Mode <?= $salesSortIcon('payment_mode') ?>
+                            </a>
+                        </th>
+                        <th class="text-end sortable-th <?= $currentSort === 'taxable_amount' ? 'active-sort' : '' ?>">
+                            <a href="<?= $salesSortUrl('taxable_amount', 'desc') ?>" class="justify-content-end w-100" title="Sort by Taxable Amount">
+                                Taxable <?= $salesSortIcon('taxable_amount') ?>
+                            </a>
+                        </th>
+                        <?php if ($isGst): ?>
+                            <th class="text-end sortable-th <?= $currentSort === 'total_tax_amount' ? 'active-sort' : '' ?>">
+                                <a href="<?= $salesSortUrl('total_tax_amount', 'desc') ?>" class="justify-content-end w-100" title="Sort by Total Tax">
+                                    Total Tax <?= $salesSortIcon('total_tax_amount') ?>
+                                </a>
+                            </th>
                         <?php endif; ?>
-                        <th class="text-end">Grand Total</th>
-                        <th class="text-center">Status</th>
+                        <th class="text-end sortable-th <?= $currentSort === 'grand_total' ? 'active-sort' : '' ?>">
+                            <a href="<?= $salesSortUrl('grand_total', 'desc') ?>" class="justify-content-end w-100" title="Sort by Grand Total">
+                                Grand Total <?= $salesSortIcon('grand_total') ?>
+                            </a>
+                        </th>
+                        <th class="text-center sortable-th <?= $currentSort === 'status' ? 'active-sort' : '' ?>">
+                            <a href="<?= $salesSortUrl('status', 'asc') ?>" class="justify-content-center w-100" title="Sort by Status">
+                                Status <?= $salesSortIcon('status') ?>
+                            </a>
+                        </th>
                         <th class="text-center">Actions</th>
                     </tr>
                 </thead>

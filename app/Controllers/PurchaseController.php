@@ -36,11 +36,20 @@ class PurchaseController extends Controller
         $startDate = $this->request->input('start_date');
         $endDate = $this->request->input('end_date');
         $search = $this->request->input('search');
+        $sort = trim((string)$this->request->input('sort', 'purchase_date'));
+        $dir = strtolower(trim((string)$this->request->input('dir', 'desc'))) === 'asc' ? 'asc' : 'desc';
+
+        $allowedSorts = ['purchase_number', 'supplier_invoice_number', 'purchase_date', 'vendor_name', 'taxable_amount', 'total_tax_amount', 'grand_total', 'status'];
+        if (!in_array($sort, $allowedSorts, true)) {
+            $sort = 'purchase_date';
+        }
 
         $purchases = $this->purchaseModel->getPurchaseList([
             'start_date' => parseDateToDb($startDate),
             'end_date' => parseDateToDb($endDate),
-            'search' => $search
+            'search' => $search,
+            'sort' => $sort,
+            'dir' => $dir
         ]);
 
         $this->view('transactions.purchases.index', [
@@ -48,7 +57,9 @@ class PurchaseController extends Controller
             'purchases' => $purchases,
             'startDate' => $startDate,
             'endDate' => $endDate,
-            'search' => $search
+            'search' => $search,
+            'sort' => $sort,
+            'dir' => $dir
         ]);
     }
 
