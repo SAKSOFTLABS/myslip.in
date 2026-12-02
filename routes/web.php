@@ -118,9 +118,21 @@ Router::post('/returns/sales/store', 'ReturnController@storeSalesReturn', $saasM
 Router::get('/vouchers/receipts', 'VoucherController@receiptsIndex', $saasMiddlewares);
 Router::get('/vouchers/receipts/create', 'VoucherController@createReceipt', $saasMiddlewares);
 Router::post('/vouchers/receipts/store', 'VoucherController@storeReceipt', $saasMiddlewares);
+Router::get('/vouchers/receipts/view/{id}', 'VoucherController@viewReceipt', $saasMiddlewares);
+Router::get('/vouchers/receipts/edit/{id}', 'VoucherController@editReceipt', $saasMiddlewares);
+Router::post('/vouchers/receipts/update/{id}', 'VoucherController@updateReceipt', $saasMiddlewares);
+Router::post('/vouchers/receipts/delete/{id}', 'VoucherController@deleteReceipt', $saasMiddlewares);
+Router::get('/vouchers/receipts/delete/{id}', 'VoucherController@deleteReceipt', $saasMiddlewares);
+
 Router::get('/vouchers/payments', 'VoucherController@paymentsIndex', $saasMiddlewares);
 Router::get('/vouchers/payments/create', 'VoucherController@createPayment', $saasMiddlewares);
 Router::post('/vouchers/payments/store', 'VoucherController@storePayment', $saasMiddlewares);
+Router::get('/vouchers/payments/view/{id}', 'VoucherController@viewPayment', $saasMiddlewares);
+Router::get('/vouchers/payments/edit/{id}', 'VoucherController@editPayment', $saasMiddlewares);
+Router::post('/vouchers/payments/update/{id}', 'VoucherController@updatePayment', $saasMiddlewares);
+Router::post('/vouchers/payments/delete/{id}', 'VoucherController@deletePayment', $saasMiddlewares);
+Router::get('/vouchers/payments/delete/{id}', 'VoucherController@deletePayment', $saasMiddlewares);
+
 Router::get('/vouchers/journals', 'VoucherController@journalsIndex', $saasMiddlewares);
 Router::get('/vouchers/journals/create', 'VoucherController@createJournal', $saasMiddlewares);
 Router::post('/vouchers/journals/store', 'VoucherController@storeJournal', $saasMiddlewares);

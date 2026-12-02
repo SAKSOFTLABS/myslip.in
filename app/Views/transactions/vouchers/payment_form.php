@@ -1,21 +1,29 @@
+<?php
+$isEdit = !empty($payment);
+$formAction = $isEdit ? url('/vouchers/payments/update/' . $payment['id']) : url('/vouchers/payments/store');
+$backUrl = $isEdit ? url('/vouchers/payments/view/' . $payment['id']) : url('/vouchers/payments');
+$initialAccountId = $isEdit ? (int)($payment['resolved_account_id'] ?? $payment['expense_account_id'] ?? 0) : 0;
+$initialAmount = $isEdit ? (float)($payment['amount'] ?? 0) : 0.00;
+?>
+
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
         <h4 class="fw-bold mb-0 text-primary">
-            <i class="bi bi-credit-card-2-back me-1"></i> New Payment Voucher
+            <i class="bi bi-credit-card-2-back me-1"></i> <?= $isEdit ? 'Edit Payment Voucher — ' . e($payment['payment_number']) : 'New Payment Voucher' ?>
         </h4>
-        <span class="text-muted small">Record outward payment to any account head and update cash/bank ledgers</span>
+        <span class="text-muted small"><?= $isEdit ? 'Modify payment details and automatically update cash/bank and account ledgers' : 'Record outward payment to any account head and update cash/bank ledgers' ?></span>
     </div>
     <div class="d-flex gap-2">
-        <a href="<?= url('/vouchers/payments') ?>" class="btn btn-sm btn-outline-secondary">
-            <i class="bi bi-arrow-left me-1"></i> Back to Payments
+        <a href="<?= $backUrl ?>" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i> <?= $isEdit ? 'Back to Voucher' : 'Back to Payments' ?>
         </a>
         <button type="button" onclick="document.getElementById('paymentVoucherForm').requestSubmit()" class="btn btn-sm btn-primary fw-bold shadow-sm">
-            <i class="bi bi-check2-circle me-1"></i> Save Payment (F8)
+            <i class="bi bi-check2-circle me-1"></i> <?= $isEdit ? 'Update Payment (F8)' : 'Save Payment (F8)' ?>
         </button>
     </div>
 </div>
 
-<form id="paymentVoucherForm" action="<?= url('/vouchers/payments/store') ?>" method="POST">
+<form id="paymentVoucherForm" action="<?= $formAction ?>" method="POST">
     <?= csrf_field() ?>
 
     <!-- Main Voucher Header Card -->
@@ -32,8 +40,8 @@
                     </div>
 
                     <div class="type-select-wrapper position-relative">
-                        <input type="hidden" name="account_id" id="accountSelect" value="" required>
-                        <input type="hidden" name="vendor_id" id="vendorIdInput" value="">
+                        <input type="hidden" name="account_id" id="accountSelect" value="<?= $initialAccountId ?: '' ?>" required>
+                        <input type="hidden" name="vendor_id" id="vendorIdInput" value="<?= $isEdit && !empty($payment['vendor_id']) ? (int)$payment['vendor_id'] : '' ?>">
                         <div class="input-group input-group-sm">
                             <span class="input-group-text bg-light text-muted"><i class="bi bi-search"></i></span>
                             <input type="text"
@@ -41,7 +49,7 @@
                                    class="form-control form-control-sm type-select-input"
                                    placeholder="Type account name, group, phone, or GSTIN..."
                                    autocomplete="off"
-                                   autofocus
+                                   <?= $isEdit ? '' : 'autofocus' ?>
                                    required>
                             <button type="button" class="btn btn-outline-secondary btn-clear-selection d-none" id="btnClearAccount" title="Clear account">
                                 <i class="bi bi-x-lg"></i>
@@ -64,7 +72,7 @@
                 <!-- Payment Date -->
                 <div class="col-md-2">
                     <label class="form-label fw-semibold small">Payment Date <span class="text-danger">*</span></label>
-                    <input type="date" name="payment_date" id="paymentDate" class="form-control form-control-sm" value="<?= date('Y-m-d') ?>" required>
+                    <input type="date" name="payment_date" id="paymentDate" class="form-control form-control-sm" value="<?= e($isEdit ? $payment['payment_date'] : date('Y-m-d')) ?>" required>
                 </div>
 
                 <!-- Paid From (Cash / Bank) -->
@@ -72,7 +80,9 @@
                     <label class="form-label fw-semibold small">Paid From (Cash / Bank) <span class="text-danger">*</span></label>
                     <select name="paid_from_account_id" id="paidFromAccountId" class="form-select form-select-sm" required>
                         <?php foreach ($cashBankAccounts as $cb): ?>
-                            <option value="<?= $cb['id'] ?>" data-is-cash="<?= $cb['is_cash'] ? '1' : '0' ?>">
+                            <option value="<?= $cb['id'] ?>"
+                                    data-is-cash="<?= $cb['is_cash'] ? '1' : '0' ?>"
+                                    <?= ($isEdit && (int)$payment['paid_from_account_id'] === (int)$cb['id']) ? 'selected' : '' ?>>
                                 <?= $cb['is_cash'] ? '💵 ' : '🏦 ' ?><?= e($cb['account_name']) ?> (<?= $cb['is_cash'] ? 'Cash' : 'Bank' ?>)
                             </option>
                         <?php endforeach; ?>
@@ -91,17 +101,17 @@
                     <div class="row g-2 mb-3">
                         <div class="col-md-6">
                             <label class="form-label fw-semibold small">Cheque Number</label>
-                            <input type="text" name="cheque_no" id="chequeNo" class="form-control form-control-sm" placeholder="Cheque # if applicable">
+                            <input type="text" name="cheque_no" id="chequeNo" class="form-control form-control-sm" value="<?= e($isEdit ? ($payment['cheque_no'] ?? '') : '') ?>" placeholder="Cheque # if applicable">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-semibold small">UTR / Transaction Reference</label>
-                            <input type="text" name="utr_no" id="utrNo" class="form-control form-control-sm" placeholder="Bank UTR / IMPS / NEFT ref">
+                            <input type="text" name="utr_no" id="utrNo" class="form-control form-control-sm" value="<?= e($isEdit ? ($payment['utr_no'] ?? '') : '') ?>" placeholder="Bank UTR / IMPS / NEFT ref">
                         </div>
                     </div>
 
                     <div>
                         <label class="form-label fw-semibold small">Narration / Remarks</label>
-                        <textarea name="notes" id="voucherNotes" class="form-control" rows="3" placeholder="Enter payment remarks, bill numbers, or purpose of payment..."></textarea>
+                        <textarea name="notes" id="voucherNotes" class="form-control" rows="3" placeholder="Enter payment remarks, bill numbers, or purpose of payment..."><?= e($isEdit ? ($payment['notes'] ?? '') : '') ?></textarea>
                     </div>
                 </div>
             </div>
@@ -115,7 +125,7 @@
                         <table class="table table-sm table-borderless mb-0">
                             <tbody>
                                 <tr>
-                                    <td class="text-muted fw-semibold">Current Account Balance:</td>
+                                    <td class="text-muted fw-semibold"><?= $isEdit ? 'Balance Before This Payment:' : 'Current Account Balance:' ?></td>
                                     <td class="text-end fw-bold fs-6">
                                         <span id="displayCurrentBalance" class="text-dark">₹ 0.00</span>
                                     </td>
@@ -133,6 +143,7 @@
                                                    class="form-control form-control-sm text-end fw-bold text-danger fs-5"
                                                    step="0.01"
                                                    min="0.01"
+                                                   value="<?= $isEdit ? number_format($initialAmount, 2, '.', '') : '' ?>"
                                                    placeholder="0.00"
                                                    required
                                                    oninput="calculateVoucherBalances()">
@@ -150,11 +161,11 @@
                     </div>
 
                     <div class="d-flex justify-content-end gap-2 mt-3 pt-3 border-top">
-                        <a href="<?= url('/vouchers/payments') ?>" class="btn btn-outline-secondary fw-semibold px-3">
+                        <a href="<?= $backUrl ?>" class="btn btn-outline-secondary fw-semibold px-3">
                             Cancel
                         </a>
                         <button type="submit" class="btn btn-primary fw-bold px-4 shadow-sm" id="btnSubmitPayment">
-                            <i class="bi bi-check2-circle me-1"></i> Save Payment (F8)
+                            <i class="bi bi-check2-circle me-1"></i> <?= $isEdit ? 'Update Payment (F8)' : 'Save Payment (F8)' ?>
                         </button>
                     </div>
                 </div>
@@ -166,9 +177,14 @@
 <script src="<?= asset('js/billing.js') ?>?v=<?= time() ?>"></script>
 <script>
 window.AVAILABLE_ACCOUNTS = <?= json_encode($accountHeads) ?>;
-let selectedAccountNetSigned = 0; // positive = DR, negative = CR
+const IS_EDIT_MODE = <?= $isEdit ? 'true' : 'false' ?>;
+const INITIAL_ACCOUNT_ID = <?= (int)$initialAccountId ?>;
+const INITIAL_VOUCHER_AMOUNT = <?= json_encode($initialAmount) ?>;
+
+let selectedAccountNetSigned = 0; // base net balance BEFORE this payment (positive = DR, negative = CR)
 let selectedAccountObj = null;
 let accountSearchApi = null;
+let isInitialHydration = false;
 
 function formatSignedBalance(netSigned) {
     const absVal = Math.abs(netSigned || 0);
@@ -209,7 +225,12 @@ function fillFullPayable() {
 function onAccountSelected(account) {
     if (!account) return;
     selectedAccountObj = account;
-    selectedAccountNetSigned = parseFloat(account.net_signed || 0);
+    let baseNet = parseFloat(account.net_signed || 0);
+    // In edit mode, subtract the existing payment amount when viewing the originally saved account
+    if (IS_EDIT_MODE && parseInt(account.id, 10) === INITIAL_ACCOUNT_ID) {
+        baseNet -= INITIAL_VOUCHER_AMOUNT;
+    }
+    selectedAccountNetSigned = baseNet;
 
     const vendInput = document.getElementById('vendorIdInput');
     if (vendInput) vendInput.value = account.vendor_id ? account.vendor_id : '';
@@ -234,9 +255,9 @@ function onAccountSelected(account) {
 
     calculateVoucherBalances();
 
-    // Auto-focus amount input for speedy entry
+    // Auto-focus amount input for speedy entry (skip during initial edit hydration)
     const amountInput = document.getElementById('voucherAmountInput');
-    if (amountInput && !amountInput.value) {
+    if (!isInitialHydration && amountInput && !amountInput.value) {
         if (selectedAccountNetSigned < 0 && account.entity_type === 'vendor') {
             amountInput.value = Math.abs(selectedAccountNetSigned).toFixed(2);
             calculateVoucherBalances();
@@ -266,6 +287,16 @@ document.addEventListener('DOMContentLoaded', function() {
         onSelect: onAccountSelected,
         onClear: onAccountCleared
     });
+
+    // Hydrate existing account in Edit Mode
+    if (IS_EDIT_MODE && INITIAL_ACCOUNT_ID > 0 && accountSearchApi) {
+        const initialAcc = window.AVAILABLE_ACCOUNTS.find(a => parseInt(a.id, 10) === INITIAL_ACCOUNT_ID);
+        if (initialAcc) {
+            isInitialHydration = true;
+            accountSearchApi.selectAccount(initialAcc);
+            isInitialHydration = false;
+        }
+    }
 
     const paymentForm = document.getElementById('paymentVoucherForm');
     if (paymentForm) {

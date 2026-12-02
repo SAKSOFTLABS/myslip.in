@@ -334,6 +334,256 @@ class VoucherController extends Controller
         }
     }
 
+    public function viewReceipt(int $id): void
+    {
+        $this->receiptModel->ensureSchema();
+        $receipt = $this->receiptModel->getReceiptWithDetails($id);
+        if (!$receipt) {
+            $this->flash('danger', 'Receipt voucher not found.');
+            $this->redirect('/vouchers/receipts');
+            return;
+        }
+
+        $this->view('transactions.vouchers.receipt_view', [
+            'pageTitle' => 'Receipt ' . $receipt['receipt_number'],
+            'receipt' => $receipt
+        ]);
+    }
+
+    public function editReceipt(int $id): void
+    {
+        $this->receiptModel->ensureSchema();
+        $companyId = Session::getCompanyId();
+        $receipt = $this->receiptModel->getReceiptWithDetails($id);
+        if (!$receipt) {
+            $this->flash('danger', 'Receipt voucher not found.');
+            $this->redirect('/vouchers/receipts');
+            return;
+        }
+
+        $accountHeads = $this->getAllAccountHeads($companyId);
+        $cashBankAccounts = $this->accountModel->getCashAndBankAccounts();
+        $accountGroups = $this->accountGroupModel->getGroups($companyId);
+
+        $this->view('transactions.vouchers.receipt_form', [
+            'pageTitle' => 'Edit Receipt ' . $receipt['receipt_number'],
+            'receipt' => $receipt,
+            'accountHeads' => $accountHeads,
+            'cashBankAccounts' => $cashBankAccounts,
+            'accountGroups' => $accountGroups,
+            'nextReceiptNumber' => $receipt['receipt_number'],
+            'companyId' => $companyId
+        ]);
+    }
+
+    public function updateReceipt(int $id): void
+    {
+        $this->validateCsrf();
+        $this->receiptModel->ensureSchema();
+        $companyId = Session::getCompanyId();
+
+        $existing = $this->receiptModel->find($id);
+        if (!$existing || (int)$existing['company_id'] !== $companyId) {
+            $this->flash('danger', 'Receipt voucher not found.');
+            $this->redirect('/vouchers/receipts');
+            return;
+        }
+
+        $accountId = (int)$this->request->input('account_id', 0);
+        $customerId = $this->request->input('customer_id') ? (int)$this->request->input('customer_id') : null;
+        $depositAccountId = (int)$this->request->input('deposit_account_id');
+        $receiptDate = parseDateToDb($this->request->input('receipt_date')) ?: $existing['receipt_date'];
+        $amount = (float)$this->request->input('amount', 0.00);
+        $chequeNo = trim((string)$this->request->input('cheque_no', ''));
+        $utrNo = trim((string)$this->request->input('utr_no', ''));
+        $notes = trim((string)$this->request->input('notes', ''));
+
+        $customer = null;
+        if ($customerId) {
+            $customer = $this->customerModel->find($customerId);
+            if (!$customer) {
+                $customerId = null;
+            }
+        }
+        if ($accountId <= 0 && $customer) {
+            $accountId = AccountingEngine::getCustomerAccountId($companyId, $customerId, $customer['name']);
+        }
+
+        $paymentMode = $this->request->input('payment_mode');
+        if (empty($paymentMode)) {
+            $depositAcc = $this->accountModel->find($depositAccountId);
+            if ($depositAcc && !empty($depositAcc['is_cash'])) {
+                $paymentMode = 'cash';
+            } elseif (!empty($chequeNo)) {
+                $paymentMode = 'cheque';
+            } elseif (!empty($utrNo)) {
+                $paymentMode = 'neft_rtgs';
+            } else {
+                $paymentMode = 'bank';
+            }
+        }
+
+        if ($accountId <= 0 || $depositAccountId <= 0 || $amount <= 0) {
+            $this->flash('danger', 'Please select a valid account head, deposit account, and amount.');
+            $this->redirect('/vouchers/receipts/edit/' . $id);
+            return;
+        }
+
+        if ($accountId === $depositAccountId) {
+            $this->flash('danger', 'Received From account and Deposit Into account cannot be the same.');
+            $this->redirect('/vouchers/receipts/edit/' . $id);
+            return;
+        }
+
+        $sourceAccount = $this->accountModel->find($accountId);
+        if (!$sourceAccount) {
+            $this->flash('danger', 'Selected account head was not found.');
+            $this->redirect('/vouchers/receipts/edit/' . $id);
+            return;
+        }
+
+        $db = Database::getInstance();
+
+        if (!$customerId && str_starts_with((string)$sourceAccount['account_name'], 'Customer - ')) {
+            $custName = trim(substr((string)$sourceAccount['account_name'], strlen('Customer - ')));
+            $matchedCustomer = $db->fetchOne(
+                "SELECT * FROM `customers` WHERE `company_id` = :comp_id AND `name` = :name AND `is_deleted` = 0 LIMIT 1",
+                ['comp_id' => $companyId, 'name' => $custName]
+            );
+            if ($matchedCustomer) {
+                $customerId = (int)$matchedCustomer['id'];
+                $customer = $matchedCustomer;
+            }
+        }
+
+        $partyName = $customer ? (string)$customer['name'] : (string)$sourceAccount['account_name'];
+        $receiptNumber = (string)$existing['receipt_number'];
+        $fyId = (int)$existing['financial_year_id'];
+
+        try {
+            $db->transaction(function(Database $db) use (
+                $id, $companyId, $fyId, $receiptNumber, $customerId, $accountId, $partyName, $depositAccountId,
+                $receiptDate, $amount, $paymentMode, $chequeNo, $utrNo, $notes
+            ) {
+                // 1. Update receipt voucher header
+                $db->execute(
+                    "UPDATE `receipts`
+                     SET `receipt_date` = :rdate,
+                         `customer_id` = :cid,
+                         `account_id` = :acc_id,
+                         `deposit_account_id` = :dep_acc,
+                         `amount` = :amount,
+                         `payment_mode` = :pmode,
+                         `cheque_no` = :cheque,
+                         `utr_no` = :utr,
+                         `notes` = :notes
+                     WHERE `id` = :id AND `company_id` = :comp_id",
+                    [
+                        'rdate' => $receiptDate,
+                        'cid' => $customerId,
+                        'acc_id' => $accountId,
+                        'dep_acc' => $depositAccountId,
+                        'amount' => $amount,
+                        'pmode' => $paymentMode,
+                        'cheque' => $chequeNo ?: null,
+                        'utr' => $utrNo ?: null,
+                        'notes' => $notes ?: null,
+                        'id' => $id,
+                        'comp_id' => $companyId
+                    ]
+                );
+
+                // 2. Replace double-entry ledger entries cleanly
+                $db->execute(
+                    "DELETE FROM `ledger_entries`
+                     WHERE `company_id` = :comp_id AND `voucher_type` = 'receipt' AND `voucher_id` = :id",
+                    ['comp_id' => $companyId, 'id' => $id]
+                );
+
+                $ledgerLines = [
+                    ['account_id' => $depositAccountId, 'debit' => $amount, 'credit' => 0.00, 'narration' => "Receipt {$receiptNumber} from {$partyName}"],
+                    ['account_id' => $accountId, 'debit' => 0.00, 'credit' => $amount, 'narration' => "Receipt {$receiptNumber} — {$partyName}"]
+                ];
+                AccountingEngine::postVoucher($companyId, $fyId, 'receipt', $id, $receiptNumber, $receiptDate, $ledgerLines);
+
+                AuditLog::log('Receipt Updated', 'Receipts', $id, [
+                    'receipt_number' => $receiptNumber,
+                    'amount' => $amount,
+                    'account' => $partyName
+                ]);
+            });
+
+            $this->flash('success', "Receipt [{$receiptNumber}] updated successfully.");
+            $this->redirect('/vouchers/receipts/view/' . $id);
+        } catch (\Throwable $e) {
+            $this->flash('danger', $e->getMessage());
+            $this->redirect('/vouchers/receipts/edit/' . $id);
+        }
+    }
+
+    public function deleteReceipt(int $id): void
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            $this->validateCsrf();
+        }
+
+        $this->receiptModel->ensureSchema();
+        $companyId = Session::getCompanyId();
+        $receipt = $this->receiptModel->find($id);
+        if (!$receipt || (int)$receipt['company_id'] !== $companyId) {
+            $this->flash('danger', 'Receipt voucher not found.');
+            $this->redirect('/vouchers/receipts');
+            return;
+        }
+
+        $db = Database::getInstance();
+        try {
+            $db->transaction(function(Database $db) use ($companyId, $id, $receipt) {
+                // 1. Delete associated ledger entries
+                $db->execute(
+                    "DELETE FROM `ledger_entries`
+                     WHERE `company_id` = :comp_id AND `voucher_type` = 'receipt' AND `voucher_id` = :id",
+                    ['comp_id' => $companyId, 'id' => $id]
+                );
+
+                // 2. Delete associated receipt allocations (if any)
+                $db->execute(
+                    "DELETE FROM `receipt_allocations`
+                     WHERE `company_id` = :comp_id AND `receipt_id` = :id",
+                    ['comp_id' => $companyId, 'id' => $id]
+                );
+
+                // 3. Delete receipt record
+                $db->execute(
+                    "DELETE FROM `receipts`
+                     WHERE `company_id` = :comp_id AND `id` = :id",
+                    ['comp_id' => $companyId, 'id' => $id]
+                );
+
+                // 4. Synchronize numbering series
+                $fyId = (int)$receipt['financial_year_id'];
+                $highestRemaining = NumberingEngine::getHighestExistingNumber($companyId, $fyId, 'receipt');
+                $db->execute(
+                    "UPDATE `numbering_series` SET `next_number` = :next_num
+                     WHERE `company_id` = :comp_id AND `financial_year_id` = :fy_id AND `voucher_type` = 'receipt'",
+                    ['next_num' => $highestRemaining + 1, 'comp_id' => $companyId, 'fy_id' => $fyId]
+                );
+
+                AuditLog::log('Receipt Deleted', 'Receipts', $id, [
+                    'receipt_number' => $receipt['receipt_number'],
+                    'amount' => $receipt['amount']
+                ]);
+            });
+
+            $this->flash('success', "Receipt [{$receipt['receipt_number']}] has been permanently deleted.");
+        } catch (\Throwable $e) {
+            error_log("Failed to delete receipt {$id}: " . $e->getMessage());
+            $this->flash('danger', 'Failed to delete receipt: ' . $e->getMessage());
+        }
+
+        $this->redirect('/vouchers/receipts');
+    }
+
     // ==========================================
     // 2. PAYMENTS
     // ==========================================
@@ -501,6 +751,252 @@ class VoucherController extends Controller
             $this->flash('danger', $e->getMessage());
             $this->redirect('/vouchers/payments/create');
         }
+    }
+
+    public function viewPayment(int $id): void
+    {
+        $payment = $this->paymentModel->getPaymentWithDetails($id);
+        if (!$payment) {
+            $this->flash('danger', 'Payment voucher not found.');
+            $this->redirect('/vouchers/payments');
+            return;
+        }
+
+        $this->view('transactions.vouchers.payment_view', [
+            'pageTitle' => 'Payment ' . $payment['payment_number'],
+            'payment' => $payment
+        ]);
+    }
+
+    public function editPayment(int $id): void
+    {
+        $companyId = Session::getCompanyId();
+        $payment = $this->paymentModel->getPaymentWithDetails($id);
+        if (!$payment) {
+            $this->flash('danger', 'Payment voucher not found.');
+            $this->redirect('/vouchers/payments');
+            return;
+        }
+
+        $accountHeads = $this->getAllAccountHeads($companyId);
+        $cashBankAccounts = $this->accountModel->getCashAndBankAccounts();
+        $accountGroups = $this->accountGroupModel->getGroups($companyId);
+
+        $this->view('transactions.vouchers.payment_form', [
+            'pageTitle' => 'Edit Payment ' . $payment['payment_number'],
+            'payment' => $payment,
+            'accountHeads' => $accountHeads,
+            'cashBankAccounts' => $cashBankAccounts,
+            'accountGroups' => $accountGroups,
+            'nextPaymentNumber' => $payment['payment_number'],
+            'companyId' => $companyId
+        ]);
+    }
+
+    public function updatePayment(int $id): void
+    {
+        $this->validateCsrf();
+        $companyId = Session::getCompanyId();
+
+        $existing = $this->paymentModel->find($id);
+        if (!$existing || (int)$existing['company_id'] !== $companyId) {
+            $this->flash('danger', 'Payment voucher not found.');
+            $this->redirect('/vouchers/payments');
+            return;
+        }
+
+        $accountId = (int)($this->request->input('account_id') ?: $this->request->input('expense_account_id') ?: 0);
+        $vendorId = $this->request->input('vendor_id') ? (int)$this->request->input('vendor_id') : null;
+        $paidFromAccountId = (int)$this->request->input('paid_from_account_id');
+        $paymentDate = parseDateToDb($this->request->input('payment_date')) ?: $existing['payment_date'];
+        $amount = (float)$this->request->input('amount', 0.00);
+        $chequeNo = trim((string)$this->request->input('cheque_no', ''));
+        $utrNo = trim((string)$this->request->input('utr_no', ''));
+        $notes = trim((string)$this->request->input('notes', ''));
+
+        $vendor = null;
+        if ($vendorId) {
+            $vendor = $this->vendorModel->find($vendorId);
+            if (!$vendor) {
+                $vendorId = null;
+            }
+        }
+        if ($accountId <= 0 && $vendor) {
+            $accountId = AccountingEngine::getVendorAccountId($companyId, $vendorId, $vendor['name']);
+        }
+
+        $paymentMode = $this->request->input('payment_mode');
+        if (empty($paymentMode)) {
+            $fromAcc = $this->accountModel->find($paidFromAccountId);
+            if ($fromAcc && !empty($fromAcc['is_cash'])) {
+                $paymentMode = 'cash';
+            } elseif (!empty($chequeNo)) {
+                $paymentMode = 'cheque';
+            } elseif (!empty($utrNo)) {
+                $paymentMode = 'neft_rtgs';
+            } else {
+                $paymentMode = 'bank';
+            }
+        }
+
+        if ($accountId <= 0 || $paidFromAccountId <= 0 || $amount <= 0) {
+            $this->flash('danger', 'Please select a valid account head, payment source, and amount.');
+            $this->redirect('/vouchers/payments/edit/' . $id);
+            return;
+        }
+
+        if ($accountId === $paidFromAccountId) {
+            $this->flash('danger', 'Paid To account and Paid From account cannot be the same.');
+            $this->redirect('/vouchers/payments/edit/' . $id);
+            return;
+        }
+
+        $targetAccount = $this->accountModel->find($accountId);
+        if (!$targetAccount) {
+            $this->flash('danger', 'Selected account head was not found.');
+            $this->redirect('/vouchers/payments/edit/' . $id);
+            return;
+        }
+
+        $db = Database::getInstance();
+
+        if (!$vendorId && str_starts_with((string)$targetAccount['account_name'], 'Vendor - ')) {
+            $vendName = trim(substr((string)$targetAccount['account_name'], strlen('Vendor - ')));
+            $matchedVendor = $db->fetchOne(
+                "SELECT * FROM `vendors` WHERE `company_id` = :comp_id AND `name` = :name AND `is_deleted` = 0 LIMIT 1",
+                ['comp_id' => $companyId, 'name' => $vendName]
+            );
+            if ($matchedVendor) {
+                $vendorId = (int)$matchedVendor['id'];
+                $vendor = $matchedVendor;
+            }
+        }
+
+        $partyName = $vendor ? (string)$vendor['name'] : (string)$targetAccount['account_name'];
+        $paymentNumber = (string)$existing['payment_number'];
+        $fyId = (int)$existing['financial_year_id'];
+
+        try {
+            $db->transaction(function(Database $db) use (
+                $id, $companyId, $fyId, $paymentNumber, $vendorId, $accountId, $partyName, $paidFromAccountId,
+                $paymentDate, $amount, $paymentMode, $chequeNo, $utrNo, $notes
+            ) {
+                // 1. Update payment voucher header
+                $db->execute(
+                    "UPDATE `payments`
+                     SET `payment_date` = :pdate,
+                         `vendor_id` = :vid,
+                         `expense_account_id` = :exp_acc,
+                         `paid_from_account_id` = :from_acc,
+                         `amount` = :amount,
+                         `payment_mode` = :pmode,
+                         `cheque_no` = :cheque,
+                         `utr_no` = :utr,
+                         `notes` = :notes
+                     WHERE `id` = :id AND `company_id` = :comp_id",
+                    [
+                        'pdate' => $paymentDate,
+                        'vid' => $vendorId,
+                        'exp_acc' => $accountId,
+                        'from_acc' => $paidFromAccountId,
+                        'amount' => $amount,
+                        'pmode' => $paymentMode,
+                        'cheque' => $chequeNo ?: null,
+                        'utr' => $utrNo ?: null,
+                        'notes' => $notes ?: null,
+                        'id' => $id,
+                        'comp_id' => $companyId
+                    ]
+                );
+
+                // 2. Replace double-entry ledger entries cleanly
+                $db->execute(
+                    "DELETE FROM `ledger_entries`
+                     WHERE `company_id` = :comp_id AND `voucher_type` = 'payment' AND `voucher_id` = :id",
+                    ['comp_id' => $companyId, 'id' => $id]
+                );
+
+                $ledgerLines = [
+                    ['account_id' => $accountId, 'debit' => $amount, 'credit' => 0.00, 'narration' => "Payment {$paymentNumber} to {$partyName}"],
+                    ['account_id' => $paidFromAccountId, 'debit' => 0.00, 'credit' => $amount, 'narration' => "Paid via {$paymentNumber}"]
+                ];
+                AccountingEngine::postVoucher($companyId, $fyId, 'payment', $id, $paymentNumber, $paymentDate, $ledgerLines);
+
+                AuditLog::log('Payment Updated', 'Payments', $id, [
+                    'payment_number' => $paymentNumber,
+                    'amount' => $amount,
+                    'account' => $partyName
+                ]);
+            });
+
+            $this->flash('success', "Payment [{$paymentNumber}] updated successfully.");
+            $this->redirect('/vouchers/payments/view/' . $id);
+        } catch (\Throwable $e) {
+            $this->flash('danger', $e->getMessage());
+            $this->redirect('/vouchers/payments/edit/' . $id);
+        }
+    }
+
+    public function deletePayment(int $id): void
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            $this->validateCsrf();
+        }
+
+        $companyId = Session::getCompanyId();
+        $payment = $this->paymentModel->find($id);
+        if (!$payment || (int)$payment['company_id'] !== $companyId) {
+            $this->flash('danger', 'Payment voucher not found.');
+            $this->redirect('/vouchers/payments');
+            return;
+        }
+
+        $db = Database::getInstance();
+        try {
+            $db->transaction(function(Database $db) use ($companyId, $id, $payment) {
+                // 1. Delete associated ledger entries
+                $db->execute(
+                    "DELETE FROM `ledger_entries`
+                     WHERE `company_id` = :comp_id AND `voucher_type` = 'payment' AND `voucher_id` = :id",
+                    ['comp_id' => $companyId, 'id' => $id]
+                );
+
+                // 2. Delete associated payment allocations (if any)
+                $db->execute(
+                    "DELETE FROM `payment_allocations`
+                     WHERE `company_id` = :comp_id AND `payment_id` = :id",
+                    ['comp_id' => $companyId, 'id' => $id]
+                );
+
+                // 3. Delete payment record
+                $db->execute(
+                    "DELETE FROM `payments`
+                     WHERE `company_id` = :comp_id AND `id` = :id",
+                    ['comp_id' => $companyId, 'id' => $id]
+                );
+
+                // 4. Synchronize numbering series
+                $fyId = (int)$payment['financial_year_id'];
+                $highestRemaining = NumberingEngine::getHighestExistingNumber($companyId, $fyId, 'payment');
+                $db->execute(
+                    "UPDATE `numbering_series` SET `next_number` = :next_num
+                     WHERE `company_id` = :comp_id AND `financial_year_id` = :fy_id AND `voucher_type` = 'payment'",
+                    ['next_num' => $highestRemaining + 1, 'comp_id' => $companyId, 'fy_id' => $fyId]
+                );
+
+                AuditLog::log('Payment Deleted', 'Payments', $id, [
+                    'payment_number' => $payment['payment_number'],
+                    'amount' => $payment['amount']
+                ]);
+            });
+
+            $this->flash('success', "Payment [{$payment['payment_number']}] has been permanently deleted.");
+        } catch (\Throwable $e) {
+            error_log("Failed to delete payment {$id}: " . $e->getMessage());
+            $this->flash('danger', 'Failed to delete payment: ' . $e->getMessage());
+        }
+
+        $this->redirect('/vouchers/payments');
     }
 
     // ==========================================

@@ -79,4 +79,67 @@ class Receipt extends Model
         $sql .= " ORDER BY r.receipt_date DESC, r.id DESC";
         return $this->db->fetchAll($sql, $params);
     }
+
+    public function getReceiptWithDetails(int $id): ?array
+    {
+        $this->ensureSchema();
+        $companyId = $this->getCompanyId();
+        $sql = "SELECT r.*,
+                       c.name as customer_name,
+                       c.mobile as customer_mobile,
+                       c.gstin as customer_gstin,
+                       src.account_name as source_account_name,
+                       ag.name as source_group_name,
+                       ag.category as source_category,
+                       COALESCE(c.name, src.account_name, 'Account') as party_name,
+                       dep.account_name as deposit_account_name,
+                       dep.is_cash as deposit_is_cash,
+                       dep.is_bank as deposit_is_bank,
+                       u.full_name as created_by_name
+                FROM `receipts` r
+                LEFT JOIN `customers` c ON r.customer_id = c.id
+                LEFT JOIN `accounts` src ON r.account_id = src.id
+                LEFT JOIN `account_groups` ag ON src.group_id = ag.id
+                JOIN `accounts` dep ON r.deposit_account_id = dep.id
+                LEFT JOIN `users` u ON r.created_by = u.id
+                WHERE r.id = :id AND r.company_id = :comp_id
+                LIMIT 1";
+
+        $receipt = $this->db->fetchOne($sql, ['id' => $id, 'comp_id' => $companyId]);
+        if (!$receipt) {
+            return null;
+        }
+
+        // Resolve legacy customer receipt account_id if r.account_id was NULL
+        $resolvedAccountId = (int)($receipt['account_id'] ?? 0);
+        if ($resolvedAccountId <= 0 && !empty($receipt['customer_name'])) {
+            $accRow = $this->db->fetchOne(
+                "SELECT a.id, a.account_name, ag.name as group_name, ag.category
+                 FROM `accounts` a
+                 JOIN `account_groups` ag ON a.group_id = ag.id
+                 WHERE a.company_id = :comp_id AND a.account_name = :name AND a.is_deleted = 0
+                 LIMIT 1",
+                ['comp_id' => $companyId, 'name' => 'Customer - ' . $receipt['customer_name']]
+            );
+            if ($accRow) {
+                $resolvedAccountId = (int)$accRow['id'];
+                $receipt['source_account_name'] = $accRow['account_name'];
+                $receipt['source_group_name'] = $accRow['group_name'];
+                $receipt['source_category'] = $accRow['category'];
+            }
+        }
+        $receipt['resolved_account_id'] = $resolvedAccountId;
+
+        // Fetch double-entry ledger entries posted for this receipt
+        $receipt['ledger_entries'] = $this->db->fetchAll(
+            "SELECT le.*, a.account_name
+             FROM `ledger_entries` le
+             JOIN `accounts` a ON le.account_id = a.id
+             WHERE le.company_id = :comp_id AND le.voucher_type = 'receipt' AND le.voucher_id = :vid AND le.is_cancelled = 0
+             ORDER BY le.debit DESC, le.id ASC",
+            ['comp_id' => $companyId, 'vid' => $id]
+        );
+
+        return $receipt;
+    }
 }
