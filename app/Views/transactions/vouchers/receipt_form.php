@@ -1,9 +1,9 @@
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
         <h4 class="fw-bold mb-0 text-success">
-            <i class="bi bi-cash-stack me-1"></i> New Customer Receipt
+            <i class="bi bi-cash-stack me-1"></i> New Receipt Voucher
         </h4>
-        <span class="text-muted small">Record customer inward payment, settle outstanding balances, and update cash/bank ledgers</span>
+        <span class="text-muted small">Record inward receipt from any account head and update cash/bank ledgers</span>
     </div>
     <div class="d-flex gap-2">
         <a href="<?= url('/vouchers/receipts') ?>" class="btn btn-sm btn-outline-secondary">
@@ -22,35 +22,36 @@
     <div class="card-custom mb-3">
         <div class="card-body p-3">
             <div class="row g-3">
-                <!-- Customer Selection (Type & Select with Quick Shortcut) -->
+                <!-- Account Head Selection (Type, Search & Select) -->
                 <div class="col-md-5">
                     <div class="d-flex justify-content-between align-items-center mb-1">
-                        <label class="form-label fw-semibold small mb-0">Received From (Customer) <span class="text-danger">*</span></label>
-                        <button type="button" class="btn btn-xs btn-outline-success py-0 px-2 fw-semibold rounded-pill" data-bs-toggle="modal" data-bs-target="#quickCustomerModal" title="Add New Customer">
-                            <i class="bi bi-plus-circle-fill text-success me-1"></i> New Customer
-                        </button>
+                        <label class="form-label fw-semibold small mb-0" for="accountSearchInput">Received From (Account Head) <span class="text-danger">*</span></label>
+                        <a href="<?= url('/accounts/create') ?>" class="btn btn-xs btn-outline-success py-0 px-2 fw-semibold rounded-pill text-decoration-none" title="Add New Ledger Account">
+                            <i class="bi bi-plus-circle-fill text-success me-1"></i> New Account
+                        </a>
                     </div>
                     <div class="type-select-wrapper position-relative">
-                        <input type="hidden" name="customer_id" id="customerSelect" value="" required>
+                        <input type="hidden" name="account_id" id="accountSelect" value="" required>
+                        <input type="hidden" name="customer_id" id="customerIdInput" value="">
                         <div class="input-group input-group-sm">
                             <span class="input-group-text bg-light text-muted"><i class="bi bi-search"></i></span>
-                            <input type="text" 
-                                   id="customerSearchInput" 
-                                   class="form-control form-control-sm type-select-input" 
-                                   placeholder="Type customer name, phone, or GSTIN..." 
-                                   autocomplete="off" 
-                                   autofocus 
+                            <input type="text"
+                                   id="accountSearchInput"
+                                   class="form-control form-control-sm type-select-input"
+                                   placeholder="Type account name, group, phone, or GSTIN..."
+                                   autocomplete="off"
+                                   autofocus
                                    required>
-                            <button type="button" class="btn btn-outline-secondary btn-clear-selection d-none" id="btnClearCustomer" title="Clear customer">
+                            <button type="button" class="btn btn-outline-secondary btn-clear-selection d-none" id="btnClearAccount" title="Clear account">
                                 <i class="bi bi-x-lg"></i>
                             </button>
-                            <button type="button" class="btn btn-success fw-bold px-2" data-bs-toggle="modal" data-bs-target="#quickCustomerModal" title="Quick Add Customer">
+                            <a href="<?= url('/accounts/create') ?>" class="btn btn-success fw-bold px-2 d-flex align-items-center" title="New Account">
                                 <i class="bi bi-plus-lg"></i>
-                            </button>
+                            </a>
                         </div>
-                        <div class="type-select-dropdown shadow-lg rounded-2 border d-none" id="customerDropdownList"></div>
+                        <div class="type-select-dropdown shadow-lg rounded-2 border d-none" id="accountDropdownList"></div>
                     </div>
-                    <div id="customerInfoBadge" class="small mt-1 text-muted"></div>
+                    <div id="accountInfoBadge" class="small mt-1 text-muted"></div>
                 </div>
 
                 <!-- Receipt Number -->
@@ -113,9 +114,9 @@
                         <table class="table table-sm table-borderless mb-0">
                             <tbody>
                                 <tr>
-                                    <td class="text-muted fw-semibold">Current Outstanding Due:</td>
-                                    <td class="text-end fw-bold fs-6 text-danger">
-                                        ₹ <span id="displayOutstandingDue">0.00</span>
+                                    <td class="text-muted fw-semibold">Current Account Balance:</td>
+                                    <td class="text-end fw-bold fs-6">
+                                        <span id="displayCurrentBalance" class="text-dark">₹ 0.00</span>
                                     </td>
                                 </tr>
                                 <tr class="border-top">
@@ -125,22 +126,22 @@
                                     <td class="text-end py-2">
                                         <div class="input-group input-group-sm justify-content-end ms-auto" style="max-width: 220px;">
                                             <span class="input-group-text bg-light fw-bold text-success">₹</span>
-                                            <input type="number" 
-                                                   name="amount" 
-                                                   id="voucherAmountInput" 
-                                                   class="form-control form-control-sm text-end fw-bold text-success fs-5" 
-                                                   step="0.01" 
-                                                   min="0.01" 
-                                                   placeholder="0.00" 
-                                                   required 
+                                            <input type="number"
+                                                   name="amount"
+                                                   id="voucherAmountInput"
+                                                   class="form-control form-control-sm text-end fw-bold text-success fs-5"
+                                                   step="0.01"
+                                                   min="0.01"
+                                                   placeholder="0.00"
+                                                   required
                                                    oninput="calculateVoucherBalances()">
                                         </div>
                                     </td>
                                 </tr>
                                 <tr>
-                                    <td class="text-muted fw-semibold">Remaining Due After Receipt:</td>
+                                    <td class="text-muted fw-semibold">Balance After Receipt:</td>
                                     <td class="text-end fw-bold fs-6">
-                                        ₹ <span id="displayRemainingDue">0.00</span>
+                                        <span id="displayRemainingBalance" class="text-success">₹ 0.00</span>
                                     </td>
                                 </tr>
                             </tbody>
@@ -161,135 +162,70 @@
     </div>
 </form>
 
-<!-- Quick Add Customer Modal -->
-<div class="modal fade" id="quickCustomerModal" tabindex="-1" aria-labelledby="quickCustomerModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content shadow-lg border-0">
-            <div class="modal-header bg-success text-white py-3">
-                <h5 class="modal-title fw-bold" id="quickCustomerModalLabel">
-                    <i class="bi bi-person-plus-fill me-2"></i> Add New Customer
-                </h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <form id="quickCustomerForm">
-                <?= csrf_field() ?>
-                <input type="hidden" name="company_id" value="<?= e($companyId ?? \App\Core\Session::getCompanyId()) ?>">
-                <div class="modal-body p-3">
-                    <div id="quickCustomerAlert" class="alert alert-danger d-none py-2 small"></div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-semibold small">Customer / Business Name <span class="text-danger">*</span></label>
-                        <input type="text" name="name" id="quickCustomerName" class="form-control form-control-sm" placeholder="e.g. Acme Corp / Rahul Sharma" required>
-                    </div>
-
-                    <div class="row g-2 mb-2">
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold small">Mobile Phone</label>
-                            <input type="tel" name="mobile" id="quickCustomerMobile" class="form-control form-control-sm" placeholder="10-digit mobile" maxlength="10">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold small">GSTIN (Optional)</label>
-                            <input type="text" name="gstin" id="quickCustomerGstin" class="form-control form-control-sm text-uppercase" placeholder="27ABCDE1234F1Z5" maxlength="15">
-                        </div>
-                    </div>
-
-                    <div class="row g-2 mb-2">
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold small">State</label>
-                            <select name="state" id="quickCustomerState" class="form-select form-select-sm" required>
-                                <option value="Kerala">Kerala</option>
-                                <option value="Maharashtra" selected>Maharashtra</option>
-                                <option value="Tamil Nadu">Tamil Nadu</option>
-                                <option value="Karnataka">Karnataka</option>
-                                <option value="Delhi">Delhi</option>
-                                <option value="Gujarat">Gujarat</option>
-                                <option value="Uttar Pradesh">Uttar Pradesh</option>
-                                <option value="West Bengal">West Bengal</option>
-                                <option value="Rajasthan">Rajasthan</option>
-                                <option value="Telangana">Telangana</option>
-                                <option value="Andhra Pradesh">Andhra Pradesh</option>
-                                <option value="Madhya Pradesh">Madhya Pradesh</option>
-                                <option value="Punjab">Punjab</option>
-                                <option value="Haryana">Haryana</option>
-                                <option value="Bihar">Bihar</option>
-                                <option value="Odisha">Odisha</option>
-                                <option value="Assam">Assam</option>
-                                <option value="Goa">Goa</option>
-                            </select>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold small">Email Address</label>
-                            <input type="email" name="email" id="quickCustomerEmail" class="form-control form-control-sm" placeholder="customer@example.com">
-                        </div>
-                    </div>
-
-                    <div class="mb-2">
-                        <label class="form-label fw-semibold small">Billing Address</label>
-                        <input type="text" name="address" id="quickCustomerAddress" class="form-control form-control-sm" placeholder="Street / Area / City">
-                    </div>
-                </div>
-                <div class="modal-footer bg-light py-2">
-                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" id="btnSubmitQuickCustomer" class="btn btn-sm btn-success fw-bold px-3">
-                        <i class="bi bi-check2-circle me-1"></i> Create Customer
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-<script src="<?= asset('js/billing.js') ?>"></script>
+<script src="<?= asset('js/billing.js') ?>?v=<?= time() ?>"></script>
 <script>
-window.AVAILABLE_CUSTOMERS = <?= json_encode($customers) ?>;
-let selectedCustomerOutstanding = 0;
+window.AVAILABLE_ACCOUNTS = <?= json_encode($accountHeads) ?>;
+let selectedAccountNetSigned = 0; // positive = DR, negative = CR
+let selectedAccountObj = null;
+let accountSearchApi = null;
+
+function formatSignedBalance(netSigned) {
+    const absVal = Math.abs(netSigned || 0);
+    const formatted = '₹ ' + absVal.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    if (absVal < 0.005) return '₹ 0.00';
+    return formatted + (netSigned > 0 ? ' Dr' : ' Cr');
+}
 
 function calculateVoucherBalances() {
     const amountInput = document.getElementById('voucherAmountInput');
-    const displayDue = document.getElementById('displayOutstandingDue');
-    const displayRem = document.getElementById('displayRemainingDue');
+    const displayCurrent = document.getElementById('displayCurrentBalance');
+    const displayAfter = document.getElementById('displayRemainingBalance');
 
     const enteredAmount = parseFloat(amountInput ? amountInput.value : 0) || 0;
-    const remaining = Math.max(0, selectedCustomerOutstanding - enteredAmount);
+    // Receipt credits the selected account head => netSigned decreases by enteredAmount
+    const afterNet = selectedAccountNetSigned - enteredAmount;
 
-    if (displayDue) {
-        displayDue.textContent = selectedCustomerOutstanding.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    if (displayCurrent) {
+        displayCurrent.textContent = formatSignedBalance(selectedAccountNetSigned);
+        displayCurrent.className = selectedAccountNetSigned > 0 ? 'text-danger fw-bold' : 'text-dark fw-bold';
     }
 
-    if (displayRem) {
-        displayRem.textContent = remaining.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-        displayRem.className = remaining > 0 ? 'text-danger fw-bold' : 'text-success fw-bold';
+    if (displayAfter) {
+        displayAfter.textContent = formatSignedBalance(afterNet);
+        displayAfter.className = afterNet > 0 ? 'text-danger fw-bold' : 'text-success fw-bold';
     }
 }
 
-function fillFullOutstanding() {
+function fillFullReceivable() {
     const amountInput = document.getElementById('voucherAmountInput');
-    if (amountInput && selectedCustomerOutstanding > 0) {
-        amountInput.value = selectedCustomerOutstanding.toFixed(2);
+    if (amountInput && selectedAccountNetSigned > 0) {
+        amountInput.value = selectedAccountNetSigned.toFixed(2);
         calculateVoucherBalances();
         amountInput.focus();
     }
 }
 
-function onCustomerSelected(customer) {
-    if (!customer) return;
-    const phone = customer.mobile || '';
-    const state = customer.state || '';
-    const gstin = customer.gstin || '';
-    selectedCustomerOutstanding = parseFloat(customer.invoice_outstanding || 0);
+function onAccountSelected(account) {
+    if (!account) return;
+    selectedAccountObj = account;
+    selectedAccountNetSigned = parseFloat(account.net_signed || 0);
 
-    const badgeEl = document.getElementById('customerInfoBadge');
+    const custInput = document.getElementById('customerIdInput');
+    if (custInput) custInput.value = account.customer_id ? account.customer_id : '';
+
+    const badgeEl = document.getElementById('accountInfoBadge');
     if (badgeEl) {
+        const balText = formatSignedBalance(selectedAccountNetSigned);
         badgeEl.innerHTML = `
-            <span class="me-2"><i class="bi bi-telephone me-1"></i> ${escapeHtml(phone || 'No phone')}</span>
-            ${state ? `<span class="me-2"><i class="bi bi-geo-alt me-1"></i> ${escapeHtml(state)}</span>` : ''}
-            ${gstin ? `<span class="me-2"><i class="bi bi-shield-check me-1"></i> GST: ${escapeHtml(gstin)}</span>` : ''}
-            <span class="badge ${selectedCustomerOutstanding > 0 ? 'bg-danger-subtle text-danger' : 'bg-success-subtle text-success'} fw-bold me-1">
-                Due: ₹${selectedCustomerOutstanding.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+            <span class="badge bg-secondary-subtle text-secondary me-1">${escapeHtml(account.group_name || 'Account')}</span>
+            ${account.mobile ? `<span class="me-2"><i class="bi bi-telephone me-1"></i>${escapeHtml(account.mobile)}</span>` : ''}
+            ${account.gstin ? `<span class="me-2"><i class="bi bi-shield-check me-1"></i>GST: ${escapeHtml(account.gstin)}</span>` : ''}
+            <span class="badge ${selectedAccountNetSigned > 0 ? 'bg-danger-subtle text-danger' : 'bg-success-subtle text-success'} fw-bold me-1">
+                Bal: ${balText}
             </span>
-            ${selectedCustomerOutstanding > 0 ? `
-                <a href="javascript:void(0)" onclick="fillFullOutstanding()" class="badge bg-success text-white text-decoration-none" title="Auto-fill total outstanding into Amount">
-                    <i class="bi bi-lightning-fill me-1"></i> Settle Full Due
+            ${selectedAccountNetSigned > 0 ? `
+                <a href="javascript:void(0)" onclick="fillFullReceivable()" class="badge bg-success text-white text-decoration-none" title="Auto-fill full debit balance into Amount">
+                    <i class="bi bi-lightning-fill me-1"></i> Settle Full Balance
                 </a>
             ` : ''}
         `;
@@ -300,8 +236,8 @@ function onCustomerSelected(customer) {
     // Auto-focus amount input for speedy entry
     const amountInput = document.getElementById('voucherAmountInput');
     if (amountInput && !amountInput.value) {
-        if (selectedCustomerOutstanding > 0) {
-            amountInput.value = selectedCustomerOutstanding.toFixed(2);
+        if (selectedAccountNetSigned > 0 && account.entity_type === 'customer') {
+            amountInput.value = selectedAccountNetSigned.toFixed(2);
             calculateVoucherBalances();
         }
         amountInput.focus();
@@ -309,117 +245,60 @@ function onCustomerSelected(customer) {
     }
 }
 
-function onCustomerCleared() {
-    selectedCustomerOutstanding = 0;
-    const badgeEl = document.getElementById('customerInfoBadge');
+function onAccountCleared() {
+    selectedAccountObj = null;
+    selectedAccountNetSigned = 0;
+    const custInput = document.getElementById('customerIdInput');
+    if (custInput) custInput.value = '';
+    const badgeEl = document.getElementById('accountInfoBadge');
     if (badgeEl) badgeEl.innerHTML = '';
     calculateVoucherBalances();
 }
 
-// Quick Customer Modal AJAX Creation
-const quickCustomerModalEl = document.getElementById('quickCustomerModal');
-if (quickCustomerModalEl) {
-    quickCustomerModalEl.addEventListener('shown.bs.modal', function () {
-        document.getElementById('quickCustomerName')?.focus();
-    });
-}
-
-const quickCustomerForm = document.getElementById('quickCustomerForm');
-if (quickCustomerForm) {
-    quickCustomerForm.addEventListener('submit', async function(e) {
-        e.preventDefault();
-        const alertEl = document.getElementById('quickCustomerAlert');
-        const submitBtn = document.getElementById('btnSubmitQuickCustomer');
-        const originalBtnHtml = submitBtn.innerHTML;
-
-        alertEl.classList.add('d-none');
-        alertEl.textContent = '';
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Creating...';
-
-        try {
-            const formData = new FormData(this);
-            const response = await fetch('<?= url('/customers/quick-store') ?>', {
-                method: 'POST',
-                body: formData,
-                headers: {
-                    'X-Requested-With': 'XMLHttpRequest'
-                }
-            });
-
-            const text = await response.text();
-            let res;
-            try {
-                res = JSON.parse(text);
-            } catch (jsonErr) {
-                alertEl.textContent = 'Server response error: ' + (text.substring(0, 100) || 'Unknown response');
-                alertEl.classList.remove('d-none');
-                return;
-            }
-
-            if (!res.success) {
-                alertEl.textContent = res.error || res.message || 'Failed to create customer.';
-                alertEl.classList.remove('d-none');
-                return;
-            }
-
-            const customer = res.data;
-            if (!customer) {
-                alertEl.textContent = 'Unexpected server response.';
-                alertEl.classList.remove('d-none');
-                return;
-            }
-
-            // Prepend to available customers
-            if (Array.isArray(window.AVAILABLE_CUSTOMERS)) {
-                window.AVAILABLE_CUSTOMERS.unshift(customer);
-            }
-
-            // Auto-select in receipt form
-            const customerSelect = document.getElementById('customerSelect');
-            const customerSearchInput = document.getElementById('customerSearchInput');
-            const btnClear = document.getElementById('btnClearCustomer');
-
-            if (customerSelect) customerSelect.value = customer.id;
-            if (customerSearchInput) customerSearchInput.value = customer.name + (customer.mobile ? ' (' + customer.mobile + ')' : '');
-            if (btnClear) btnClear.classList.remove('d-none');
-
-            onCustomerSelected(customer);
-
-            // Hide modal & reset form
-            const modalInstance = window.bootstrap?.Modal?.getInstance(quickCustomerModalEl) || (window.bootstrap?.Modal ? new bootstrap.Modal(quickCustomerModalEl) : null);
-            if (modalInstance) {
-                modalInstance.hide();
-            } else {
-                quickCustomerModalEl.querySelector('[data-bs-dismiss="modal"]')?.click();
-            }
-            quickCustomerForm.reset();
-        } catch (err) {
-            console.error('Quick customer creation error:', err);
-            alertEl.textContent = 'Network or server error occurred. Please try again.';
-            alertEl.classList.remove('d-none');
-        } finally {
-            submitBtn.disabled = false;
-            submitBtn.innerHTML = originalBtnHtml;
-        }
-    });
-}
-
-// Enter Key navigation between input fields like POS/billing
 document.addEventListener('DOMContentLoaded', function() {
-    initEntitySearch({
-        inputId: 'customerSearchInput',
-        hiddenId: 'customerSelect',
-        dropdownId: 'customerDropdownList',
-        clearBtnId: 'btnClearCustomer',
-        dataList: window.AVAILABLE_CUSTOMERS,
-        entityType: 'customer',
-        onSelect: onCustomerSelected,
-        onClear: onCustomerCleared
+    accountSearchApi = initAccountSearch({
+        inputId: 'accountSearchInput',
+        hiddenId: 'accountSelect',
+        dropdownId: 'accountDropdownList',
+        clearBtnId: 'btnClearAccount',
+        dataList: window.AVAILABLE_ACCOUNTS,
+        onSelect: onAccountSelected,
+        onClear: onAccountCleared
     });
+
+    const receiptForm = document.getElementById('receiptVoucherForm');
+    if (receiptForm) {
+        receiptForm.addEventListener('submit', function(e) {
+            const hiddenAcc = document.getElementById('accountSelect');
+            const searchInput = document.getElementById('accountSearchInput');
+            const depositSelect = document.getElementById('depositAccountId');
+
+            if (!hiddenAcc.value && accountSearchApi && searchInput) {
+                const exact = accountSearchApi.findExactMatch(searchInput.value);
+                if (exact) {
+                    accountSearchApi.selectAccount(exact);
+                }
+            }
+
+            if (!hiddenAcc.value) {
+                e.preventDefault();
+                searchInput.classList.add('is-invalid');
+                searchInput.focus();
+                searchInput.dispatchEvent(new Event('focus'));
+                return;
+            }
+
+            if (depositSelect && parseInt(hiddenAcc.value, 10) === parseInt(depositSelect.value, 10)) {
+                e.preventDefault();
+                alert('Received From account and Deposit Into account cannot be the same.');
+                depositSelect.focus();
+                return;
+            }
+        });
+    }
 
     const formInputs = [
-        'customerSearchInput',
+        'accountSearchInput',
         'receiptDate',
         'depositAccountId',
         'chequeNo',
@@ -433,9 +312,8 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!el) return;
         el.addEventListener('keydown', function(e) {
             if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') {
-                const dropdown = document.getElementById('customerDropdownList');
-                if (id === 'customerSearchInput' && dropdown && !dropdown.classList.contains('d-none')) {
-                    // Let autocomplete handle enter
+                const dropdown = document.getElementById('accountDropdownList');
+                if (id === 'accountSearchInput' && dropdown && !dropdown.classList.contains('d-none')) {
                     return;
                 }
                 e.preventDefault();

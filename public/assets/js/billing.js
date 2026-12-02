@@ -190,6 +190,233 @@ function initEntitySearch(config) {
 }
 
 /**
+ * Type, Search & Select Autocomplete for All Ledger Account Heads (Receipts & Payments)
+ */
+function initAccountSearch(config) {
+    const searchInput = document.getElementById(config.inputId);
+    const hiddenInput = document.getElementById(config.hiddenId);
+    const dropdown = document.getElementById(config.dropdownId);
+    const clearBtn = config.clearBtnId ? document.getElementById(config.clearBtnId) : null;
+    const items = Array.isArray(config.dataList) ? config.dataList : [];
+    let highlightedIndex = -1;
+    let currentFiltered = [];
+
+    if (!searchInput || !hiddenInput || !dropdown) return null;
+
+    const categoryBadgeClass = {
+        assets: 'bg-primary-subtle text-primary',
+        liabilities: 'bg-warning-subtle text-warning',
+        income: 'bg-success-subtle text-success',
+        expenses: 'bg-danger-subtle text-danger',
+        capital: 'bg-info-subtle text-info'
+    };
+
+    function filterAccounts(rawQuery) {
+        const query = (rawQuery || '').trim().toLowerCase();
+        if (!query) return items.slice();
+
+        const scored = [];
+        for (const it of items) {
+            const name = (it.name || '').toLowerCase();
+            const group = (it.group_name || '').toLowerCase();
+            const category = (it.category || '').toLowerCase();
+            const mobile = (it.mobile || '').toLowerCase();
+            const gstin = (it.gstin || '').toLowerCase();
+            const state = (it.state || '').toLowerCase();
+
+            let score = 0;
+            if (name === query) score = 100;
+            else if (name.startsWith(query)) score = 80;
+            else if (name.includes(query)) score = 60;
+            else if (group.includes(query) || category.includes(query)) score = 40;
+            else if (mobile.includes(query) || gstin.includes(query) || state.includes(query)) score = 30;
+
+            if (score > 0) {
+                scored.push({ it, score });
+            }
+        }
+
+        scored.sort((a, b) => b.score - a.score || (a.it.name || '').localeCompare(b.it.name || ''));
+        return scored.map(s => s.it);
+    }
+
+    function renderOptions(filteredList) {
+        currentFiltered = filteredList.slice(0, 40);
+        if (!currentFiltered.length) {
+            dropdown.innerHTML = `<div class="p-3 text-center text-muted small"><i class="bi bi-search me-1"></i> No matching account head found</div>`;
+            dropdown.classList.remove('d-none');
+            return;
+        }
+
+        let html = '';
+        currentFiltered.forEach((item, idx) => {
+            const bal = parseFloat(item.balance || 0);
+            const side = item.balance_side || 'DR';
+            const catClass = categoryBadgeClass[(item.category || '').toLowerCase()] || 'bg-secondary-subtle text-secondary';
+            const balBadgeClass = bal > 0
+                ? (side === 'DR' ? 'bg-primary-subtle text-primary' : 'bg-danger-subtle text-danger')
+                : 'bg-light text-muted border';
+            const balText = bal > 0
+                ? `₹${bal.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})} ${side}`
+                : '₹0.00';
+
+            const extraParts = [];
+            if (item.mobile) extraParts.push(`<i class="bi bi-phone me-1"></i>${escapeHtml(item.mobile)}`);
+            if (item.gstin) extraParts.push(`GST: ${escapeHtml(item.gstin)}`);
+
+            html += `
+                <div class="type-select-option ${idx === highlightedIndex ? 'active' : ''}" data-idx="${idx}" data-id="${item.id}">
+                    <div class="d-flex justify-content-between align-items-center gap-2">
+                        <div class="min-w-0">
+                            <div class="fw-bold text-dark text-truncate">${escapeHtml(item.name)}</div>
+                            <div class="text-muted small d-flex flex-wrap align-items-center gap-1 mt-1" style="font-size: 0.75rem;">
+                                <span class="badge ${catClass} fw-semibold">${escapeHtml(item.group_name || 'Account')}</span>
+                                ${extraParts.length ? `<span>${extraParts.join(' • ')}</span>` : ''}
+                            </div>
+                        </div>
+                        <div class="text-end flex-shrink-0">
+                            <span class="badge ${balBadgeClass} fw-semibold">${balText}</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+
+        dropdown.innerHTML = html;
+        dropdown.classList.remove('d-none');
+
+        dropdown.querySelectorAll('.type-select-option').forEach(el => {
+            el.addEventListener('mousedown', function(e) {
+                e.preventDefault();
+                const id = parseInt(this.getAttribute('data-id'), 10);
+                const selItem = items.find(it => parseInt(it.id, 10) === id);
+                if (selItem) {
+                    selectAccount(selItem);
+                }
+            });
+        });
+    }
+
+    function selectAccount(item) {
+        hiddenInput.value = item.id;
+        searchInput.value = item.name;
+        searchInput.classList.remove('is-invalid');
+        if (clearBtn) clearBtn.classList.remove('d-none');
+        dropdown.classList.add('d-none');
+        highlightedIndex = -1;
+
+        if (typeof config.onSelect === 'function') {
+            config.onSelect(item);
+        }
+    }
+
+    function clearAccount(focusInput = true) {
+        hiddenInput.value = '';
+        searchInput.value = '';
+        if (clearBtn) clearBtn.classList.add('d-none');
+        dropdown.classList.add('d-none');
+        highlightedIndex = -1;
+
+        if (typeof config.onClear === 'function') {
+            config.onClear();
+        }
+        if (focusInput) {
+            searchInput.focus();
+        }
+    }
+
+    function updateHighlight(options) {
+        options.forEach((el, idx) => {
+            el.classList.toggle('active', idx === highlightedIndex);
+            if (idx === highlightedIndex) {
+                el.scrollIntoView({ block: 'nearest' });
+            }
+        });
+    }
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', function(e) {
+            e.preventDefault();
+            clearAccount(true);
+        });
+    }
+
+    searchInput.addEventListener('focus', function() {
+        // When focused with an already-selected value, show all options so user can easily switch
+        const query = hiddenInput.value ? '' : this.value;
+        const filtered = filterAccounts(query);
+        highlightedIndex = filtered.length > 0 ? 0 : -1;
+        renderOptions(filtered);
+    });
+
+    searchInput.addEventListener('input', function() {
+        if (hiddenInput.value) {
+            hiddenInput.value = '';
+            if (typeof config.onClear === 'function') {
+                config.onClear();
+            }
+        }
+        if (clearBtn) {
+            clearBtn.classList.toggle('d-none', !this.value.trim());
+        }
+
+        const filtered = filterAccounts(this.value);
+        highlightedIndex = filtered.length > 0 ? 0 : -1;
+        renderOptions(filtered);
+    });
+
+    searchInput.addEventListener('keydown', function(e) {
+        const options = dropdown.querySelectorAll('.type-select-option');
+        if (dropdown.classList.contains('d-none') || !options.length) {
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                const filtered = filterAccounts(hiddenInput.value ? '' : searchInput.value);
+                highlightedIndex = filtered.length > 0 ? 0 : -1;
+                renderOptions(filtered);
+            }
+            return;
+        }
+
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            highlightedIndex = Math.min(highlightedIndex + 1, options.length - 1);
+            updateHighlight(options);
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            highlightedIndex = Math.max(highlightedIndex - 1, 0);
+            updateHighlight(options);
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            const targetIdx = highlightedIndex >= 0 ? highlightedIndex : 0;
+            if (options[targetIdx]) {
+                const id = parseInt(options[targetIdx].getAttribute('data-id'), 10);
+                const selItem = items.find(it => parseInt(it.id, 10) === id);
+                if (selItem) selectAccount(selItem);
+            }
+        } else if (e.key === 'Escape') {
+            dropdown.classList.add('d-none');
+            highlightedIndex = -1;
+        }
+    });
+
+    document.addEventListener('click', function(e) {
+        if (!searchInput.contains(e.target) && !dropdown.contains(e.target) && (!clearBtn || !clearBtn.contains(e.target))) {
+            dropdown.classList.add('d-none');
+        }
+    });
+
+    return {
+        selectAccount,
+        clearAccount,
+        findExactMatch: function(text) {
+            const q = (text || '').trim().toLowerCase();
+            if (!q) return null;
+            return items.find(it => (it.name || '').trim().toLowerCase() === q) || null;
+        }
+    };
+}
+
+/**
  * Add a dynamic item billing row with Type & Select
  */
 function addBillingRow(itemData = null) {

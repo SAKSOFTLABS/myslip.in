@@ -3,7 +3,7 @@
         <h4 class="fw-bold mb-0 text-primary">
             <i class="bi bi-credit-card-2-back me-1"></i> New Payment Voucher
         </h4>
-        <span class="text-muted small">Record outward payments to suppliers or direct expense accounts, settle bills, and update ledgers</span>
+        <span class="text-muted small">Record outward payment to any account head and update cash/bank ledgers</span>
     </div>
     <div class="d-flex gap-2">
         <a href="<?= url('/vouchers/payments') ?>" class="btn btn-sm btn-outline-secondary">
@@ -22,61 +22,37 @@
     <div class="card-custom mb-3">
         <div class="card-body p-3">
             <div class="row g-3">
-                <!-- Payee Selection (Vendor Type & Select vs Direct Expense) -->
+                <!-- Account Head Selection (Type, Search & Select) -->
                 <div class="col-md-5">
                     <div class="d-flex justify-content-between align-items-center mb-1">
-                        <div class="btn-group btn-group-sm" role="group">
-                            <input type="radio" class="btn-check" name="payee_type" id="payeeVendor" value="vendor" checked onchange="togglePayeeType('vendor')">
-                            <label class="btn btn-outline-primary btn-xs py-0 px-2 fw-semibold" for="payeeVendor">
-                                <i class="bi bi-building me-1"></i> Supplier / Vendor
-                            </label>
-                            <input type="radio" class="btn-check" name="payee_type" id="payeeExpense" value="expense" onchange="togglePayeeType('expense')">
-                            <label class="btn btn-outline-secondary btn-xs py-0 px-2 fw-semibold" for="payeeExpense">
-                                <i class="bi bi-wallet2 me-1"></i> Direct Expense
-                            </label>
-                        </div>
+                        <label class="form-label fw-semibold small mb-0" for="accountSearchInput">Paid To (Account Head) <span class="text-danger">*</span></label>
+                        <a href="<?= url('/accounts/create') ?>" class="btn btn-xs btn-outline-primary py-0 px-2 fw-semibold rounded-pill text-decoration-none" title="Add New Ledger Account">
+                            <i class="bi bi-plus-circle-fill text-primary me-1"></i> New Account
+                        </a>
+                    </div>
 
-                        <div id="vendorQuickAddBtnWrapper">
-                            <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 fw-semibold rounded-pill" data-bs-toggle="modal" data-bs-target="#quickVendorModal" title="Add New Supplier / Vendor">
-                                <i class="bi bi-plus-circle-fill text-primary me-1"></i> New Vendor
+                    <div class="type-select-wrapper position-relative">
+                        <input type="hidden" name="account_id" id="accountSelect" value="" required>
+                        <input type="hidden" name="vendor_id" id="vendorIdInput" value="">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-light text-muted"><i class="bi bi-search"></i></span>
+                            <input type="text"
+                                   id="accountSearchInput"
+                                   class="form-control form-control-sm type-select-input"
+                                   placeholder="Type account name, group, phone, or GSTIN..."
+                                   autocomplete="off"
+                                   autofocus
+                                   required>
+                            <button type="button" class="btn btn-outline-secondary btn-clear-selection d-none" id="btnClearAccount" title="Clear account">
+                                <i class="bi bi-x-lg"></i>
                             </button>
+                            <a href="<?= url('/accounts/create') ?>" class="btn btn-primary fw-bold px-2 d-flex align-items-center" title="New Account">
+                                <i class="bi bi-plus-lg"></i>
+                            </a>
                         </div>
+                        <div class="type-select-dropdown shadow-lg rounded-2 border d-none" id="accountDropdownList"></div>
                     </div>
-
-                    <!-- Vendor Search Input Container -->
-                    <div id="vendorSelectSection">
-                        <div class="type-select-wrapper position-relative">
-                            <input type="hidden" name="vendor_id" id="vendorSelect" value="">
-                            <div class="input-group input-group-sm">
-                                <span class="input-group-text bg-light text-muted"><i class="bi bi-search"></i></span>
-                                <input type="text" 
-                                       id="vendorSearchInput" 
-                                       class="form-control form-control-sm type-select-input" 
-                                       placeholder="Type vendor name, phone, or GSTIN..." 
-                                       autocomplete="off" 
-                                       autofocus>
-                                <button type="button" class="btn btn-outline-secondary btn-clear-selection d-none" id="btnClearVendor" title="Clear vendor">
-                                    <i class="bi bi-x-lg"></i>
-                                </button>
-                                <button type="button" class="btn btn-primary fw-bold px-2" data-bs-toggle="modal" data-bs-target="#quickVendorModal" title="Quick Add Vendor">
-                                    <i class="bi bi-plus-lg"></i>
-                                </button>
-                            </div>
-                            <div class="type-select-dropdown shadow-lg rounded-2 border d-none" id="vendorDropdownList"></div>
-                        </div>
-                        <div id="vendorInfoBadge" class="small mt-1 text-muted"></div>
-                    </div>
-
-                    <!-- Direct Expense Select Container -->
-                    <div id="expenseSelectSection" class="d-none">
-                        <select name="expense_account_id" id="expenseSelect" class="form-select form-select-sm">
-                            <option value="">-- Choose Expense Account --</option>
-                            <?php foreach ($expenseAccounts as $acc): ?>
-                                <option value="<?= $acc['id'] ?>"><?= e($acc['account_name']) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                        <div class="small text-muted mt-1">Select the nominal or expense account for this voucher.</div>
-                    </div>
+                    <div id="accountInfoBadge" class="small mt-1 text-muted"></div>
                 </div>
 
                 <!-- Payment Number -->
@@ -138,10 +114,10 @@
                     <div>
                         <table class="table table-sm table-borderless mb-0">
                             <tbody>
-                                <tr id="outstandingRow">
-                                    <td class="text-muted fw-semibold">Current Outstanding Payable:</td>
-                                    <td class="text-end fw-bold fs-6 text-danger">
-                                        ₹ <span id="displayOutstandingPayable">0.00</span>
+                                <tr>
+                                    <td class="text-muted fw-semibold">Current Account Balance:</td>
+                                    <td class="text-end fw-bold fs-6">
+                                        <span id="displayCurrentBalance" class="text-dark">₹ 0.00</span>
                                     </td>
                                 </tr>
                                 <tr class="border-top">
@@ -151,22 +127,22 @@
                                     <td class="text-end py-2">
                                         <div class="input-group input-group-sm justify-content-end ms-auto" style="max-width: 220px;">
                                             <span class="input-group-text bg-light fw-bold text-danger">₹</span>
-                                            <input type="number" 
-                                                   name="amount" 
-                                                   id="voucherAmountInput" 
-                                                   class="form-control form-control-sm text-end fw-bold text-danger fs-5" 
-                                                   step="0.01" 
-                                                   min="0.01" 
-                                                   placeholder="0.00" 
-                                                   required 
+                                            <input type="number"
+                                                   name="amount"
+                                                   id="voucherAmountInput"
+                                                   class="form-control form-control-sm text-end fw-bold text-danger fs-5"
+                                                   step="0.01"
+                                                   min="0.01"
+                                                   placeholder="0.00"
+                                                   required
                                                    oninput="calculateVoucherBalances()">
                                         </div>
                                     </td>
                                 </tr>
-                                <tr id="remainingRow">
-                                    <td class="text-muted fw-semibold">Remaining Payable After Voucher:</td>
+                                <tr>
+                                    <td class="text-muted fw-semibold">Balance After Payment:</td>
                                     <td class="text-end fw-bold fs-6">
-                                        ₹ <span id="displayRemainingPayable">0.00</span>
+                                        <span id="displayRemainingBalance" class="text-success">₹ 0.00</span>
                                     </td>
                                 </tr>
                             </tbody>
@@ -187,168 +163,70 @@
     </div>
 </form>
 
-<!-- Quick Add Vendor Modal -->
-<div class="modal fade" id="quickVendorModal" tabindex="-1" aria-labelledby="quickVendorModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content shadow-lg border-0">
-            <div class="modal-header bg-primary text-white py-3">
-                <h5 class="modal-title fw-bold" id="quickVendorModalLabel">
-                    <i class="bi bi-person-plus-fill me-2"></i> Add New Supplier / Vendor
-                </h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <form id="quickVendorForm">
-                <?= csrf_field() ?>
-                <input type="hidden" name="company_id" value="<?= e($companyId ?? \App\Core\Session::getCompanyId()) ?>">
-                <div class="modal-body p-3">
-                    <div id="quickVendorAlert" class="alert alert-danger d-none py-2 small"></div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-semibold small">Supplier / Vendor Name <span class="text-danger">*</span></label>
-                        <input type="text" name="name" id="quickVendorName" class="form-control form-control-sm" placeholder="e.g. Reliance Logistics / Apex Supplies" required>
-                    </div>
-
-                    <div class="row g-2 mb-2">
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold small">Mobile Phone</label>
-                            <input type="tel" name="mobile" id="quickVendorMobile" class="form-control form-control-sm" placeholder="10-digit mobile" maxlength="10">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold small">GSTIN (Optional)</label>
-                            <input type="text" name="gstin" id="quickVendorGstin" class="form-control form-control-sm text-uppercase" placeholder="27ABCDE1234F1Z5" maxlength="15">
-                        </div>
-                    </div>
-
-                    <div class="row g-2 mb-2">
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold small">State</label>
-                            <select name="state" id="quickVendorState" class="form-select form-select-sm" required>
-                                <option value="Kerala">Kerala</option>
-                                <option value="Maharashtra" selected>Maharashtra</option>
-                                <option value="Tamil Nadu">Tamil Nadu</option>
-                                <option value="Karnataka">Karnataka</option>
-                                <option value="Delhi">Delhi</option>
-                                <option value="Gujarat">Gujarat</option>
-                                <option value="Uttar Pradesh">Uttar Pradesh</option>
-                                <option value="West Bengal">West Bengal</option>
-                                <option value="Rajasthan">Rajasthan</option>
-                                <option value="Telangana">Telangana</option>
-                                <option value="Andhra Pradesh">Andhra Pradesh</option>
-                                <option value="Madhya Pradesh">Madhya Pradesh</option>
-                                <option value="Punjab">Punjab</option>
-                                <option value="Haryana">Haryana</option>
-                                <option value="Bihar">Bihar</option>
-                                <option value="Odisha">Odisha</option>
-                                <option value="Assam">Assam</option>
-                                <option value="Goa">Goa</option>
-                            </select>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold small">Email Address</label>
-                            <input type="email" name="email" id="quickVendorEmail" class="form-control form-control-sm" placeholder="vendor@example.com">
-                        </div>
-                    </div>
-
-                    <div class="mb-2">
-                        <label class="form-label fw-semibold small">Vendor Address</label>
-                        <input type="text" name="address" id="quickVendorAddress" class="form-control form-control-sm" placeholder="Street / Area / City">
-                    </div>
-                </div>
-                <div class="modal-footer bg-light py-2">
-                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" id="btnSubmitQuickVendor" class="btn btn-sm btn-primary fw-bold px-3">
-                        <i class="bi bi-check2-circle me-1"></i> Create Vendor
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-<script src="<?= asset('js/billing.js') ?>"></script>
+<script src="<?= asset('js/billing.js') ?>?v=<?= time() ?>"></script>
 <script>
-window.AVAILABLE_VENDORS = <?= json_encode($vendors) ?>;
-let selectedVendorPayable = 0;
-let currentPayeeType = 'vendor';
+window.AVAILABLE_ACCOUNTS = <?= json_encode($accountHeads) ?>;
+let selectedAccountNetSigned = 0; // positive = DR, negative = CR
+let selectedAccountObj = null;
+let accountSearchApi = null;
 
-function togglePayeeType(type) {
-    currentPayeeType = type;
-    const vendorSection = document.getElementById('vendorSelectSection');
-    const expenseSection = document.getElementById('expenseSelectSection');
-    const quickAddBtn = document.getElementById('vendorQuickAddBtnWrapper');
-    const outstandingRow = document.getElementById('outstandingRow');
-    const remainingRow = document.getElementById('remainingRow');
-    const vendorInput = document.getElementById('vendorSelect');
-    const expenseInput = document.getElementById('expenseSelect');
-
-    if (type === 'vendor') {
-        vendorSection?.classList.remove('d-none');
-        expenseSection?.classList.add('d-none');
-        quickAddBtn?.classList.remove('d-none');
-        outstandingRow?.classList.remove('d-none');
-        remainingRow?.classList.remove('d-none');
-        if (expenseInput) expenseInput.value = '';
-        calculateVoucherBalances();
-        document.getElementById('vendorSearchInput')?.focus();
-    } else {
-        vendorSection?.classList.add('d-none');
-        expenseSection?.classList.remove('d-none');
-        quickAddBtn?.classList.add('d-none');
-        outstandingRow?.classList.add('d-none');
-        remainingRow?.classList.add('d-none');
-        if (vendorInput) vendorInput.value = '';
-        selectedVendorPayable = 0;
-        calculateVoucherBalances();
-        expenseInput?.focus();
-    }
+function formatSignedBalance(netSigned) {
+    const absVal = Math.abs(netSigned || 0);
+    const formatted = '₹ ' + absVal.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    if (absVal < 0.005) return '₹ 0.00';
+    return formatted + (netSigned > 0 ? ' Dr' : ' Cr');
 }
 
 function calculateVoucherBalances() {
     const amountInput = document.getElementById('voucherAmountInput');
-    const displayPayable = document.getElementById('displayOutstandingPayable');
-    const displayRem = document.getElementById('displayRemainingPayable');
+    const displayCurrent = document.getElementById('displayCurrentBalance');
+    const displayAfter = document.getElementById('displayRemainingBalance');
 
     const enteredAmount = parseFloat(amountInput ? amountInput.value : 0) || 0;
-    const remaining = Math.max(0, selectedVendorPayable - enteredAmount);
+    // Payment debits the selected account head => netSigned increases by enteredAmount
+    const afterNet = selectedAccountNetSigned + enteredAmount;
 
-    if (displayPayable) {
-        displayPayable.textContent = selectedVendorPayable.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    if (displayCurrent) {
+        displayCurrent.textContent = formatSignedBalance(selectedAccountNetSigned);
+        displayCurrent.className = selectedAccountNetSigned < 0 ? 'text-danger fw-bold' : 'text-dark fw-bold';
     }
 
-    if (displayRem) {
-        displayRem.textContent = remaining.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-        displayRem.className = remaining > 0 ? 'text-danger fw-bold' : 'text-success fw-bold';
+    if (displayAfter) {
+        displayAfter.textContent = formatSignedBalance(afterNet);
+        displayAfter.className = afterNet < 0 ? 'text-danger fw-bold' : 'text-success fw-bold';
     }
 }
 
 function fillFullPayable() {
     const amountInput = document.getElementById('voucherAmountInput');
-    if (amountInput && selectedVendorPayable > 0) {
-        amountInput.value = selectedVendorPayable.toFixed(2);
+    if (amountInput && selectedAccountNetSigned < 0) {
+        amountInput.value = Math.abs(selectedAccountNetSigned).toFixed(2);
         calculateVoucherBalances();
         amountInput.focus();
     }
 }
 
-function onVendorSelected(vendor) {
-    if (!vendor) return;
-    const phone = vendor.mobile || '';
-    const state = vendor.state || '';
-    const gstin = vendor.gstin || '';
-    selectedVendorPayable = parseFloat(vendor.bill_outstanding || 0);
+function onAccountSelected(account) {
+    if (!account) return;
+    selectedAccountObj = account;
+    selectedAccountNetSigned = parseFloat(account.net_signed || 0);
 
-    const badgeEl = document.getElementById('vendorInfoBadge');
+    const vendInput = document.getElementById('vendorIdInput');
+    if (vendInput) vendInput.value = account.vendor_id ? account.vendor_id : '';
+
+    const badgeEl = document.getElementById('accountInfoBadge');
     if (badgeEl) {
+        const balText = formatSignedBalance(selectedAccountNetSigned);
         badgeEl.innerHTML = `
-            <span class="me-2"><i class="bi bi-telephone me-1"></i> ${escapeHtml(phone || 'No phone')}</span>
-            ${state ? `<span class="me-2"><i class="bi bi-geo-alt me-1"></i> ${escapeHtml(state)}</span>` : ''}
-            ${gstin ? `<span class="me-2"><i class="bi bi-shield-check me-1"></i> GST: ${escapeHtml(gstin)}</span>` : ''}
-            <span class="badge ${selectedVendorPayable > 0 ? 'bg-danger-subtle text-danger' : 'bg-success-subtle text-success'} fw-bold me-1">
-                Payable: ₹${selectedVendorPayable.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+            <span class="badge bg-secondary-subtle text-secondary me-1">${escapeHtml(account.group_name || 'Account')}</span>
+            ${account.mobile ? `<span class="me-2"><i class="bi bi-telephone me-1"></i>${escapeHtml(account.mobile)}</span>` : ''}
+            ${account.gstin ? `<span class="me-2"><i class="bi bi-shield-check me-1"></i>GST: ${escapeHtml(account.gstin)}</span>` : ''}
+            <span class="badge ${selectedAccountNetSigned < 0 ? 'bg-danger-subtle text-danger' : 'bg-success-subtle text-success'} fw-bold me-1">
+                Bal: ${balText}
             </span>
-            ${selectedVendorPayable > 0 ? `
-                <a href="javascript:void(0)" onclick="fillFullPayable()" class="badge bg-primary text-white text-decoration-none" title="Auto-fill total payable into Amount">
-                    <i class="bi bi-lightning-fill me-1"></i> Settle Full Payable
+            ${selectedAccountNetSigned < 0 ? `
+                <a href="javascript:void(0)" onclick="fillFullPayable()" class="badge bg-primary text-white text-decoration-none" title="Auto-fill full payable credit balance into Amount">
+                    <i class="bi bi-lightning-fill me-1"></i> Settle Full Balance
                 </a>
             ` : ''}
         `;
@@ -359,8 +237,8 @@ function onVendorSelected(vendor) {
     // Auto-focus amount input for speedy entry
     const amountInput = document.getElementById('voucherAmountInput');
     if (amountInput && !amountInput.value) {
-        if (selectedVendorPayable > 0) {
-            amountInput.value = selectedVendorPayable.toFixed(2);
+        if (selectedAccountNetSigned < 0 && account.entity_type === 'vendor') {
+            amountInput.value = Math.abs(selectedAccountNetSigned).toFixed(2);
             calculateVoucherBalances();
         }
         amountInput.focus();
@@ -368,118 +246,60 @@ function onVendorSelected(vendor) {
     }
 }
 
-function onVendorCleared() {
-    selectedVendorPayable = 0;
-    const badgeEl = document.getElementById('vendorInfoBadge');
+function onAccountCleared() {
+    selectedAccountObj = null;
+    selectedAccountNetSigned = 0;
+    const vendInput = document.getElementById('vendorIdInput');
+    if (vendInput) vendInput.value = '';
+    const badgeEl = document.getElementById('accountInfoBadge');
     if (badgeEl) badgeEl.innerHTML = '';
     calculateVoucherBalances();
 }
 
-// Quick Vendor Modal AJAX Creation
-const quickVendorModalEl = document.getElementById('quickVendorModal');
-if (quickVendorModalEl) {
-    quickVendorModalEl.addEventListener('shown.bs.modal', function () {
-        document.getElementById('quickVendorName')?.focus();
-    });
-}
-
-const quickVendorForm = document.getElementById('quickVendorForm');
-if (quickVendorForm) {
-    quickVendorForm.addEventListener('submit', async function(e) {
-        e.preventDefault();
-        const alertEl = document.getElementById('quickVendorAlert');
-        const submitBtn = document.getElementById('btnSubmitQuickVendor');
-        const originalBtnHtml = submitBtn.innerHTML;
-
-        alertEl.classList.add('d-none');
-        alertEl.textContent = '';
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Creating...';
-
-        try {
-            const formData = new FormData(this);
-            const response = await fetch('<?= url('/vendors/quick-store') ?>', {
-                method: 'POST',
-                body: formData,
-                headers: {
-                    'X-Requested-With': 'XMLHttpRequest'
-                }
-            });
-
-            const text = await response.text();
-            let res;
-            try {
-                res = JSON.parse(text);
-            } catch (jsonErr) {
-                alertEl.textContent = 'Server response error: ' + (text.substring(0, 100) || 'Unknown response');
-                alertEl.classList.remove('d-none');
-                return;
-            }
-
-            if (!res.success) {
-                alertEl.textContent = res.error || res.message || 'Failed to create vendor.';
-                alertEl.classList.remove('d-none');
-                return;
-            }
-
-            const vendor = res.data;
-            if (!vendor) {
-                alertEl.textContent = 'Unexpected server response.';
-                alertEl.classList.remove('d-none');
-                return;
-            }
-
-            // Prepend to available vendors
-            if (Array.isArray(window.AVAILABLE_VENDORS)) {
-                window.AVAILABLE_VENDORS.unshift(vendor);
-            }
-
-            // Auto-select in payment form
-            const vendorSelect = document.getElementById('vendorSelect');
-            const vendorSearchInput = document.getElementById('vendorSearchInput');
-            const btnClear = document.getElementById('btnClearVendor');
-
-            if (vendorSelect) vendorSelect.value = vendor.id;
-            if (vendorSearchInput) vendorSearchInput.value = vendor.name + (vendor.mobile ? ' (' + vendor.mobile + ')' : '');
-            if (btnClear) btnClear.classList.remove('d-none');
-
-            onVendorSelected(vendor);
-
-            // Hide modal & reset form
-            const modalInstance = window.bootstrap?.Modal?.getInstance(quickVendorModalEl) || (window.bootstrap?.Modal ? new bootstrap.Modal(quickVendorModalEl) : null);
-            if (modalInstance) {
-                modalInstance.hide();
-            } else {
-                quickVendorModalEl.querySelector('[data-bs-dismiss="modal"]')?.click();
-            }
-            quickVendorForm.reset();
-        } catch (err) {
-            console.error('Quick vendor creation error:', err);
-            alertEl.textContent = 'Network or server error occurred. Please try again.';
-            alertEl.classList.remove('d-none');
-        } finally {
-            submitBtn.disabled = false;
-            submitBtn.innerHTML = originalBtnHtml;
-        }
-    });
-}
-
-// Enter Key navigation between input fields like POS/billing
 document.addEventListener('DOMContentLoaded', function() {
-    initEntitySearch({
-        inputId: 'vendorSearchInput',
-        hiddenId: 'vendorSelect',
-        dropdownId: 'vendorDropdownList',
-        clearBtnId: 'btnClearVendor',
-        dataList: window.AVAILABLE_VENDORS,
-        entityType: 'vendor',
-        onSelect: onVendorSelected,
-        onClear: onVendorCleared
+    accountSearchApi = initAccountSearch({
+        inputId: 'accountSearchInput',
+        hiddenId: 'accountSelect',
+        dropdownId: 'accountDropdownList',
+        clearBtnId: 'btnClearAccount',
+        dataList: window.AVAILABLE_ACCOUNTS,
+        onSelect: onAccountSelected,
+        onClear: onAccountCleared
     });
+
+    const paymentForm = document.getElementById('paymentVoucherForm');
+    if (paymentForm) {
+        paymentForm.addEventListener('submit', function(e) {
+            const hiddenAcc = document.getElementById('accountSelect');
+            const searchInput = document.getElementById('accountSearchInput');
+            const paidFromSelect = document.getElementById('paidFromAccountId');
+
+            if (!hiddenAcc.value && accountSearchApi && searchInput) {
+                const exact = accountSearchApi.findExactMatch(searchInput.value);
+                if (exact) {
+                    accountSearchApi.selectAccount(exact);
+                }
+            }
+
+            if (!hiddenAcc.value) {
+                e.preventDefault();
+                searchInput.classList.add('is-invalid');
+                searchInput.focus();
+                searchInput.dispatchEvent(new Event('focus'));
+                return;
+            }
+
+            if (paidFromSelect && parseInt(hiddenAcc.value, 10) === parseInt(paidFromSelect.value, 10)) {
+                e.preventDefault();
+                alert('Paid To account and Paid From account cannot be the same.');
+                paidFromSelect.focus();
+                return;
+            }
+        });
+    }
 
     const formInputs = [
-        'vendorSearchInput',
-        'expenseSelect',
+        'accountSearchInput',
         'paymentDate',
         'paidFromAccountId',
         'chequeNo',
@@ -493,23 +313,19 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!el) return;
         el.addEventListener('keydown', function(e) {
             if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') {
-                const dropdown = document.getElementById('vendorDropdownList');
-                if (id === 'vendorSearchInput' && dropdown && !dropdown.classList.contains('d-none')) {
-                    // Let autocomplete handle enter
+                const dropdown = document.getElementById('accountDropdownList');
+                if (id === 'accountSearchInput' && dropdown && !dropdown.classList.contains('d-none')) {
                     return;
                 }
                 e.preventDefault();
-                let nextIdx = index + 1;
-                while (nextIdx < formInputs.length) {
-                    const nextEl = document.getElementById(formInputs[nextIdx]);
-                    if (nextEl && nextEl.offsetParent !== null) {
+                const nextId = formInputs[index + 1];
+                if (nextId) {
+                    const nextEl = document.getElementById(nextId);
+                    if (nextEl) {
                         nextEl.focus();
                         if (typeof nextEl.select === 'function') nextEl.select();
-                        break;
                     }
-                    nextIdx++;
-                }
-                if (nextIdx >= formInputs.length) {
+                } else {
                     document.getElementById('btnSubmitPayment')?.click();
                 }
             }

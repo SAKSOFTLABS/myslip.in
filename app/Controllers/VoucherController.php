@@ -35,6 +35,131 @@ class VoucherController extends Controller
         $this->accountModel = new Account();
     }
 
+    /**
+     * Build unified list of ALL active ledger account heads (including Customers, Vendors,
+     * Income, Expenses, Assets, Liabilities, Capital, Cash/Bank) with live balances.
+     */
+    private function getAllAccountHeads(int $companyId): array
+    {
+        $db = Database::getInstance();
+
+        // 1. Ensure every active customer has a corresponding ledger account
+        $missingCustomers = $db->fetchAll(
+            "SELECT c.id, c.name
+             FROM `customers` c
+             LEFT JOIN `accounts` a
+                ON a.company_id = c.company_id
+               AND a.account_name = CONCAT('Customer - ', c.name)
+               AND a.is_deleted = 0
+             WHERE c.company_id = :comp_id AND c.is_deleted = 0 AND c.status = 'active' AND a.id IS NULL",
+            ['comp_id' => $companyId]
+        );
+        foreach ($missingCustomers as $mc) {
+            AccountingEngine::getCustomerAccountId($companyId, (int)$mc['id'], (string)$mc['name']);
+        }
+
+        // 2. Ensure every active vendor has a corresponding ledger account
+        $missingVendors = $db->fetchAll(
+            "SELECT v.id, v.name
+             FROM `vendors` v
+             LEFT JOIN `accounts` a
+                ON a.company_id = v.company_id
+               AND a.account_name = CONCAT('Vendor - ', v.name)
+               AND a.is_deleted = 0
+             WHERE v.company_id = :comp_id AND v.is_deleted = 0 AND v.status = 'active' AND a.id IS NULL",
+            ['comp_id' => $companyId]
+        );
+        foreach ($missingVendors as $mv) {
+            AccountingEngine::getVendorAccountId($companyId, (int)$mv['id'], (string)$mv['name']);
+        }
+
+        // 3. Index customers & vendors by their ledger account name for enrichment
+        $customers = $this->customerModel->getCustomersWithOutstanding();
+        $customerByAccName = [];
+        foreach ($customers as $c) {
+            $key = strtolower('Customer - ' . trim((string)$c['name']));
+            $customerByAccName[$key] = $c;
+        }
+
+        $vendors = $this->vendorModel->getVendorsWithOutstanding();
+        $vendorByAccName = [];
+        foreach ($vendors as $v) {
+            $key = strtolower('Vendor - ' . trim((string)$v['name']));
+            $vendorByAccName[$key] = $v;
+        }
+
+        // 4. Fetch all active ledger accounts with balances
+        $accounts = $this->accountModel->getAccountsWithBalances();
+        $heads = [];
+
+        foreach ($accounts as $a) {
+            if (($a['status'] ?? 'active') !== 'active') {
+                continue;
+            }
+
+            $accName = (string)$a['account_name'];
+            $accKey = strtolower(trim($accName));
+
+            $openingSigned = (($a['balance_type'] ?? 'DR') === 'DR')
+                ? (float)$a['opening_balance']
+                : -(float)$a['opening_balance'];
+            $netSigned = $openingSigned + (float)$a['total_debit'] - (float)$a['total_credit'];
+            $balanceAbs = round(abs($netSigned), 2);
+            $balanceSide = ($netSigned >= 0) ? 'DR' : 'CR';
+
+            $entityType = 'account';
+            $customerId = null;
+            $vendorId = null;
+            $mobile = '';
+            $state = '';
+            $gstin = '';
+            $outstanding = 0.00;
+
+            if (isset($customerByAccName[$accKey])) {
+                $c = $customerByAccName[$accKey];
+                $entityType = 'customer';
+                $customerId = (int)$c['id'];
+                $mobile = (string)($c['mobile'] ?? '');
+                $state = (string)($c['state'] ?? '');
+                $gstin = (string)($c['gstin'] ?? '');
+                $outstanding = (float)($c['invoice_outstanding'] ?? 0.00);
+            } elseif (isset($vendorByAccName[$accKey])) {
+                $v = $vendorByAccName[$accKey];
+                $entityType = 'vendor';
+                $vendorId = (int)$v['id'];
+                $mobile = (string)($v['mobile'] ?? '');
+                $state = (string)($v['state'] ?? '');
+                $gstin = (string)($v['gstin'] ?? '');
+                $outstanding = (float)($v['bill_outstanding'] ?? 0.00);
+            }
+
+            $heads[] = [
+                'id' => (int)$a['id'],
+                'name' => $accName,
+                'group_name' => (string)($a['group_name'] ?? 'General'),
+                'category' => (string)($a['category'] ?? 'assets'),
+                'entity_type' => $entityType,
+                'customer_id' => $customerId,
+                'vendor_id' => $vendorId,
+                'mobile' => $mobile,
+                'state' => $state,
+                'gstin' => $gstin,
+                'is_cash' => (int)($a['is_cash'] ?? 0),
+                'is_bank' => (int)($a['is_bank'] ?? 0),
+                'balance' => $balanceAbs,
+                'balance_side' => $balanceSide,
+                'net_signed' => round($netSigned, 2),
+                'outstanding' => $outstanding
+            ];
+        }
+
+        usort($heads, static function (array $x, array $y): int {
+            return strcasecmp($x['name'], $y['name']);
+        });
+
+        return $heads;
+    }
+
     // ==========================================
     // 1. RECEIPTS
     // ==========================================
@@ -57,15 +182,16 @@ class VoucherController extends Controller
 
     public function createReceipt(): void
     {
+        $this->receiptModel->ensureSchema();
         $companyId = Session::getCompanyId();
         $fyId = Session::getFinancialYearId();
-        $customers = $this->customerModel->getCustomersWithOutstanding();
+        $accountHeads = $this->getAllAccountHeads($companyId);
         $cashBankAccounts = $this->accountModel->getCashAndBankAccounts();
         $nextReceiptNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'receipt');
 
         $this->view('transactions.vouchers.receipt_form', [
-            'pageTitle' => 'New Customer Receipt',
-            'customers' => $customers,
+            'pageTitle' => 'New Receipt Voucher',
+            'accountHeads' => $accountHeads,
             'cashBankAccounts' => $cashBankAccounts,
             'nextReceiptNumber' => $nextReceiptNumber,
             'companyId' => $companyId
@@ -75,17 +201,31 @@ class VoucherController extends Controller
     public function storeReceipt(): void
     {
         $this->validateCsrf();
+        $this->receiptModel->ensureSchema();
         $companyId = Session::getCompanyId();
         $fyId = Session::getFinancialYearId();
         $userId = Session::getUserId();
 
-        $customerId = (int)$this->request->input('customer_id');
+        $accountId = (int)$this->request->input('account_id', 0);
+        $customerId = $this->request->input('customer_id') ? (int)$this->request->input('customer_id') : null;
         $depositAccountId = (int)$this->request->input('deposit_account_id');
         $receiptDate = parseDateToDb($this->request->input('receipt_date')) ?: date('Y-m-d');
         $amount = (float)$this->request->input('amount', 0.00);
         $chequeNo = trim((string)$this->request->input('cheque_no', ''));
         $utrNo = trim((string)$this->request->input('utr_no', ''));
         $notes = trim((string)$this->request->input('notes', ''));
+
+        // Backward compatibility if only customer_id was submitted
+        $customer = null;
+        if ($customerId) {
+            $customer = $this->customerModel->find($customerId);
+            if (!$customer) {
+                $customerId = null;
+            }
+        }
+        if ($accountId <= 0 && $customer) {
+            $accountId = AccountingEngine::getCustomerAccountId($companyId, $customerId, $customer['name']);
+        }
 
         // Auto-determine payment mode without needing manual Payment Mode field
         $paymentMode = $this->request->input('payment_mode');
@@ -102,25 +242,53 @@ class VoucherController extends Controller
             }
         }
 
-        if ($customerId <= 0 || $depositAccountId <= 0 || $amount <= 0) {
-            $this->flash('danger', 'Please provide valid customer, deposit account, and amount.');
+        if ($accountId <= 0 || $depositAccountId <= 0 || $amount <= 0) {
+            $this->flash('danger', 'Please select a valid account head, deposit account, and amount.');
             $this->redirect('/vouchers/receipts/create');
+            return;
         }
 
-        $customer = $this->customerModel->find($customerId);
+        if ($accountId === $depositAccountId) {
+            $this->flash('danger', 'Received From account and Deposit Into account cannot be the same.');
+            $this->redirect('/vouchers/receipts/create');
+            return;
+        }
+
+        $sourceAccount = $this->accountModel->find($accountId);
+        if (!$sourceAccount) {
+            $this->flash('danger', 'Selected account head was not found.');
+            $this->redirect('/vouchers/receipts/create');
+            return;
+        }
+
         $db = Database::getInstance();
+
+        // Automatically link customer_id if the chosen account head is a Customer ledger
+        if (!$customerId && str_starts_with((string)$sourceAccount['account_name'], 'Customer - ')) {
+            $custName = trim(substr((string)$sourceAccount['account_name'], strlen('Customer - ')));
+            $matchedCustomer = $db->fetchOne(
+                "SELECT * FROM `customers` WHERE `company_id` = :comp_id AND `name` = :name AND `is_deleted` = 0 LIMIT 1",
+                ['comp_id' => $companyId, 'name' => $custName]
+            );
+            if ($matchedCustomer) {
+                $customerId = (int)$matchedCustomer['id'];
+                $customer = $matchedCustomer;
+            }
+        }
+
+        $partyName = $customer ? (string)$customer['name'] : (string)$sourceAccount['account_name'];
 
         try {
             $receiptId = $db->transaction(function(Database $db) use (
-                $companyId, $fyId, $userId, $customerId, $customer, $depositAccountId,
+                $companyId, $fyId, $userId, $customerId, $accountId, $partyName, $depositAccountId,
                 $receiptDate, $amount, $paymentMode, $chequeNo, $utrNo, $notes
             ) {
                 $receiptNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'receipt');
 
                 $sql = "INSERT INTO `receipts` 
-                    (`company_id`, `financial_year_id`, `receipt_number`, `receipt_date`, `customer_id`, `deposit_account_id`, `amount`, `payment_mode`, `cheque_no`, `utr_no`, `notes`, `status`, `created_by`) 
+                    (`company_id`, `financial_year_id`, `receipt_number`, `receipt_date`, `customer_id`, `account_id`, `deposit_account_id`, `amount`, `payment_mode`, `cheque_no`, `utr_no`, `notes`, `status`, `created_by`) 
                     VALUES 
-                    (:comp_id, :fy_id, :rnum, :rdate, :cid, :dep_acc, :amount, :pmode, :cheque, :utr, :notes, 'active', :uid)";
+                    (:comp_id, :fy_id, :rnum, :rdate, :cid, :acc_id, :dep_acc, :amount, :pmode, :cheque, :utr, :notes, 'active', :uid)";
 
                 $db->execute($sql, [
                     'comp_id' => $companyId,
@@ -128,6 +296,7 @@ class VoucherController extends Controller
                     'rnum' => $receiptNumber,
                     'rdate' => $receiptDate,
                     'cid' => $customerId,
+                    'acc_id' => $accountId,
                     'dep_acc' => $depositAccountId,
                     'amount' => $amount,
                     'pmode' => $paymentMode,
@@ -139,16 +308,15 @@ class VoucherController extends Controller
 
                 $receiptId = $db->lastInsertId();
 
-                // Double-Entry Ledger: Debit Cash/Bank, Credit Customer Account
-                $customerAccountId = AccountingEngine::getCustomerAccountId($companyId, $customerId, $customer['name']);
+                // Double-Entry Ledger: Debit Cash/Bank, Credit Selected Account Head
                 $ledgerLines = [
-                    ['account_id' => $depositAccountId, 'debit' => $amount, 'credit' => 0.00, 'narration' => "Receipt {$receiptNumber} from {$customer['name']}"],
-                    ['account_id' => $customerAccountId, 'debit' => 0.00, 'credit' => $amount, 'narration' => "Payment received {$receiptNumber}"]
+                    ['account_id' => $depositAccountId, 'debit' => $amount, 'credit' => 0.00, 'narration' => "Receipt {$receiptNumber} from {$partyName}"],
+                    ['account_id' => $accountId, 'debit' => 0.00, 'credit' => $amount, 'narration' => "Receipt {$receiptNumber} — {$partyName}"]
                 ];
 
                 AccountingEngine::postVoucher($companyId, $fyId, 'receipt', $receiptId, $receiptNumber, $receiptDate, $ledgerLines);
 
-                AuditLog::log('Receipt Created', 'Receipts', $receiptId, ['amount' => $amount, 'customer' => $customer['name']]);
+                AuditLog::log('Receipt Created', 'Receipts', $receiptId, ['amount' => $amount, 'account' => $partyName]);
                 return $receiptId;
             });
 
@@ -185,16 +353,14 @@ class VoucherController extends Controller
     {
         $companyId = Session::getCompanyId();
         $fyId = Session::getFinancialYearId();
-        $vendors = $this->vendorModel->getVendorsWithOutstanding();
+        $accountHeads = $this->getAllAccountHeads($companyId);
         $cashBankAccounts = $this->accountModel->getCashAndBankAccounts();
-        $expenseAccounts = $this->accountModel->all([], 'account_name ASC');
         $nextPaymentNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'payment');
 
         $this->view('transactions.vouchers.payment_form', [
             'pageTitle' => 'New Payment Voucher',
-            'vendors' => $vendors,
+            'accountHeads' => $accountHeads,
             'cashBankAccounts' => $cashBankAccounts,
-            'expenseAccounts' => $expenseAccounts,
             'nextPaymentNumber' => $nextPaymentNumber,
             'companyId' => $companyId
         ]);
@@ -207,14 +373,26 @@ class VoucherController extends Controller
         $fyId = Session::getFinancialYearId();
         $userId = Session::getUserId();
 
+        $accountId = (int)($this->request->input('account_id') ?: $this->request->input('expense_account_id') ?: 0);
         $vendorId = $this->request->input('vendor_id') ? (int)$this->request->input('vendor_id') : null;
-        $expenseAccountId = $this->request->input('expense_account_id') ? (int)$this->request->input('expense_account_id') : null;
         $paidFromAccountId = (int)$this->request->input('paid_from_account_id');
         $paymentDate = parseDateToDb($this->request->input('payment_date')) ?: date('Y-m-d');
         $amount = (float)$this->request->input('amount', 0.00);
         $chequeNo = trim((string)$this->request->input('cheque_no', ''));
         $utrNo = trim((string)$this->request->input('utr_no', ''));
         $notes = trim((string)$this->request->input('notes', ''));
+
+        // Backward compatibility if only vendor_id was submitted
+        $vendor = null;
+        if ($vendorId) {
+            $vendor = $this->vendorModel->find($vendorId);
+            if (!$vendor) {
+                $vendorId = null;
+            }
+        }
+        if ($accountId <= 0 && $vendor) {
+            $accountId = AccountingEngine::getVendorAccountId($companyId, $vendorId, $vendor['name']);
+        }
 
         // Auto-determine payment mode without needing manual Payment Mode field
         $paymentMode = $this->request->input('payment_mode');
@@ -231,16 +409,45 @@ class VoucherController extends Controller
             }
         }
 
-        if ((!$vendorId && !$expenseAccountId) || $paidFromAccountId <= 0 || $amount <= 0) {
-            $this->flash('danger', 'Please specify payee (vendor or expense account), payment source, and amount.');
+        if ($accountId <= 0 || $paidFromAccountId <= 0 || $amount <= 0) {
+            $this->flash('danger', 'Please select a valid account head, payment source, and amount.');
             $this->redirect('/vouchers/payments/create');
+            return;
+        }
+
+        if ($accountId === $paidFromAccountId) {
+            $this->flash('danger', 'Paid To account and Paid From account cannot be the same.');
+            $this->redirect('/vouchers/payments/create');
+            return;
+        }
+
+        $targetAccount = $this->accountModel->find($accountId);
+        if (!$targetAccount) {
+            $this->flash('danger', 'Selected account head was not found.');
+            $this->redirect('/vouchers/payments/create');
+            return;
         }
 
         $db = Database::getInstance();
 
+        // Automatically link vendor_id if the chosen account head is a Vendor ledger
+        if (!$vendorId && str_starts_with((string)$targetAccount['account_name'], 'Vendor - ')) {
+            $vendName = trim(substr((string)$targetAccount['account_name'], strlen('Vendor - ')));
+            $matchedVendor = $db->fetchOne(
+                "SELECT * FROM `vendors` WHERE `company_id` = :comp_id AND `name` = :name AND `is_deleted` = 0 LIMIT 1",
+                ['comp_id' => $companyId, 'name' => $vendName]
+            );
+            if ($matchedVendor) {
+                $vendorId = (int)$matchedVendor['id'];
+                $vendor = $matchedVendor;
+            }
+        }
+
+        $partyName = $vendor ? (string)$vendor['name'] : (string)$targetAccount['account_name'];
+
         try {
             $paymentId = $db->transaction(function(Database $db) use (
-                $companyId, $fyId, $userId, $vendorId, $expenseAccountId, $paidFromAccountId,
+                $companyId, $fyId, $userId, $vendorId, $accountId, $partyName, $paidFromAccountId,
                 $paymentDate, $amount, $paymentMode, $chequeNo, $utrNo, $notes
             ) {
                 $paymentNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'payment');
@@ -256,7 +463,7 @@ class VoucherController extends Controller
                     'pnum' => $paymentNumber,
                     'pdate' => $paymentDate,
                     'vid' => $vendorId,
-                    'exp_acc' => $expenseAccountId,
+                    'exp_acc' => $accountId,
                     'from_acc' => $paidFromAccountId,
                     'amount' => $amount,
                     'pmode' => $paymentMode,
@@ -268,26 +475,15 @@ class VoucherController extends Controller
 
                 $paymentId = $db->lastInsertId();
 
-                // Target debit account
-                if ($vendorId) {
-                    $vendor = $this->vendorModel->find($vendorId);
-                    $debitAccountId = AccountingEngine::getVendorAccountId($companyId, $vendorId, $vendor['name']);
-                    $partyName = $vendor['name'];
-                } else {
-                    $debitAccountId = $expenseAccountId;
-                    $expAcc = $this->accountModel->find($expenseAccountId);
-                    $partyName = $expAcc['account_name'];
-                }
-
-                // Double-Entry Ledger: Debit Vendor/Expense, Credit Cash/Bank
+                // Double-Entry Ledger: Debit Selected Account Head, Credit Cash/Bank
                 $ledgerLines = [
-                    ['account_id' => $debitAccountId, 'debit' => $amount, 'credit' => 0.00, 'narration' => "Payment {$paymentNumber} to {$partyName}"],
+                    ['account_id' => $accountId, 'debit' => $amount, 'credit' => 0.00, 'narration' => "Payment {$paymentNumber} to {$partyName}"],
                     ['account_id' => $paidFromAccountId, 'debit' => 0.00, 'credit' => $amount, 'narration' => "Paid via {$paymentNumber}"]
                 ];
 
                 AccountingEngine::postVoucher($companyId, $fyId, 'payment', $paymentId, $paymentNumber, $paymentDate, $ledgerLines);
 
-                AuditLog::log('Payment Created', 'Payments', $paymentId, ['amount' => $amount, 'party' => $partyName]);
+                AuditLog::log('Payment Created', 'Payments', $paymentId, ['amount' => $amount, 'account' => $partyName]);
                 return $paymentId;
             });
 

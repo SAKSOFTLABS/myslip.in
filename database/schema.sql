@@ -604,7 +604,8 @@ CREATE TABLE `receipts` (
     `financial_year_id` INT UNSIGNED NOT NULL,
     `receipt_number` VARCHAR(50) NOT NULL,
     `receipt_date` DATE NOT NULL,
-    `customer_id` INT UNSIGNED NOT NULL,
+    `customer_id` INT UNSIGNED NULL DEFAULT NULL,
+    `account_id` INT UNSIGNED NULL DEFAULT NULL,
     `deposit_account_id` INT UNSIGNED NOT NULL, -- Cash / Bank account
     `amount` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
     `payment_mode` ENUM('cash', 'bank', 'upi', 'cheque', 'neft_rtgs', 'other') NOT NULL DEFAULT 'cash',
@@ -616,6 +617,7 @@ CREATE TABLE `receipts` (
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY `uk_comp_rec` (`company_id`, `financial_year_id`, `receipt_number`),
     INDEX `idx_rec_comp_date` (`company_id`, `receipt_date`),
+    INDEX `idx_rec_acc` (`account_id`),
     CONSTRAINT `fk_rec_comp` FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`) ON DELETE CASCADE,
     CONSTRAINT `fk_rec_fy` FOREIGN KEY (`financial_year_id`) REFERENCES `financial_years` (`id`) ON DELETE RESTRICT,
     CONSTRAINT `fk_rec_cust` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`) ON DELETE RESTRICT,

@@ -1,7 +1,7 @@
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
         <h4 class="fw-bold mb-1"><i class="bi bi-credit-card-2-back me-2 text-primary"></i> Payment Vouchers</h4>
-        <p class="text-muted small mb-0">Record outward payments to suppliers or expense accounts</p>
+        <p class="text-muted small mb-0">Record outward payments to any account head and update cash/bank ledgers</p>
     </div>
     <a href="<?= url('/vouchers/payments/create') ?>" class="btn btn-primary-custom shadow-sm">
         <i class="bi bi-plus-lg me-1"></i> New Payment Entry

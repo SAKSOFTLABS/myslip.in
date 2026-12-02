@@ -154,19 +154,27 @@ class AccountController extends Controller
             $reasons[] = "{$txCount} General Ledger Posting(s)";
         }
 
-        // 2. Check Receipts (deposit account)
-        $recCount = (int)$db->fetchValue(
-            "SELECT COUNT(*) FROM `receipts` WHERE `deposit_account_id` = :id AND `company_id` = :comp_id",
-            ['id' => $id, 'comp_id' => $companyId]
-        );
+        // 2. Check Receipts (deposit or source account)
+        $hasReceiptAccCol = (bool)$db->fetchOne("SHOW COLUMNS FROM `receipts` LIKE 'account_id'");
+        if ($hasReceiptAccCol) {
+            $recCount = (int)$db->fetchValue(
+                "SELECT COUNT(*) FROM `receipts` WHERE (`deposit_account_id` = :id1 OR `account_id` = :id2) AND `company_id` = :comp_id",
+                ['id1' => $id, 'id2' => $id, 'comp_id' => $companyId]
+            );
+        } else {
+            $recCount = (int)$db->fetchValue(
+                "SELECT COUNT(*) FROM `receipts` WHERE `deposit_account_id` = :id AND `company_id` = :comp_id",
+                ['id' => $id, 'comp_id' => $companyId]
+            );
+        }
         if ($recCount > 0) {
             $reasons[] = "{$recCount} Payment Receipt(s)";
         }
 
-        // 3. Check Payments (paid from account)
+        // 3. Check Payments (paid from or paid to account)
         $payCount = (int)$db->fetchValue(
-            "SELECT COUNT(*) FROM `payments` WHERE `paid_from_account_id` = :id AND `company_id` = :comp_id",
-            ['id' => $id, 'comp_id' => $companyId]
+            "SELECT COUNT(*) FROM `payments` WHERE (`paid_from_account_id` = :id1 OR `expense_account_id` = :id2) AND `company_id` = :comp_id",
+            ['id1' => $id, 'id2' => $id, 'comp_id' => $companyId]
         );
         if ($payCount > 0) {
             $reasons[] = "{$payCount} Payment Voucher(s)";
