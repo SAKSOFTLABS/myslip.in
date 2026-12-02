@@ -81,6 +81,7 @@ Router::get('/vendors/ledger/{id}', 'VendorController@ledger', $saasMiddlewares)
 Router::get('/accounts', 'AccountController@index', $saasMiddlewares);
 Router::get('/accounts/create', 'AccountController@create', $saasMiddlewares);
 Router::post('/accounts/store', 'AccountController@store', $saasMiddlewares);
+Router::post('/accounts/quick-store', 'AccountController@quickStore', $saasMiddlewares);
 Router::get('/accounts/edit/{id}', 'AccountController@edit', $saasMiddlewares);
 Router::post('/accounts/update/{id}', 'AccountController@update', $saasMiddlewares);
 Router::get('/accounts/delete/{id}', 'AccountController@delete', $saasMiddlewares);

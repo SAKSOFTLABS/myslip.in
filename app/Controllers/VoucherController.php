@@ -10,6 +10,7 @@ use App\Models\Journal;
 use App\Models\Customer;
 use App\Models\Vendor;
 use App\Models\Account;
+use App\Models\AccountGroup;
 use App\Models\AuditLog;
 use App\Services\AccountingEngine;
 use App\Services\NumberingEngine;
@@ -23,6 +24,7 @@ class VoucherController extends Controller
     private Customer $customerModel;
     private Vendor $vendorModel;
     private Account $accountModel;
+    private AccountGroup $accountGroupModel;
 
     public function __construct()
     {
@@ -33,6 +35,7 @@ class VoucherController extends Controller
         $this->customerModel = new Customer();
         $this->vendorModel = new Vendor();
         $this->accountModel = new Account();
+        $this->accountGroupModel = new AccountGroup();
     }
 
     /**
@@ -187,12 +190,14 @@ class VoucherController extends Controller
         $fyId = Session::getFinancialYearId();
         $accountHeads = $this->getAllAccountHeads($companyId);
         $cashBankAccounts = $this->accountModel->getCashAndBankAccounts();
+        $accountGroups = $this->accountGroupModel->getGroups($companyId);
         $nextReceiptNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'receipt');
 
         $this->view('transactions.vouchers.receipt_form', [
             'pageTitle' => 'New Receipt Voucher',
             'accountHeads' => $accountHeads,
             'cashBankAccounts' => $cashBankAccounts,
+            'accountGroups' => $accountGroups,
             'nextReceiptNumber' => $nextReceiptNumber,
             'companyId' => $companyId
         ]);
@@ -355,12 +360,14 @@ class VoucherController extends Controller
         $fyId = Session::getFinancialYearId();
         $accountHeads = $this->getAllAccountHeads($companyId);
         $cashBankAccounts = $this->accountModel->getCashAndBankAccounts();
+        $accountGroups = $this->accountGroupModel->getGroups($companyId);
         $nextPaymentNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'payment');
 
         $this->view('transactions.vouchers.payment_form', [
             'pageTitle' => 'New Payment Voucher',
             'accountHeads' => $accountHeads,
             'cashBankAccounts' => $cashBankAccounts,
+            'accountGroups' => $accountGroups,
             'nextPaymentNumber' => $nextPaymentNumber,
             'companyId' => $companyId
         ]);

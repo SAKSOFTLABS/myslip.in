@@ -26,9 +26,9 @@
                 <div class="col-md-5">
                     <div class="d-flex justify-content-between align-items-center mb-1">
                         <label class="form-label fw-semibold small mb-0" for="accountSearchInput">Paid To (Account Head) <span class="text-danger">*</span></label>
-                        <a href="<?= url('/accounts/create') ?>" class="btn btn-xs btn-outline-primary py-0 px-2 fw-semibold rounded-pill text-decoration-none" title="Add New Ledger Account">
+                        <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 fw-semibold rounded-pill" data-bs-toggle="modal" data-bs-target="#quickAccountModal" title="Add New Ledger Account">
                             <i class="bi bi-plus-circle-fill text-primary me-1"></i> New Account
-                        </a>
+                        </button>
                     </div>
 
                     <div class="type-select-wrapper position-relative">
@@ -46,9 +46,9 @@
                             <button type="button" class="btn btn-outline-secondary btn-clear-selection d-none" id="btnClearAccount" title="Clear account">
                                 <i class="bi bi-x-lg"></i>
                             </button>
-                            <a href="<?= url('/accounts/create') ?>" class="btn btn-primary fw-bold px-2 d-flex align-items-center" title="New Account">
+                            <button type="button" class="btn btn-primary fw-bold px-2" data-bs-toggle="modal" data-bs-target="#quickAccountModal" title="New Account">
                                 <i class="bi bi-plus-lg"></i>
-                            </a>
+                            </button>
                         </div>
                         <div class="type-select-dropdown shadow-lg rounded-2 border d-none" id="accountDropdownList"></div>
                     </div>
@@ -332,8 +332,10 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     });
 
-    // F8 or Ctrl+Enter to save payment
+    // F8 or Ctrl+Enter to save payment (only when Quick Account modal is closed)
     document.addEventListener('keydown', function(e) {
+        const quickModal = document.getElementById('quickAccountModal');
+        if (quickModal && quickModal.classList.contains('show')) return;
         if (e.key === 'F8' || (e.ctrlKey && e.key === 'Enter')) {
             e.preventDefault();
             document.getElementById('paymentVoucherForm')?.requestSubmit();
@@ -341,3 +343,12 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 </script>
+
+<?php
+\App\Core\View::partial('transactions.vouchers._quick_account_modal', [
+    'modalAccent' => 'primary',
+    'cashBankSelectId' => 'paidFromAccountId',
+    'accountGroups' => $accountGroups ?? [],
+    'companyId' => $companyId ?? \App\Core\Session::getCompanyId()
+]);
+?>

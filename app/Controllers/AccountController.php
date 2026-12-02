@@ -3,6 +3,7 @@ namespace App\Controllers;
 
 use App\Core\Controller;
 use App\Core\Session;
+use App\Core\Security;
 use App\Core\Database;
 use App\Models\Account;
 use App\Models\AccountGroup;
@@ -77,6 +78,112 @@ class AccountController extends Controller
         AuditLog::log('Account Created', 'Accounts', $accId);
         $this->flash('success', "Account [{$accountName}] created successfully.");
         $this->redirect('/accounts');
+    }
+
+    public function quickStore(): void
+    {
+        $token = $this->request->input('_token');
+        if (!Security::validateCsrfToken($token)) {
+            $this->jsonError('Invalid or expired security token. Please refresh the page.');
+            return;
+        }
+
+        $companyId = Session::getCompanyId() ?: (int)$this->request->input('company_id');
+        $db = Database::getInstance();
+        if (!$companyId || !$db->fetchOne("SELECT id FROM `companies` WHERE id = :id LIMIT 1", ['id' => $companyId])) {
+            $userId = Session::getUserId();
+            $comp = $db->fetchOne(
+                "SELECT c.* FROM `companies` c JOIN `company_users` cu ON c.id = cu.company_id WHERE cu.user_id = :uid AND cu.status = 'active' ORDER BY c.id ASC LIMIT 1",
+                ['uid' => $userId]
+            ) ?: $db->fetchOne("SELECT * FROM `companies` ORDER BY id ASC LIMIT 1");
+
+            if ($comp) {
+                $fy = $db->fetchOne("SELECT * FROM `financial_years` WHERE `company_id` = :cid AND `is_current` = 1 LIMIT 1", ['cid' => $comp['id']]);
+                Session::setTenant($comp, $fy, 1);
+                $companyId = (int)$comp['id'];
+            } else {
+                $this->jsonError('No active company found. Please create or select a company first.');
+                return;
+            }
+        }
+
+        $accountName = trim((string)$this->request->input('account_name', ''));
+        $groupId = (int)$this->request->input('group_id', 0);
+        $openingBalance = (float)$this->request->input('opening_balance', 0.00);
+        $balanceType = strtoupper(trim((string)$this->request->input('balance_type', 'DR')));
+        if (!in_array($balanceType, ['DR', 'CR'], true)) {
+            $balanceType = 'DR';
+        }
+        $isBank = (int)$this->request->input('is_bank', 0) ? 1 : 0;
+        $isCash = (int)$this->request->input('is_cash', 0) ? 1 : 0;
+        $bankAccountNo = trim((string)$this->request->input('bank_account_no', ''));
+        $bankIfsc = strtoupper(trim((string)$this->request->input('bank_ifsc', '')));
+
+        if ($accountName === '' || $groupId <= 0) {
+            $this->jsonError('Account Name and Account Group are required.');
+            return;
+        }
+
+        $group = $db->fetchOne(
+            "SELECT * FROM `account_groups` WHERE `id` = :gid AND (`company_id` = :comp_id OR `company_id` IS NULL) LIMIT 1",
+            ['gid' => $groupId, 'comp_id' => $companyId]
+        );
+        if (!$group) {
+            $this->jsonError('Selected Account Group is invalid.');
+            return;
+        }
+
+        $existing = $db->fetchOne(
+            "SELECT id FROM `accounts` WHERE `company_id` = :comp_id AND LOWER(`account_name`) = LOWER(:name) AND `is_deleted` = 0 LIMIT 1",
+            ['comp_id' => $companyId, 'name' => $accountName]
+        );
+        if ($existing) {
+            $this->jsonError("An account named [{$accountName}] already exists.");
+            return;
+        }
+
+        try {
+            $accId = $this->accountModel->create([
+                'company_id' => $companyId,
+                'group_id' => $groupId,
+                'account_name' => $accountName,
+                'opening_balance' => $openingBalance,
+                'balance_type' => $balanceType,
+                'is_bank' => $isBank,
+                'is_cash' => $isCash,
+                'bank_account_no' => $bankAccountNo ?: null,
+                'bank_ifsc' => $bankIfsc ?: null,
+                'is_system' => 0,
+                'status' => 'active'
+            ]);
+
+            AuditLog::log('Account Created (Quick Shortcut)', 'Accounts', $accId);
+
+            $openingSigned = ($balanceType === 'DR') ? $openingBalance : -$openingBalance;
+            $accountPayload = [
+                'id' => (int)$accId,
+                'name' => $accountName,
+                'group_name' => (string)($group['name'] ?? 'General'),
+                'category' => (string)($group['category'] ?? 'assets'),
+                'entity_type' => 'account',
+                'customer_id' => null,
+                'vendor_id' => null,
+                'mobile' => '',
+                'state' => '',
+                'gstin' => '',
+                'is_cash' => $isCash,
+                'is_bank' => $isBank,
+                'balance' => round(abs($openingSigned), 2),
+                'balance_side' => ($openingSigned >= 0) ? 'DR' : 'CR',
+                'net_signed' => round($openingSigned, 2),
+                'outstanding' => 0.00
+            ];
+
+            $this->jsonSuccess("Account [{$accountName}] created successfully.", $accountPayload);
+        } catch (\Throwable $e) {
+            error_log("Failed to quick create account: " . $e->getMessage());
+            $this->jsonError('Failed to create account: ' . $e->getMessage());
+        }
     }
 
     public function edit(int $id): void
