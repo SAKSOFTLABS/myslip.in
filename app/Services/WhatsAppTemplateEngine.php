@@ -22,6 +22,8 @@ class WhatsAppTemplateEngine
             . "• *Invoice Total:* {{invoice_total}}\n"
             . "• *Paid Amount:* {{paid_amount}}\n"
             . "• *Balance Amount:* {{balance_amount}}\n\n"
+            . "*View / Print Invoice:*\n"
+            . "{{invoice_link}}\n\n"
             . "For any queries, contact us at {{company_phone}}.\n"
             . "{{company_address}}\n\n"
             . "Best regards,\n"
@@ -107,6 +109,14 @@ class WhatsAppTemplateEngine
                         'icon' => 'bi-hourglass-split',
                         'description' => 'Automatically inserts the remaining balance due.',
                         'sample' => formatCurrency(450.00)
+                    ],
+                    [
+                        'key' => 'invoice_link',
+                        'token' => '{{invoice_link}}',
+                        'label' => 'Invoice Link',
+                        'icon' => 'bi-link-45deg',
+                        'description' => 'Automatically inserts the online link to view or print the invoice.',
+                        'sample' => full_url('/invoices/view/103?token=a5e877f777929f71')
                     ],
                 ],
             ],
@@ -195,6 +205,12 @@ class WhatsAppTemplateEngine
         $companyPhone = trim((string)($company['mobile'] ?? ''));
         $companyAddress = self::formatCompanyAddress($company);
 
+        $invoiceLink = trim((string)$publicInvoiceUrl);
+        if ($invoiceLink === '' && !empty($sale['id']) && !empty($sale['invoice_number'])) {
+            $token = substr(hash('sha256', $sale['id'] . $sale['invoice_number'] . ($sale['created_at'] ?? 'myslip')), 0, 16);
+            $invoiceLink = full_url('/invoices/view/' . $sale['id'] . '?token=' . $token);
+        }
+
         $replacements = [
             '{{customer_name}}' => trim((string)($sale['customer_name'] ?? 'Customer')),
             '{{customer_mobile}}' => trim((string)($sale['customer_mobile'] ?? '')),
@@ -203,6 +219,7 @@ class WhatsAppTemplateEngine
             '{{invoice_total}}' => formatCurrency($sale['grand_total'] ?? 0),
             '{{paid_amount}}' => formatCurrency($sale['paid_amount'] ?? 0),
             '{{balance_amount}}' => formatCurrency($sale['balance_amount'] ?? 0),
+            '{{invoice_link}}' => $invoiceLink,
             '{{company_name}}' => $companyName,
             '{{company_phone}}' => $companyPhone,
             '{{company_address}}' => $companyAddress,
@@ -214,11 +231,6 @@ class WhatsAppTemplateEngine
         $rendered = preg_replace("/\r\n|\r/", "\n", $rendered);
         $rendered = preg_replace("/\n{3,}/", "\n\n", $rendered);
         $rendered = trim($rendered);
-
-        // Append online invoice link if provided and not already included
-        if (!empty($publicInvoiceUrl) && !str_contains($rendered, $publicInvoiceUrl)) {
-            $rendered .= "\n\n*View / Print Bill Online:*\n" . $publicInvoiceUrl;
-        }
 
         return $rendered;
     }

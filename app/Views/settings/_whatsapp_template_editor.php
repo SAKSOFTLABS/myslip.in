@@ -227,6 +227,11 @@ $waCompanyDisplayName = trim((string)($company['company_name'] ?? \App\Core\Sess
     border-radius: 4px;
     animation: waPreviewFlash 1.4s ease forwards;
 }
+.wa-preview-link {
+    color: #027eb5;
+    text-decoration: underline;
+    word-break: break-all;
+}
 @keyframes waPreviewFlash {
     0% { background: #4ade80; color: #052e16; }
     65% { background: #bbf7d0; color: #14532d; }
@@ -392,10 +397,11 @@ $waCompanyDisplayName = trim((string)($company['company_name'] ?? \App\Core\Sess
             safe = safe.split(escapedToken).join(replacement);
         });
 
-        // 3. Apply safe WhatsApp inline formatting (*bold*, _italic_, ~strike~)
+        // 3. Apply safe WhatsApp inline formatting (*bold*, _italic_, ~strike~) and style URLs
         safe = safe.replace(/\*([^\*\n]+)\*/g, '<strong>$1</strong>');
         safe = safe.replace(/(^|[\s(])_([^_\n]+)_(?=$|[\s.,!?:;)])/g, '$1<em>$2</em>');
         safe = safe.replace(/~([^~\n]+)~/g, '<del>$1</del>');
+        safe = safe.replace(/(https?:\/\/[^\s<]+)/g, '<span class="wa-preview-link">$1</span>');
 
         return safe;
     }
