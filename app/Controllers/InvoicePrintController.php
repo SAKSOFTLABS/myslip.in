@@ -11,6 +11,7 @@ use App\Models\InvoiceSetting;
 use App\Models\CompanyBillSetting;
 use App\Models\BillTemplate;
 use App\Services\BillTemplateEngine;
+use App\Services\WhatsAppTemplateEngine;
 
 class InvoicePrintController extends Controller
 {
@@ -88,6 +89,12 @@ class InvoicePrintController extends Controller
 
         $token = substr(hash('sha256', $sale['id'] . $sale['invoice_number'] . ($sale['created_at'] ?? 'myslip')), 0, 16);
         $publicInvoiceUrl = full_url('/invoices/view/' . $sale['id'] . '?token=' . $token);
+        $whatsappMessage = WhatsAppTemplateEngine::renderForInvoice(
+            $settings['whatsapp_message_template'] ?? null,
+            $sale,
+            $company,
+            $publicInvoiceUrl
+        );
 
         $this->view($viewFile, [
             'pageTitle' => 'Invoice ' . $sale['invoice_number'],
@@ -99,7 +106,8 @@ class InvoicePrintController extends Controller
             'isPreview' => false,
             'isPublicView' => false,
             'customerMobile' => $sale['customer_mobile'] ?? '',
-            'publicInvoiceUrl' => $publicInvoiceUrl
+            'publicInvoiceUrl' => $publicInvoiceUrl,
+            'whatsappMessage' => $whatsappMessage
         ], 'print');
     }
 

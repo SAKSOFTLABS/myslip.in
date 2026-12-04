@@ -1,5 +1,5 @@
 <div class="row justify-content-center">
-    <div class="col-lg-9">
+    <div class="col-xl-11">
         <div class="alert alert-primary d-flex align-items-center justify-content-between p-3 mb-4 rounded-3 shadow-sm">
             <div class="d-flex align-items-center gap-2">
                 <i class="bi bi-palette-fill fs-4 text-primary"></i>
@@ -71,6 +71,31 @@
                     <div class="mb-4">
                         <label class="form-label fw-semibold small">Thermal Receipt Footer Note</label>
                         <input type="text" name="thermal_footer_note" class="form-control form-control-sm" value="<?= e($settings['thermal_footer_note'] ?? 'Thank you for your visit! Please visit again.') ?>">
+                    </div>
+
+                    <!-- WhatsApp Invoice Message Template Editor -->
+                    <div class="border-top pt-4 mt-4 mb-4">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                            <div>
+                                <h6 class="fw-bold text-dark mb-0">
+                                    <i class="bi bi-whatsapp text-success me-1"></i> WhatsApp Invoice Message Template
+                                </h6>
+                                <div class="text-muted small">Customize the message sent when sharing invoices on WhatsApp.</div>
+                            </div>
+                            <a href="<?= url('/settings/whatsapp-template') ?>" class="btn btn-xs btn-outline-success py-0 px-2 fw-semibold">
+                                <i class="bi bi-arrows-fullscreen me-1"></i> Open Full Editor
+                            </a>
+                        </div>
+
+                        <?php
+                        \App\Core\View::partial('settings._whatsapp_template_editor', [
+                            'company' => $company ?? null,
+                            'settings' => $settings ?? [],
+                            'variableCategories' => $variableCategories ?? [],
+                            'sampleMap' => $sampleMap ?? [],
+                            'defaultWhatsappTemplate' => $defaultWhatsappTemplate ?? ''
+                        ]);
+                        ?>
                     </div>
 
                     <div class="d-flex justify-content-end gap-2">

@@ -216,6 +216,8 @@ Router::get('/settings/company', 'SettingsController@company', $saasMiddlewares)
 Router::post('/settings/company/update', 'SettingsController@updateCompany', $saasMiddlewares);
 Router::get('/settings/invoice', 'SettingsController@invoice', $saasMiddlewares);
 Router::post('/settings/invoice/update', 'SettingsController@updateInvoice', $saasMiddlewares);
+Router::get('/settings/whatsapp-template', 'SettingsController@whatsappTemplate', $saasMiddlewares);
+Router::post('/settings/whatsapp-template/update', 'SettingsController@updateWhatsappTemplate', $saasMiddlewares);
 Router::get('/settings/users', 'SettingsController@users', $saasMiddlewares);
 Router::get('/settings/backup', 'BackupController@index', $saasMiddlewares);
 Router::get('/settings/backup/download', 'BackupController@download', $saasMiddlewares);

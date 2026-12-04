@@ -21,7 +21,7 @@
         <a href="<?= url('/invoices/print/' . $sale['id']) ?>" class="btn btn-dark" target="_blank">
             <i class="bi bi-printer me-1"></i> Print / PDF
         </a>
-        <a href="https://api.whatsapp.com/send?phone=91<?= e($sale['customer_mobile']) ?>&text=<?= urlencode("Hello " . $sale['customer_name'] . ", please find your Invoice " . $sale['invoice_number'] . " for amount " . formatCurrency($sale['grand_total']) . ". Thank you!") ?>" target="_blank" class="btn btn-success">
+        <a href="https://api.whatsapp.com/send?phone=91<?= e(preg_replace('/[^0-9]/', '', (string)($sale['customer_mobile'] ?? ''))) ?>&text=<?= rawurlencode($whatsappMessage ?? ("Hello " . $sale['customer_name'] . ", please find your Invoice " . $sale['invoice_number'] . " for amount " . formatCurrency($sale['grand_total']) . ". Thank you!")) ?>" target="_blank" class="btn btn-success">
             <i class="bi bi-whatsapp me-1"></i> WhatsApp
         </a>
         <?php if ($sale['status'] === 'active'): ?>

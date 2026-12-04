@@ -545,6 +545,12 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
                             <span class="submenu-title">Bill Designs</span>
                         </a>
                     </li>
+                    <li class="submenu-item <?= str_starts_with($path, '/settings/whatsapp-template') ? 'active' : '' ?>">
+                        <a href="<?= url('/settings/whatsapp-template') ?>" class="submenu-link">
+                            <i class="bi bi-whatsapp submenu-icon text-success"></i>
+                            <span class="submenu-title">WhatsApp Template</span>
+                        </a>
+                    </li>
                     <li class="submenu-item <?= str_starts_with($path, '/subscription') ? 'active' : '' ?>">
                         <a href="<?= url('/subscription/plans') ?>" class="submenu-link">
                             <i class="bi bi-award submenu-icon"></i>

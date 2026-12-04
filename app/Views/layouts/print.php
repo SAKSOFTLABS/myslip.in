@@ -401,6 +401,11 @@ function confirmWhatsAppShare() {
 }
 
 function buildWhatsAppMessage() {
+    const preRendered = <?= json_encode($whatsappMessage ?? '') ?>;
+    if (preRendered && preRendered.trim() !== '') {
+        return preRendered;
+    }
+
     const companyName = <?= json_encode($company['company_name'] ?? 'MYSLIP') ?>;
     const customerName = <?= json_encode($sale['customer_name'] ?? 'Customer') ?>;
     const invNumber = <?= json_encode($sale['invoice_number'] ?? '') ?>;

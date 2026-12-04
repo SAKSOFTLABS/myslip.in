@@ -13,6 +13,7 @@ use App\Models\ItemGroup;
 use App\Models\AuditLog;
 use App\Models\OpeningStockEntry;
 use App\Services\StockEngine;
+use App\Services\WhatsAppTemplateEngine;
 
 class SettingsController extends Controller
 {
@@ -214,11 +215,16 @@ class SettingsController extends Controller
     public function invoice(): void
     {
         $companyId = Session::getCompanyId();
+        $company = $this->companyModel->find($companyId);
         $settings = $this->invoiceSettingModel->getSettingsForCompany($companyId);
 
         $this->view('settings.invoice', [
             'pageTitle' => 'Invoice Customization & Print Settings',
-            'settings' => $settings
+            'company' => $company,
+            'settings' => $settings,
+            'variableCategories' => WhatsAppTemplateEngine::getVariableCategories($company),
+            'sampleMap' => WhatsAppTemplateEngine::getSampleMap($company),
+            'defaultWhatsappTemplate' => WhatsAppTemplateEngine::getDefaultTemplate()
         ]);
     }
 
@@ -226,6 +232,7 @@ class SettingsController extends Controller
     {
         $this->validateCsrf();
         $companyId = Session::getCompanyId();
+        $this->invoiceSettingModel->ensureSchema();
 
         $defaultFormat = $this->request->input('default_format', 'a4');
         $primaryColor = $this->request->input('primary_color', '#1e3a8a');
@@ -235,38 +242,92 @@ class SettingsController extends Controller
         $thermalFooter = trim($this->request->input('thermal_footer_note', ''));
         $showBank = (int)$this->request->input('show_bank_details', 0);
         $showUpi = (int)$this->request->input('show_upi_qr', 0);
+        $whatsappTemplate = $this->request->input('whatsapp_message_template');
+
+        $payload = [
+            'default_format' => $defaultFormat,
+            'primary_color' => $primaryColor,
+            'terms_conditions' => $terms,
+            'declaration' => $declaration,
+            'signature_label' => $signatureLabel,
+            'thermal_footer_note' => $thermalFooter,
+            'show_bank_details' => $showBank,
+            'show_upi_qr' => $showUpi
+        ];
+        if ($whatsappTemplate !== null) {
+            $payload['whatsapp_message_template'] = trim((string)$whatsappTemplate) ?: WhatsAppTemplateEngine::getDefaultTemplate();
+        }
+
+        $db = Database::getInstance();
+        $exists = $db->fetchOne("SELECT id FROM `invoice_settings` WHERE `company_id` = :comp_id", ['comp_id' => $companyId]);
+
+        if ($exists) {
+            $this->invoiceSettingModel->update($exists['id'], $payload);
+        } else {
+            $payload['company_id'] = $companyId;
+            $this->invoiceSettingModel->create($payload);
+        }
+
+        AuditLog::log('Invoice Settings Updated', 'Settings', $companyId);
+        $this->flash('success', 'Invoice layout and printing settings updated.');
+        $this->redirect('/settings/invoice');
+    }
+
+    public function whatsappTemplate(): void
+    {
+        $companyId = Session::getCompanyId();
+        $company = $this->companyModel->find($companyId);
+        $settings = $this->invoiceSettingModel->getSettingsForCompany($companyId);
+
+        $this->view('settings.whatsapp_template', [
+            'pageTitle' => 'WhatsApp Invoice Message Template',
+            'company' => $company,
+            'settings' => $settings,
+            'variableCategories' => WhatsAppTemplateEngine::getVariableCategories($company),
+            'sampleMap' => WhatsAppTemplateEngine::getSampleMap($company),
+            'defaultWhatsappTemplate' => WhatsAppTemplateEngine::getDefaultTemplate()
+        ]);
+    }
+
+    public function updateWhatsappTemplate(): void
+    {
+        $this->validateCsrf();
+        $companyId = Session::getCompanyId();
+        $this->invoiceSettingModel->ensureSchema();
+
+        $template = trim((string)$this->request->input('whatsapp_message_template', ''));
+        if ($template === '') {
+            $this->flash('danger', 'WhatsApp message template cannot be empty.');
+            $this->redirect('/settings/whatsapp-template');
+            return;
+        }
 
         $db = Database::getInstance();
         $exists = $db->fetchOne("SELECT id FROM `invoice_settings` WHERE `company_id` = :comp_id", ['comp_id' => $companyId]);
 
         if ($exists) {
             $this->invoiceSettingModel->update($exists['id'], [
-                'default_format' => $defaultFormat,
-                'primary_color' => $primaryColor,
-                'terms_conditions' => $terms,
-                'declaration' => $declaration,
-                'signature_label' => $signatureLabel,
-                'thermal_footer_note' => $thermalFooter,
-                'show_bank_details' => $showBank,
-                'show_upi_qr' => $showUpi
+                'whatsapp_message_template' => $template
             ]);
         } else {
+            $defaults = $this->invoiceSettingModel->getSettingsForCompany($companyId);
             $this->invoiceSettingModel->create([
                 'company_id' => $companyId,
-                'default_format' => $defaultFormat,
-                'primary_color' => $primaryColor,
-                'terms_conditions' => $terms,
-                'declaration' => $declaration,
-                'signature_label' => $signatureLabel,
-                'thermal_footer_note' => $thermalFooter,
-                'show_bank_details' => $showBank,
-                'show_upi_qr' => $showUpi
+                'default_format' => $defaults['default_format'] ?? 'a4',
+                'primary_color' => $defaults['primary_color'] ?? '#1e3a8a',
+                'terms_conditions' => $defaults['terms_conditions'] ?? '',
+                'declaration' => $defaults['declaration'] ?? '',
+                'signature_label' => $defaults['signature_label'] ?? 'Authorized Signatory',
+                'thermal_footer_note' => $defaults['thermal_footer_note'] ?? 'Thank you for your business!',
+                'show_bank_details' => (int)($defaults['show_bank_details'] ?? 1),
+                'show_upi_qr' => (int)($defaults['show_upi_qr'] ?? 1),
+                'whatsapp_message_template' => $template
             ]);
         }
 
-        AuditLog::log('Invoice Settings Updated', 'Settings', $companyId);
-        $this->flash('success', 'Invoice layout and printing settings updated.');
-        $this->redirect('/settings/invoice');
+        AuditLog::log('WhatsApp Invoice Template Updated', 'Settings', $companyId);
+        $this->flash('success', 'WhatsApp invoice message template saved successfully.');
+        $this->redirect('/settings/whatsapp-template');
     }
 
     public function users(): void

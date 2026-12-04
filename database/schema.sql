@@ -792,6 +792,7 @@ CREATE TABLE `invoice_settings` (
     `print_copies` TINYINT NOT NULL DEFAULT 1,
     `primary_color` VARCHAR(20) NOT NULL DEFAULT '#1e3a8a',
     `thermal_footer_note` VARCHAR(255) NOT NULL DEFAULT 'Thank you for your business!',
+    `whatsapp_message_template` TEXT NULL,
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT `fk_is_comp` FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`) ON DELETE CASCADE

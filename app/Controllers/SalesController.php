@@ -10,11 +10,14 @@ use App\Models\Customer;
 use App\Models\Item;
 use App\Models\ItemGroup;
 use App\Models\Unit;
+use App\Models\Company;
+use App\Models\InvoiceSetting;
 use App\Models\AuditLog;
 use App\Services\GstEngine;
 use App\Services\StockEngine;
 use App\Services\AccountingEngine;
 use App\Services\NumberingEngine;
+use App\Services\WhatsAppTemplateEngine;
 use Exception;
 
 class SalesController extends Controller
@@ -341,15 +344,36 @@ class SalesController extends Controller
 
     public function viewInvoice(int $id): void
     {
+        $companyId = Session::getCompanyId();
         $sale = $this->saleModel->getSaleWithItems($id);
         if (!$sale) {
             $this->flash('danger', 'Invoice not found.');
             $this->redirect('/sales');
+            return;
         }
+
+        if (empty($sale['customer_mobile']) && !empty($sale['customer_id'])) {
+            $customer = $this->customerModel->find((int)$sale['customer_id']);
+            if ($customer && !empty($customer['mobile'])) {
+                $sale['customer_mobile'] = $customer['mobile'];
+            }
+        }
+
+        $company = (new Company())->find($companyId);
+        $invoiceSettings = (new InvoiceSetting())->getSettingsForCompany($companyId);
+        $token = substr(hash('sha256', $sale['id'] . $sale['invoice_number'] . ($sale['created_at'] ?? 'myslip')), 0, 16);
+        $publicInvoiceUrl = full_url('/invoices/view/' . $sale['id'] . '?token=' . $token);
+        $whatsappMessage = WhatsAppTemplateEngine::renderForInvoice(
+            $invoiceSettings['whatsapp_message_template'] ?? null,
+            $sale,
+            $company,
+            $publicInvoiceUrl
+        );
 
         $this->view('transactions.sales.view', [
             'pageTitle' => 'Invoice ' . $sale['invoice_number'],
-            'sale' => $sale
+            'sale' => $sale,
+            'whatsappMessage' => $whatsappMessage
         ]);
     }
 
