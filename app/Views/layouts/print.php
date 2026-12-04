@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
+    <meta name="viewport" content="width=1024, user-scalable=yes">
     <title><?= isset($pageTitle) ? e($pageTitle) : 'Invoice Print' ?> — MYSLIP.IN</title>
     
     <!-- Favicon & Touch Icons -->
@@ -47,6 +47,9 @@
         .print-preview-wrapper,
         .invoice-scaler-container,
         .invoice-box-wrapper {
+            position: static !important;
+            top: auto !important;
+            left: auto !important;
             padding: 0 !important;
             margin: 0 !important;
             background: transparent !important;
@@ -179,7 +182,7 @@
 </head>
 <body class="print-preview-body">
 
-<div class="no-print bg-dark text-white p-2 p-md-3 d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom border-secondary" style="width: 100%; box-sizing: border-box;">
+<div class="no-print bg-dark text-white p-3 d-flex justify-content-between align-items-center gap-2 border-bottom border-secondary" style="width: 100%; min-width: 1024px; box-sizing: border-box;">
     <div class="d-flex align-items-center gap-2">
         <?php if (!empty($isPublicView)): ?>
             <span class="fw-bold fs-6 text-white d-inline-flex align-items-center">
@@ -187,23 +190,19 @@
             </span>
         <?php else: ?>
             <a href="<?= url('/sales') ?>" class="btn btn-sm btn-outline-light me-1">
-                <i class="bi bi-arrow-left me-1"></i> <span class="d-none d-sm-inline">Back to Invoices</span><span class="d-inline d-sm-none">Back</span>
+                <i class="bi bi-arrow-left me-1"></i> Back to Invoices
             </a>
-            <span class="fw-semibold text-light small d-none d-md-inline">
+            <span class="fw-semibold text-light small">
                 Invoice #<?= e($sale['invoice_number'] ?? '') ?>
             </span>
         <?php endif; ?>
     </div>
-    <div class="d-flex align-items-center gap-2 flex-wrap">
-        <!-- View Size Toggle for Mobile -->
-        <button type="button" class="btn btn-sm btn-outline-light d-md-none fw-semibold" id="zoomToggleBtn" onclick="toggleMobileZoom()" title="Toggle View Size">
-            <i class="bi bi-aspect-ratio me-1"></i> <span id="zoomToggleText">100%</span>
-        </button>
+    <div class="d-flex align-items-center gap-2">
         <button type="button" class="btn btn-sm btn-light fw-semibold" onclick="prepareAndPrint()">
             <i class="bi bi-printer me-1"></i> <?= !empty($isPublicView) ? 'Print / PDF' : 'Print Invoice (Ctrl + P)' ?>
         </button>
         <button type="button" id="btnDownloadInvoice" class="btn btn-sm btn-primary fw-semibold" onclick="downloadInvoicePDF()" title="Directly download invoice as PDF">
-            <i class="bi bi-download me-1"></i> <span class="d-none d-sm-inline">Download Invoice</span><span class="d-inline d-sm-none">Download</span>
+            <i class="bi bi-download me-1"></i> Download Invoice
         </button>
         <?php if (empty($isPublicView)): ?>
             <div class="btn-group">
@@ -445,45 +444,12 @@ function sendToWhatsApp(phone) {
     window.open(whatsappUrl, '_blank');
 }
 
-function resetPrintScaling() {
-    const wrapper = document.getElementById('invoiceBoxWrapper');
-    const container = document.getElementById('invoiceScalerContainer');
-    if (wrapper) {
-        wrapper.style.transform = 'none';
-        wrapper.style.webkitTransform = 'none';
-        wrapper.style.width = '';
-        wrapper.style.minWidth = '';
-        wrapper.style.transformOrigin = '';
-    }
-    if (container) {
-        container.style.width = '';
-        container.style.height = '';
-        container.style.overflow = 'visible';
-    }
-}
-
 function prepareAndPrint() {
-    resetPrintScaling();
     window.print();
 }
 
-// Reset scaling before browser prints (including Ctrl+P)
-window.addEventListener('beforeprint', () => {
-    resetPrintScaling();
-});
-
-window.addEventListener('afterprint', () => {
-    applyMobileA4Scaling();
-});
-
-document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P')) {
-        resetPrintScaling();
-    }
-});
-
 function downloadInvoicePDF() {
-    const element = document.querySelector('.invoice-a4-box, .print-container');
+    const element = document.querySelector('.print-container, .invoice-a4-box, .invoice-classic-gst, .invoice-a5-box, .invoice-thermal-box');
     if (!element) return;
 
     const invoiceNumber = <?= json_encode($sale['invoice_number'] ?? 'invoice') ?>;
@@ -505,47 +471,22 @@ function downloadInvoicePDF() {
         return;
     }
 
-    // Reset transform on wrapper during PDF capture so canvas captures pristine unscaled A4
-    const wrapper = document.getElementById('invoiceBoxWrapper');
-    const container = document.getElementById('invoiceScalerContainer');
-    const prevTransform = wrapper ? wrapper.style.transform : '';
-    const prevWidth = wrapper ? wrapper.style.width : '';
-    const prevContainerWidth = container ? container.style.width : '';
-    const prevContainerHeight = container ? container.style.height : '';
-
-    resetPrintScaling();
-
+    const isA5 = element.classList.contains('invoice-a5-box') || element.classList.contains('invoice-retail-a5') || element.classList.contains('format-a5');
     const opt = {
         margin:       [0, 0, 0, 0],
         filename:     filename,
         image:        { type: 'jpeg', quality: 0.98 },
         html2canvas:  { scale: 2, useCORS: true, letterRendering: true, logging: false },
-        jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+        jsPDF:        { unit: 'mm', format: isA5 ? 'a5' : 'a4', orientation: 'portrait' }
     };
 
     html2pdf().set(opt).from(element).save().then(() => {
-        if (wrapper) {
-            wrapper.style.transform = prevTransform;
-            wrapper.style.width = prevWidth;
-        }
-        if (container) {
-            container.style.width = prevContainerWidth;
-            container.style.height = prevContainerHeight;
-        }
         if (btn) {
             btn.disabled = false;
             btn.innerHTML = originalHtml;
         }
     }).catch(err => {
         console.error('PDF generation error:', err);
-        if (wrapper) {
-            wrapper.style.transform = prevTransform;
-            wrapper.style.width = prevWidth;
-        }
-        if (container) {
-            container.style.width = prevContainerWidth;
-            container.style.height = prevContainerHeight;
-        }
         if (btn) {
             btn.disabled = false;
             btn.innerHTML = originalHtml;
@@ -553,97 +494,6 @@ function downloadInvoicePDF() {
         prepareAndPrint();
     });
 }
-
-// Responsive Mobile A4 Auto-Fit Scaling
-let isFitScreen = true;
-
-function applyMobileA4Scaling() {
-    if (window.matchMedia && window.matchMedia('print').matches) {
-        return;
-    }
-    const scalerContainer = document.getElementById('invoiceScalerContainer');
-    const invoiceWrapper = document.getElementById('invoiceBoxWrapper');
-    const zoomText = document.getElementById('zoomToggleText');
-    if (!scalerContainer || !invoiceWrapper) return;
-
-    const screenWidth = window.innerWidth;
-
-    const invoiceBox = invoiceWrapper.querySelector('.invoice-a4-box, .invoice-classic-gst, .invoice-a4-fullheight, .invoice-creative-emerald, .invoice-executive-gold, .invoice-minimal, .invoice-modern-blue, .invoice-wholesale-grid, .invoice-a5-box, .invoice-retail-a5, .invoice-thermal-box, .print-container');
-    if (!invoiceBox) return;
-
-    const isThermal = invoiceBox.classList.contains('invoice-thermal-box') || 
-                      invoiceBox.classList.contains('format-thermal') || 
-                      invoiceBox.classList.contains('thermal-receipt-58mm') || 
-                      invoiceBox.classList.contains('thermal-receipt-80mm');
-    const isA5 = invoiceBox.classList.contains('invoice-a5-box') || 
-                 invoiceBox.classList.contains('invoice-retail-a5') || 
-                 invoiceBox.classList.contains('format-a5');
-
-    const standardWidth = isThermal ? 320 : (isA5 ? 560 : 794);
-
-    if (screenWidth < 820 && !isThermal) {
-        if (isFitScreen) {
-            const availableWidth = Math.max(screenWidth - 20, 280);
-            const scale = availableWidth / standardWidth;
-
-            invoiceWrapper.style.width = standardWidth + 'px';
-            invoiceWrapper.style.minWidth = standardWidth + 'px';
-            invoiceWrapper.style.transformOrigin = 'top left';
-            invoiceWrapper.style.transform = `scale(${scale})`;
-
-            const scaledWidth = Math.round(standardWidth * scale);
-            const unscaledHeight = invoiceWrapper.scrollHeight || invoiceBox.scrollHeight || 1123;
-            const scaledHeight = Math.ceil(unscaledHeight * scale);
-
-            scalerContainer.style.width = scaledWidth + 'px';
-            scalerContainer.style.height = (scaledHeight + 30) + 'px';
-            scalerContainer.style.overflow = 'hidden';
-            scalerContainer.style.margin = '0 auto';
-
-            if (zoomText) zoomText.textContent = '100%';
-        } else {
-            invoiceWrapper.style.width = standardWidth + 'px';
-            invoiceWrapper.style.minWidth = standardWidth + 'px';
-            invoiceWrapper.style.transformOrigin = 'top left';
-            invoiceWrapper.style.transform = 'none';
-
-            scalerContainer.style.width = standardWidth + 'px';
-            scalerContainer.style.height = 'auto';
-            scalerContainer.style.overflow = 'visible';
-            scalerContainer.style.margin = '0 auto';
-
-            if (zoomText) zoomText.textContent = 'Fit';
-        }
-    } else {
-        invoiceWrapper.style.transform = 'none';
-        invoiceWrapper.style.width = '';
-        invoiceWrapper.style.minWidth = '';
-        invoiceWrapper.style.transformOrigin = '';
-
-        scalerContainer.style.width = '';
-        scalerContainer.style.height = 'auto';
-        scalerContainer.style.overflow = 'visible';
-        scalerContainer.style.margin = '0 auto';
-
-        if (zoomText) zoomText.textContent = '100%';
-    }
-}
-
-function toggleMobileZoom() {
-    isFitScreen = !isFitScreen;
-    applyMobileA4Scaling();
-}
-
-window.addEventListener('resize', applyMobileA4Scaling);
-window.addEventListener('orientationchange', () => {
-    setTimeout(applyMobileA4Scaling, 200);
-});
-document.addEventListener('DOMContentLoaded', () => {
-    setTimeout(applyMobileA4Scaling, 80);
-});
-window.addEventListener('load', () => {
-    setTimeout(applyMobileA4Scaling, 100);
-});
 
 // Support Enter key press inside modal input
 document.addEventListener('DOMContentLoaded', () => {

@@ -51,6 +51,9 @@
     .print-preview-wrapper,
     .invoice-scaler-container,
     .invoice-box-wrapper {
+        position: static !important;
+        top: auto !important;
+        left: auto !important;
         padding: 0 !important;
         margin: 0 !important;
         background: transparent !important;
@@ -228,41 +231,51 @@
     }
 }
 
-/* Screen Preview Styles (Authentic A4 Layout with Multi-Screen Responsiveness) */
+/* Screen Preview Styles (Forced Desktop View across Desktop & Mobile) */
+html {
+    min-width: 1024px;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
 body.print-preview-body {
     background-color: #525659;
     margin: 0;
     padding: 0;
-    min-width: 0;
+    min-width: 1024px;
     width: 100%;
+    overflow-x: auto;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
 }
 
 .print-preview-wrapper {
     background-color: #525659;
-    padding: 20px 0;
+    padding: 24px 16px;
     min-height: 100vh;
     display: flex;
     flex-direction: column;
     align-items: center;
     box-sizing: border-box;
     width: 100%;
-    min-width: 0;
+    min-width: 1024px;
 }
 
 .invoice-scaler-container {
     width: 100%;
-    max-width: 100%;
     display: flex;
     justify-content: center;
     align-items: flex-start;
     margin: 0 auto;
     box-sizing: border-box;
+    overflow: visible;
 }
 
 .invoice-box-wrapper {
     margin: 0 auto;
     box-sizing: border-box;
-    transition: transform 0.2s ease-in-out;
+    width: auto;
+    max-width: none;
 }
 
 /* Authentic A4 Container on Screen */
