@@ -1,13 +1,14 @@
 <?php
 $gstEnabled = \App\Core\Session::get('gst_enabled', true);
+$companyStateCode = \App\Core\Session::get('company_state_code', '27');
 ?>
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
-        <h4 class="fw-bold mb-0 text-primary"><i class="bi bi-box-arrow-in-down-left me-1"></i> New Sales Return (Credit Note)</h4>
+        <h4 class="fw-bold mb-0 text-primary"><i class="bi bi-arrow-return-left me-1"></i> New Sales Return (Credit Note)</h4>
         <span class="text-muted small">Restores item stock and issues customer credit against sales</span>
     </div>
-    <a href="<?= url('/returns') ?>" class="btn btn-sm btn-outline-secondary">
-        <i class="bi bi-arrow-left me-1"></i> Back to Returns
+    <a href="<?= url('/returns/sales') ?>" class="btn btn-sm btn-outline-secondary">
+        <i class="bi bi-arrow-left me-1"></i> Back to Sales Returns
     </a>
 </div>
 
@@ -19,10 +20,12 @@ $gstEnabled = \App\Core\Session::get('gst_enabled', true);
             <div class="row g-3">
                 <div class="col-md-5">
                     <label class="form-label fw-semibold small">Customer <span class="text-danger">*</span></label>
-                    <select name="customer_id" class="form-select form-select-sm" required autofocus>
+                    <select name="customer_id" id="srCustomerSelect" class="form-select form-select-sm" required autofocus>
                         <option value="">-- Select Customer --</option>
                         <?php foreach ($customers as $c): ?>
-                            <option value="<?= $c['id'] ?>"><?= e($c['name']) ?> (<?= e($c['mobile'] ?: 'No Phone') ?>)</option>
+                            <option value="<?= (int)$c['id'] ?>" data-state-code="<?= e($c['state_code'] ?: '27') ?>">
+                                <?= e($c['name']) ?> (<?= e($c['mobile'] ?: 'No Phone') ?>)
+                            </option>
                         <?php endforeach; ?>
                     </select>
                 </div>
@@ -53,11 +56,18 @@ $gstEnabled = \App\Core\Session::get('gst_enabled', true);
                         <tr>
                             <th class="text-center" style="width: 40px;">#</th>
                             <th>Item</th>
-                            <th class="text-center" style="width: 140px;">Quantity Returned</th>
-                            <th class="text-end" style="width: 140px;">Refund Rate (₹)</th>
-                            <th class="text-end" style="width: 140px;">Taxable (₹)</th>
-                            <th class="text-end" style="width: 140px;">Total Refund (₹)</th>
-                            <th class="text-center" style="width: 50px;"><i class="bi bi-trash"></i></th>
+                            <?php if ($gstEnabled): ?>
+                                <th class="text-center" style="width: 110px;">HSN/SAC</th>
+                            <?php endif; ?>
+                            <th class="text-center" style="width: 140px;">Qty Returned</th>
+                            <th class="text-end" style="width: 130px;">Refund Rate (₹)</th>
+                            <th class="text-center" style="width: 105px;">Disc %</th>
+                            <th class="text-end" style="width: 130px;">Taxable (₹)</th>
+                            <?php if ($gstEnabled): ?>
+                                <th class="text-center" style="width: 95px;">GST %</th>
+                            <?php endif; ?>
+                            <th class="text-end" style="width: 135px;">Total Refund (₹)</th>
+                            <th class="text-center" style="width: 46px;"><i class="bi bi-trash"></i></th>
                         </tr>
                     </thead>
                     <tbody id="billingItemsBody"></tbody>
@@ -66,7 +76,7 @@ $gstEnabled = \App\Core\Session::get('gst_enabled', true);
         </div>
     </div>
 
-    <div class="d-flex justify-content-between align-items-center">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
         <div>
             <span class="text-muted">Total Refund Amount:</span>
             <span class="fs-4 fw-bold text-danger ms-2">₹ <span id="displayGrandTotal">0.00</span></span>
@@ -81,10 +91,24 @@ $gstEnabled = \App\Core\Session::get('gst_enabled', true);
 <script>
 window.AVAILABLE_ITEMS = <?= json_encode($items) ?>;
 window.GST_ENABLED = <?= $gstEnabled ? 'true' : 'false' ?>;
+window.COMPANY_STATE_CODE = <?= json_encode($companyStateCode) ?>;
 window.IS_INTERSTATE = false;
 window.IS_PURCHASE = false;
 
-document.addEventListener('DOMContentLoaded', function() {
-    addBillingRow();
-});
+(function() {
+    const custSel = document.getElementById('srCustomerSelect');
+    if (custSel) {
+        custSel.addEventListener('change', function() {
+            const opt = this.options[this.selectedIndex];
+            const cCode = opt ? (opt.getAttribute('data-state-code') || window.COMPANY_STATE_CODE) : window.COMPANY_STATE_CODE;
+            window.IS_INTERSTATE = (cCode !== window.COMPANY_STATE_CODE);
+            if (typeof calculateBillingTotals === 'function') {
+                calculateBillingTotals();
+            }
+        });
+    }
+    if (document.getElementById('billingItemsBody') && document.getElementById('billingItemsBody').children.length === 0) {
+        addBillingRow();
+    }
+})();
 </script>

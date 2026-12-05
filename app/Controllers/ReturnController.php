@@ -9,8 +9,6 @@ use App\Models\PurchaseReturn;
 use App\Models\Customer;
 use App\Models\Vendor;
 use App\Models\Item;
-use App\Models\Sale;
-use App\Models\Purchase;
 use App\Models\AuditLog;
 use App\Services\GstEngine;
 use App\Services\StockEngine;
@@ -36,31 +34,103 @@ class ReturnController extends Controller
         $this->itemModel = new Item();
     }
 
+    /**
+     * Legacy /returns route -> Sales Returns
+     */
     public function index(): void
+    {
+        $this->salesIndex();
+    }
+
+    /**
+     * Sales Returns (Credit Notes) List
+     */
+    public function salesIndex(): void
     {
         $companyId = Session::getCompanyId();
         $db = Database::getInstance();
 
-        $salesReturns = $db->fetchAll(
-            "SELECT sr.*, c.mobile as customer_phone 
-             FROM `sales_returns` sr 
-             JOIN `customers` c ON sr.customer_id = c.id 
-             WHERE sr.company_id = :comp_id ORDER BY sr.return_date DESC",
-            ['comp_id' => $companyId]
-        );
+        $search = trim((string)$this->request->input('search', ''));
+        $fromDate = parseDateToDb($this->request->input('from_date'));
+        $toDate = parseDateToDb($this->request->input('to_date'));
 
-        $purchaseReturns = $db->fetchAll(
-            "SELECT pr.*, v.mobile as vendor_phone 
-             FROM `purchase_returns` pr 
-             JOIN `vendors` v ON pr.vendor_id = v.id 
-             WHERE pr.company_id = :comp_id ORDER BY pr.return_date DESC",
-            ['comp_id' => $companyId]
-        );
+        $sql = "SELECT sr.*, c.mobile as customer_phone
+                FROM `sales_returns` sr
+                LEFT JOIN `customers` c ON sr.customer_id = c.id
+                WHERE sr.company_id = :comp_id";
+        $params = ['comp_id' => $companyId];
 
-        $this->view('transactions.returns.index', [
-            'pageTitle' => 'Returns & Credit/Debit Notes',
+        if ($search !== '') {
+            $like = "%{$search}%";
+            $sql .= " AND (sr.return_number LIKE :s1 OR sr.customer_name LIKE :s2 OR sr.reason LIKE :s3)";
+            $params['s1'] = $like;
+            $params['s2'] = $like;
+            $params['s3'] = $like;
+        }
+        if ($fromDate) {
+            $sql .= " AND sr.return_date >= :from_date";
+            $params['from_date'] = $fromDate;
+        }
+        if ($toDate) {
+            $sql .= " AND sr.return_date <= :to_date";
+            $params['to_date'] = $toDate;
+        }
+
+        $sql .= " ORDER BY sr.return_date DESC, sr.id DESC";
+        $salesReturns = $db->fetchAll($sql, $params);
+
+        $this->view('transactions.returns.sales_index', [
+            'pageTitle' => 'Sales Returns (Credit Notes)',
             'salesReturns' => $salesReturns,
-            'purchaseReturns' => $purchaseReturns
+            'search' => $search,
+            'fromDate' => $fromDate,
+            'toDate' => $toDate,
+        ]);
+    }
+
+    /**
+     * Purchase Returns (Debit Notes) List
+     */
+    public function purchasesIndex(): void
+    {
+        $companyId = Session::getCompanyId();
+        $db = Database::getInstance();
+
+        $search = trim((string)$this->request->input('search', ''));
+        $fromDate = parseDateToDb($this->request->input('from_date'));
+        $toDate = parseDateToDb($this->request->input('to_date'));
+
+        $sql = "SELECT pr.*, v.mobile as vendor_phone
+                FROM `purchase_returns` pr
+                LEFT JOIN `vendors` v ON pr.vendor_id = v.id
+                WHERE pr.company_id = :comp_id";
+        $params = ['comp_id' => $companyId];
+
+        if ($search !== '') {
+            $like = "%{$search}%";
+            $sql .= " AND (pr.return_number LIKE :s1 OR pr.vendor_name LIKE :s2 OR pr.reason LIKE :s3)";
+            $params['s1'] = $like;
+            $params['s2'] = $like;
+            $params['s3'] = $like;
+        }
+        if ($fromDate) {
+            $sql .= " AND pr.return_date >= :from_date";
+            $params['from_date'] = $fromDate;
+        }
+        if ($toDate) {
+            $sql .= " AND pr.return_date <= :to_date";
+            $params['to_date'] = $toDate;
+        }
+
+        $sql .= " ORDER BY pr.return_date DESC, pr.id DESC";
+        $purchaseReturns = $db->fetchAll($sql, $params);
+
+        $this->view('transactions.returns.purchases_index', [
+            'pageTitle' => 'Purchase Returns (Debit Notes)',
+            'purchaseReturns' => $purchaseReturns,
+            'search' => $search,
+            'fromDate' => $fromDate,
+            'toDate' => $toDate,
         ]);
     }
 
@@ -87,22 +157,29 @@ class ReturnController extends Controller
 
         $customerId = (int)$this->request->input('customer_id');
         $returnDate = parseDateToDb($this->request->input('return_date')) ?: date('Y-m-d');
-        $reason = trim($this->request->input('reason', 'Goods Damaged / Customer Returned'));
+        $reason = trim((string)$this->request->input('reason', '')) ?: 'Goods Damaged / Customer Returned';
         $rawItems = $this->request->input('items', []);
 
         if (empty($customerId) || empty($rawItems)) {
             $this->flash('danger', 'Please select customer and return item.');
             $this->redirect('/returns/sales/create');
+            return;
         }
 
         $customer = $this->customerModel->find($customerId);
+        if (!$customer) {
+            $this->flash('danger', 'Selected customer not found.');
+            $this->redirect('/returns/sales/create');
+            return;
+        }
+
         $customerStateCode = $customer['state_code'] ?: '27';
         $isInterstate = GstEngine::isInterstate($companyStateCode, $customerStateCode);
 
         $db = Database::getInstance();
 
         try {
-            $returnId = $db->transaction(function(Database $db) use (
+            $db->transaction(function (Database $db) use (
                 $companyId, $fyId, $userId, $gstEnabled, $customerId, $customer, $returnDate,
                 $reason, $isInterstate, $rawItems
             ) {
@@ -118,15 +195,18 @@ class ReturnController extends Controller
                     $itemId = (int)($raw['item_id'] ?? 0);
                     $qty = (float)($raw['quantity'] ?? 0);
                     $rate = (float)($raw['rate'] ?? 0);
+                    $discPct = (float)($raw['discount_percent'] ?? 0);
                     $gstRate = (float)($raw['gst_rate'] ?? 0);
 
-                    if ($itemId <= 0 || $qty <= 0) continue;
+                    if ($itemId <= 0 || $qty <= 0) {
+                        continue;
+                    }
 
                     $itemRecord = $this->itemModel->find($itemId);
                     $itemName = $itemRecord ? $itemRecord['name'] : 'Item';
                     $hsnSac = $itemRecord ? $itemRecord['hsn_sac'] : null;
 
-                    $computed = GstEngine::computeLineItem($qty, $rate, 0.00, 0.00, $gstRate, $isInterstate, $gstEnabled);
+                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, 0.00, $gstRate, $isInterstate, $gstEnabled);
 
                     $taxableTotal += $computed['taxable_amount'];
                     $cgstTotal += $computed['cgst_amount'];
@@ -140,7 +220,7 @@ class ReturnController extends Controller
                         'quantity' => $qty,
                         'unit_name' => $raw['unit_name'] ?? 'PCS',
                         'rate' => $rate,
-                        'discount_amount' => 0.00,
+                        'discount_amount' => $computed['discount_amount'],
                         'taxable_amount' => $computed['taxable_amount'],
                         'gst_rate' => $computed['gst_rate'],
                         'cgst_amount' => $computed['cgst_amount'],
@@ -150,14 +230,22 @@ class ReturnController extends Controller
                     ];
                 }
 
+                if (empty($processedItems)) {
+                    throw new Exception('Please add at least one valid item with quantity greater than zero.');
+                }
+
+                $taxableTotal = round($taxableTotal, 2);
+                $cgstTotal = round($cgstTotal, 2);
+                $sgstTotal = round($sgstTotal, 2);
+                $igstTotal = round($igstTotal, 2);
                 $totalTax = round($cgstTotal + $sgstTotal + $igstTotal, 2);
                 $grandTotal = round($taxableTotal + $totalTax, 2);
 
                 // Insert Return Header
-                $sqlSr = "INSERT INTO `sales_returns` 
-                    (`company_id`, `financial_year_id`, `return_number`, `return_date`, `customer_id`, `customer_name`, `reason`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `grand_total`, `status`, `created_by`) 
-                    VALUES 
-                    (:comp_id, :fy_id, :rnum, :rdate, :cid, :cname, :reason, :taxable, :cgst, :sgst, :igst, :tax_amt, :grand, 'active', :uid)";
+                $sqlSr = "INSERT INTO `sales_returns`
+                    (`company_id`, `financial_year_id`, `return_number`, `return_date`, `customer_id`, `customer_name`, `reason`, `gross_amount`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `grand_total`, `status`, `created_by`)
+                    VALUES
+                    (:comp_id, :fy_id, :rnum, :rdate, :cid, :cname, :reason, :gross, :taxable, :cgst, :sgst, :igst, :tax_amt, :grand, 'active', :uid)";
 
                 $db->execute($sqlSr, [
                     'comp_id' => $companyId,
@@ -167,6 +255,7 @@ class ReturnController extends Controller
                     'cid' => $customerId,
                     'cname' => $customer['name'],
                     'reason' => $reason,
+                    'gross' => $taxableTotal,
                     'taxable' => $taxableTotal,
                     'cgst' => $cgstTotal,
                     'sgst' => $sgstTotal,
@@ -180,16 +269,16 @@ class ReturnController extends Controller
 
                 // Insert Items & Increase Stock Movement
                 $stmtItem = $db->getConnection()->prepare(
-                    "INSERT INTO `sales_return_items` 
-                     (`company_id`, `sales_return_id`, `item_id`, `item_name`, `hsn_sac`, `quantity`, `unit_name`, `rate`, `taxable_amount`, `gst_rate`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_amount`) 
-                     VALUES 
-                     (:company_id, :sr_id, :item_id, :item_name, :hsn_sac, :quantity, :unit_name, :rate, :taxable_amount, :gst_rate, :cgst_amount, :sgst_amount, :igst_amount, :total_amount)"
+                    "INSERT INTO `sales_return_items`
+                     (`company_id`, `sales_return_id`, `item_id`, `item_name`, `hsn_sac`, `quantity`, `unit_name`, `rate`, `discount_amount`, `taxable_amount`, `gst_rate`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_amount`)
+                     VALUES
+                     (:company_id, :sr_id, :item_id, :item_name, :hsn_sac, :quantity, :unit_name, :rate, :discount_amount, :taxable_amount, :gst_rate, :cgst_amount, :sgst_amount, :igst_amount, :total_amount)"
                 );
 
                 foreach ($processedItems as $pItem) {
                     $stmtItem->execute(array_merge(['company_id' => $companyId, 'sr_id' => $srId], $pItem));
 
-                    // Return increases stock (qty_in)
+                    // Sales Return increases stock (qty_in)
                     StockEngine::recordMovement(
                         $companyId,
                         $fyId,
@@ -211,10 +300,8 @@ class ReturnController extends Controller
                 $salesReturnAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Sales Return Account', 'income', 13);
 
                 $ledgerLines = [];
-                // Debit Sales Return Account
                 $ledgerLines[] = ['account_id' => $salesReturnAccountId, 'debit' => $taxableTotal, 'credit' => 0.00, 'narration' => "Sales Return {$returnNumber}"];
 
-                // Debit Output GST (Reversing Output Tax)
                 if ($gstEnabled && $totalTax > 0) {
                     if ($isInterstate) {
                         $igstId = AccountingEngine::getOrCreateAccount($companyId, 'Output IGST', 'liabilities', 8);
@@ -227,7 +314,6 @@ class ReturnController extends Controller
                     }
                 }
 
-                // Credit Customer Account (Reducing customer receivable)
                 $ledgerLines[] = ['account_id' => $customerAccountId, 'debit' => 0.00, 'credit' => $grandTotal, 'narration' => "Credit Note for Sales Return {$returnNumber}"];
 
                 AccountingEngine::postVoucher($companyId, $fyId, 'sales_return', $srId, $returnNumber, $returnDate, $ledgerLines);
@@ -237,11 +323,241 @@ class ReturnController extends Controller
             });
 
             $this->flash('success', "Sales Return recorded successfully. Stock restored and customer ledger updated.");
-            $this->redirect('/returns');
-
+            $this->redirect('/returns/sales');
         } catch (Exception $e) {
             $this->flash('danger', $e->getMessage());
             $this->redirect('/returns/sales/create');
+        }
+    }
+
+    /**
+     * Create Purchase Return (Debit Note) Form
+     */
+    public function createPurchaseReturn(): void
+    {
+        $companyId = Session::getCompanyId();
+        $db = Database::getInstance();
+
+        $vendors = $this->vendorModel->getVendorsWithOutstanding();
+        $items = $this->itemModel->getItemsWithDetails();
+        $purchases = $db->fetchAll(
+            "SELECT id, purchase_number, purchase_date, vendor_id, vendor_name, grand_total
+             FROM `purchases`
+             WHERE `company_id` = :comp_id AND `status` = 'active'
+             ORDER BY `purchase_date` DESC, `id` DESC
+             LIMIT 100",
+            ['comp_id' => $companyId]
+        );
+
+        $this->view('transactions.returns.purchase_form', [
+            'pageTitle' => 'New Purchase Return (Debit Note)',
+            'vendors' => $vendors,
+            'items' => $items,
+            'purchases' => $purchases,
+        ]);
+    }
+
+    /**
+     * Store Purchase Return (Debit Note), Reduce Stock & Post Double-Entry Ledger
+     */
+    public function storePurchaseReturn(): void
+    {
+        $this->validateCsrf();
+        $companyId = Session::getCompanyId();
+        $fyId = Session::getFinancialYearId();
+        $userId = Session::getUserId();
+        $gstEnabled = Session::get('gst_enabled', true);
+        $companyStateCode = Session::get('company_state_code', '27');
+
+        $vendorId = (int)$this->request->input('vendor_id');
+        $originalPurchaseId = $this->request->input('original_purchase_id') ? (int)$this->request->input('original_purchase_id') : null;
+        $returnDate = parseDateToDb($this->request->input('return_date')) ?: date('Y-m-d');
+        $reason = trim((string)$this->request->input('reason', '')) ?: 'Damaged / Returned to Vendor';
+        $rawItems = $this->request->input('items', []);
+
+        if (empty($vendorId) || empty($rawItems)) {
+            $this->flash('danger', 'Please select a vendor and at least one return item.');
+            $this->redirect('/returns/purchases/create');
+            return;
+        }
+
+        $vendor = $this->vendorModel->find($vendorId);
+        if (!$vendor) {
+            $this->flash('danger', 'Selected vendor not found.');
+            $this->redirect('/returns/purchases/create');
+            return;
+        }
+
+        $vendorStateCode = $vendor['state_code'] ?: '27';
+        $isInterstate = GstEngine::isInterstate($companyStateCode, $vendorStateCode);
+
+        $db = Database::getInstance();
+
+        try {
+            $db->transaction(function (Database $db) use (
+                $companyId, $fyId, $userId, $gstEnabled, $vendorId, $vendor, $originalPurchaseId,
+                $returnDate, $reason, $isInterstate, $rawItems
+            ) {
+                $returnNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'purchase_return');
+
+                $taxableTotal = 0.00;
+                $cgstTotal = 0.00;
+                $sgstTotal = 0.00;
+                $igstTotal = 0.00;
+                $processedItems = [];
+
+                foreach ($rawItems as $raw) {
+                    $itemId = (int)($raw['item_id'] ?? 0);
+                    $qty = (float)($raw['quantity'] ?? 0);
+                    $rate = (float)($raw['rate'] ?? 0);
+                    $discPct = (float)($raw['discount_percent'] ?? 0);
+                    $gstRate = (float)($raw['gst_rate'] ?? 0);
+
+                    if ($itemId <= 0 || $qty <= 0) {
+                        continue;
+                    }
+
+                    $itemRecord = $this->itemModel->find($itemId);
+                    $itemName = $itemRecord ? $itemRecord['name'] : 'Item';
+                    $hsnSac = $itemRecord ? $itemRecord['hsn_sac'] : null;
+
+                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, 0.00, $gstRate, $isInterstate, $gstEnabled);
+
+                    $taxableTotal += $computed['taxable_amount'];
+                    $cgstTotal += $computed['cgst_amount'];
+                    $sgstTotal += $computed['sgst_amount'];
+                    $igstTotal += $computed['igst_amount'];
+
+                    $processedItems[] = [
+                        'item_id' => $itemId,
+                        'item_name' => $itemName,
+                        'hsn_sac' => $hsnSac,
+                        'quantity' => $qty,
+                        'unit_name' => $raw['unit_name'] ?? 'PCS',
+                        'rate' => $rate,
+                        'discount_amount' => $computed['discount_amount'],
+                        'taxable_amount' => $computed['taxable_amount'],
+                        'gst_rate' => $computed['gst_rate'],
+                        'cgst_amount' => $computed['cgst_amount'],
+                        'sgst_amount' => $computed['sgst_amount'],
+                        'igst_amount' => $computed['igst_amount'],
+                        'total_amount' => $computed['total_amount']
+                    ];
+                }
+
+                if (empty($processedItems)) {
+                    throw new Exception('Please add at least one valid item with quantity greater than zero.');
+                }
+
+                $taxableTotal = round($taxableTotal, 2);
+                $cgstTotal = round($cgstTotal, 2);
+                $sgstTotal = round($sgstTotal, 2);
+                $igstTotal = round($igstTotal, 2);
+                $totalTax = round($cgstTotal + $sgstTotal + $igstTotal, 2);
+                $grandTotal = round($taxableTotal + $totalTax, 2);
+
+                // Validate optional original_purchase_id belongs to this company
+                $validOrigPurchaseId = null;
+                if ($originalPurchaseId) {
+                    $orig = $db->fetchOne(
+                        "SELECT id FROM `purchases` WHERE `id` = :id AND `company_id` = :comp_id LIMIT 1",
+                        ['id' => $originalPurchaseId, 'comp_id' => $companyId]
+                    );
+                    if ($orig) {
+                        $validOrigPurchaseId = (int)$orig['id'];
+                    }
+                }
+
+                // Insert Purchase Return Header
+                $sqlPr = "INSERT INTO `purchase_returns`
+                    (`company_id`, `financial_year_id`, `return_number`, `return_date`, `original_purchase_id`, `vendor_id`, `vendor_name`, `reason`, `gross_amount`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `grand_total`, `status`, `created_by`)
+                    VALUES
+                    (:comp_id, :fy_id, :rnum, :rdate, :orig_pid, :vid, :vname, :reason, :gross, :taxable, :cgst, :sgst, :igst, :tax_amt, :grand, 'active', :uid)";
+
+                $db->execute($sqlPr, [
+                    'comp_id' => $companyId,
+                    'fy_id' => $fyId,
+                    'rnum' => $returnNumber,
+                    'rdate' => $returnDate,
+                    'orig_pid' => $validOrigPurchaseId,
+                    'vid' => $vendorId,
+                    'vname' => $vendor['name'],
+                    'reason' => $reason,
+                    'gross' => $taxableTotal,
+                    'taxable' => $taxableTotal,
+                    'cgst' => $cgstTotal,
+                    'sgst' => $sgstTotal,
+                    'igst' => $igstTotal,
+                    'tax_amt' => $totalTax,
+                    'grand' => $grandTotal,
+                    'uid' => $userId
+                ]);
+
+                $prId = $db->lastInsertId();
+
+                // Insert Items & Reduce Stock Movement (qty_out)
+                $stmtItem = $db->getConnection()->prepare(
+                    "INSERT INTO `purchase_return_items`
+                     (`company_id`, `purchase_return_id`, `item_id`, `item_name`, `hsn_sac`, `quantity`, `unit_name`, `rate`, `discount_amount`, `taxable_amount`, `gst_rate`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_amount`)
+                     VALUES
+                     (:company_id, :pr_id, :item_id, :item_name, :hsn_sac, :quantity, :unit_name, :rate, :discount_amount, :taxable_amount, :gst_rate, :cgst_amount, :sgst_amount, :igst_amount, :total_amount)"
+                );
+
+                foreach ($processedItems as $pItem) {
+                    $stmtItem->execute(array_merge(['company_id' => $companyId, 'pr_id' => $prId], $pItem));
+
+                    // Purchase Return reduces stock (qty_out)
+                    StockEngine::recordMovement(
+                        $companyId,
+                        $fyId,
+                        $pItem['item_id'],
+                        'purchase_return',
+                        $prId,
+                        null,
+                        $returnDate,
+                        0.000,
+                        $pItem['quantity'],
+                        $pItem['rate'],
+                        $pItem['taxable_amount'],
+                        "Purchase Return {$returnNumber}"
+                    );
+                }
+
+                // Double-Entry Accounting for Purchase Return (Debit Note)
+                $vendorAccountId = AccountingEngine::getVendorAccountId($companyId, $vendorId, $vendor['name']);
+                $purchaseReturnAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Purchase Return Account', 'expenses', 16);
+
+                $ledgerLines = [];
+                // Debit Vendor Account (Reduces vendor payable)
+                $ledgerLines[] = ['account_id' => $vendorAccountId, 'debit' => $grandTotal, 'credit' => 0.00, 'narration' => "Debit Note for Purchase Return {$returnNumber}"];
+
+                // Credit Purchase Return Account
+                $ledgerLines[] = ['account_id' => $purchaseReturnAccountId, 'debit' => 0.00, 'credit' => $taxableTotal, 'narration' => "Purchase Return {$returnNumber}"];
+
+                // Credit Input GST (Reversing Input Tax Credit)
+                if ($gstEnabled && $totalTax > 0) {
+                    if ($isInterstate) {
+                        $igstId = AccountingEngine::getOrCreateAccount($companyId, 'Input IGST', 'liabilities', 8);
+                        $ledgerLines[] = ['account_id' => $igstId, 'debit' => 0.00, 'credit' => $igstTotal, 'narration' => "Input IGST Reversal {$returnNumber}"];
+                    } else {
+                        $cgstId = AccountingEngine::getOrCreateAccount($companyId, 'Input CGST', 'liabilities', 8);
+                        $sgstId = AccountingEngine::getOrCreateAccount($companyId, 'Input SGST', 'liabilities', 8);
+                        $ledgerLines[] = ['account_id' => $cgstId, 'debit' => 0.00, 'credit' => $cgstTotal, 'narration' => "Input CGST Reversal {$returnNumber}"];
+                        $ledgerLines[] = ['account_id' => $sgstId, 'debit' => 0.00, 'credit' => $sgstTotal, 'narration' => "Input SGST Reversal {$returnNumber}"];
+                    }
+                }
+
+                AccountingEngine::postVoucher($companyId, $fyId, 'purchase_return', $prId, $returnNumber, $returnDate, $ledgerLines);
+
+                AuditLog::log('Purchase Return Created', 'Returns', $prId, ['return_number' => $returnNumber]);
+                return $prId;
+            });
+
+            $this->flash('success', "Purchase Return recorded successfully. Stock deducted and vendor ledger updated.");
+            $this->redirect('/returns/purchases');
+        } catch (Exception $e) {
+            $this->flash('danger', $e->getMessage());
+            $this->redirect('/returns/purchases/create');
         }
     }
 }

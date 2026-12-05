@@ -39,6 +39,7 @@ $isTransactionsActive = !$isReportsActive && (
     str_starts_with($path, '/sales') ||
     str_starts_with($path, '/purchases') ||
     str_starts_with($path, '/returns') ||
+    str_starts_with($path, '/purchase-returns') ||
     str_starts_with($path, '/vouchers')
 );
 
@@ -391,14 +392,14 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
                             <span class="submenu-title">Purchase</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= (!$isReportsActive && str_starts_with($path, '/returns') && !str_contains($currentUri, 'purchaseReturnTab')) ? 'active' : '' ?>">
-                        <a href="<?= url('/returns#salesReturnTab') ?>" class="submenu-link">
+                    <li class="submenu-item <?= (!$isReportsActive && ($path === '/returns' || str_starts_with($path, '/returns/sales'))) ? 'active' : '' ?>">
+                        <a href="<?= url('/returns/sales') ?>" class="submenu-link">
                             <i class="bi bi-arrow-return-left submenu-icon"></i>
                             <span class="submenu-title">Sales Return</span>
                         </a>
                     </li>
-                    <li class="submenu-item <?= (!$isReportsActive && str_contains($currentUri, 'purchaseReturnTab')) ? 'active' : '' ?>">
-                        <a href="<?= url('/returns#purchaseReturnTab') ?>" class="submenu-link">
+                    <li class="submenu-item <?= (!$isReportsActive && (str_starts_with($path, '/returns/purchases') || str_starts_with($path, '/purchase-returns'))) ? 'active' : '' ?>">
+                        <a href="<?= url('/returns/purchases') ?>" class="submenu-link">
                             <i class="bi bi-arrow-return-right submenu-icon"></i>
                             <span class="submenu-title">Purchase Return</span>
                         </a>

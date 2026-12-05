@@ -100,7 +100,8 @@ class AccountingReportService
             'purchase' => url('/purchases/view/' . $voucherId),
             'receipt' => url('/vouchers/receipts/view/' . $voucherId),
             'payment' => url('/vouchers/payments/view/' . $voucherId),
-            'sales_return', 'purchase_return' => url('/returns'),
+            'sales_return' => url('/returns/sales'),
+            'purchase_return' => url('/returns/purchases'),
             'journal' => url('/vouchers/journals'),
             'opening' => url('/settings/opening-stock'),
             default => url('/accounts')

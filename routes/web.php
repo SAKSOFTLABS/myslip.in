@@ -110,9 +110,14 @@ Router::post('/purchases/delete/{id}', 'PurchaseController@delete', $saasMiddlew
 Router::post('/purchases/cancel/{id}', 'PurchaseController@cancel', $saasMiddlewares);
 
 // Returns (Credit / Debit Notes)
-Router::get('/returns', 'ReturnController@index', $saasMiddlewares);
+Router::get('/returns', 'ReturnController@salesIndex', $saasMiddlewares);
+Router::get('/returns/sales', 'ReturnController@salesIndex', $saasMiddlewares);
 Router::get('/returns/sales/create', 'ReturnController@createSalesReturn', $saasMiddlewares);
 Router::post('/returns/sales/store', 'ReturnController@storeSalesReturn', $saasMiddlewares);
+Router::get('/returns/purchases', 'ReturnController@purchasesIndex', $saasMiddlewares);
+Router::get('/returns/purchases/create', 'ReturnController@createPurchaseReturn', $saasMiddlewares);
+Router::post('/returns/purchases/store', 'ReturnController@storePurchaseReturn', $saasMiddlewares);
+Router::get('/purchase-returns', 'ReturnController@purchasesIndex', $saasMiddlewares);
 
 // Financial Vouchers (Receipts, Payments, Journals)
 Router::get('/vouchers/receipts', 'VoucherController@receiptsIndex', $saasMiddlewares);
