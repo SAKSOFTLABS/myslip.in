@@ -259,5 +259,76 @@
 </script>
 <?php endif; ?>
 
+<style>
+@keyframes myslipSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+.myslip-spin {
+    display: inline-block;
+    animation: myslipSpin 0.65s linear infinite;
+}
+</style>
+<script>
+(function() {
+    // Clean temporary _reindex cache-buster query param from URL bar after hard reload
+    try {
+        const curUrl = new URL(window.location.href);
+        if (curUrl.searchParams.has('_reindex')) {
+            curUrl.searchParams.delete('_reindex');
+            window.history.replaceState({}, document.title, curUrl.toString());
+        }
+    } catch (e) {}
+
+    // Hard Refresh ("Reindex" — equivalent to Ctrl + Shift + R)
+    async function triggerHardReindex(btn) {
+        if (btn) {
+            btn.disabled = true;
+            const icon = btn.querySelector('i');
+            if (icon) icon.classList.add('myslip-spin');
+        }
+
+        // 1. Clear browser Cache Storage if available
+        try {
+            if ('caches' in window && typeof caches.keys === 'function') {
+                const keys = await caches.keys();
+                await Promise.all(keys.map(function(k) { return caches.delete(k); }));
+            }
+        } catch (e) {}
+
+        // 2. Refresh Service Worker registrations if any
+        try {
+            if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
+                const regs = await navigator.serviceWorker.getRegistrations();
+                await Promise.all(regs.map(function(r) { return r.update(); }));
+            }
+        } catch (e) {}
+
+        // 3. Bust browser HTTP cache for current URL & hard reload
+        try {
+            const target = new URL(window.location.href);
+            target.searchParams.set('_reindex', String(Date.now()));
+            // Trigger cache-bypassing fetch first so browser revalidates current document
+            fetch(target.toString(), { cache: 'reload', credentials: 'same-origin' })
+                .catch(function() {})
+                .finally(function() {
+                    window.location.replace(target.toString());
+                });
+        } catch (e) {
+            window.location.reload(true);
+        }
+    }
+
+    // Delegated click listener so button works after seamless SPA navigation too
+    document.addEventListener('click', function(e) {
+        const btn = e.target.closest('#btnHardReindex');
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        triggerHardReindex(btn);
+    });
+})();
+</script>
+
 </body>
 </html>
