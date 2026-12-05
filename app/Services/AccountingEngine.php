@@ -205,4 +205,154 @@ class AccountingEngine
         // 7. Capital (Group 11)
         self::getOrCreateAccount($companyId, 'Owner Capital Account', 'capital', 11);
     }
+
+    /**
+     * Resolve primary Cash account for a company (preferring 'Cash Account', then any active is_cash account)
+     */
+    public static function getPrimaryCashAccountId(int $companyId): int
+    {
+        $db = Database::getInstance();
+        $acc = $db->fetchOne(
+            "SELECT id FROM `accounts`
+             WHERE `company_id` = :comp_id AND `is_deleted` = 0 AND (`is_cash` = 1 OR `group_id` = 1)
+             ORDER BY CASE WHEN `account_name` = 'Cash Account' THEN 0 ELSE 1 END, `id` ASC
+             LIMIT 1",
+            ['comp_id' => $companyId]
+        );
+        if ($acc) {
+            return (int)$acc['id'];
+        }
+        return self::getOrCreateAccount($companyId, 'Cash Account', 'assets', 1, true, false);
+    }
+
+    /**
+     * Resolve primary Bank account for a company
+     */
+    public static function getPrimaryBankAccountId(int $companyId): int
+    {
+        $db = Database::getInstance();
+        $acc = $db->fetchOne(
+            "SELECT id FROM `accounts`
+             WHERE `company_id` = :comp_id AND `is_deleted` = 0 AND (`is_bank` = 1 OR `group_id` = 2)
+             ORDER BY CASE WHEN `account_name` = 'Primary Bank Account' THEN 0 ELSE 1 END, `id` ASC
+             LIMIT 1",
+            ['comp_id' => $companyId]
+        );
+        if ($acc) {
+            return (int)$acc['id'];
+        }
+        return self::getOrCreateAccount($companyId, 'Primary Bank Account', 'assets', 2, false, true);
+    }
+
+    private static array $syncedPartialCompanies = [];
+
+    /**
+     * Idempotently backfill missing Cash/Bank ledger lines for active Credit/Cheque
+     * sales and purchases that recorded a partial paid_amount > 0 prior to the fix.
+     */
+    public static function syncPartialCreditLedgerEntries(int $companyId): void
+    {
+        if ($companyId <= 0 || isset(self::$syncedPartialCompanies[$companyId])) {
+            return;
+        }
+        self::$syncedPartialCompanies[$companyId] = true;
+
+        $db = Database::getInstance();
+
+        // 1. Active credit/cheque purchases with paid_amount > 0 missing a Cash/Bank ledger line
+        $missingPurchases = $db->fetchAll(
+            "SELECT p.id, p.financial_year_id, p.purchase_number, p.purchase_date, p.vendor_id, p.vendor_name, p.payment_mode, p.grand_total, p.paid_amount
+             FROM `purchases` p
+             WHERE p.company_id = :comp_id1
+               AND p.status = 'active'
+               AND p.payment_mode IN ('credit', 'cheque')
+               AND p.paid_amount > 0
+               AND NOT EXISTS (
+                   SELECT 1
+                   FROM `ledger_entries` le
+                   JOIN `accounts` a ON le.account_id = a.id
+                   WHERE le.company_id = :comp_id2
+                     AND le.voucher_type = 'purchase'
+                     AND le.voucher_id = p.id
+                     AND le.is_cancelled = 0
+                     AND (a.is_cash = 1 OR a.is_bank = 1 OR a.group_id IN (1, 2))
+               )",
+            ['comp_id1' => $companyId, 'comp_id2' => $companyId]
+        );
+
+        foreach ($missingPurchases as $p) {
+            $paid = min((float)$p['grand_total'], round((float)$p['paid_amount'], 2));
+            if ($paid <= 0) {
+                continue;
+            }
+            $vendorAccId = self::getVendorAccountId($companyId, (int)$p['vendor_id'], (string)$p['vendor_name']);
+            $payAccId = ($p['payment_mode'] === 'cheque')
+                ? self::getPrimaryBankAccountId($companyId)
+                : self::getPrimaryCashAccountId($companyId);
+            $narrationPay = ($p['payment_mode'] === 'cheque')
+                ? "Partial Cheque Paid for {$p['purchase_number']}"
+                : "Partial Cash Paid for Credit Purchase {$p['purchase_number']}";
+
+            self::postVoucher(
+                $companyId,
+                (int)$p['financial_year_id'],
+                'purchase',
+                (int)$p['id'],
+                (string)$p['purchase_number'],
+                (string)$p['purchase_date'],
+                [
+                    ['account_id' => $vendorAccId, 'debit' => $paid, 'credit' => 0.00, 'narration' => "Partial Payment Made on {$p['purchase_number']}"],
+                    ['account_id' => $payAccId, 'debit' => 0.00, 'credit' => $paid, 'narration' => $narrationPay],
+                ]
+            );
+        }
+
+        // 2. Active credit/cheque sales with paid_amount > 0 missing a Cash/Bank ledger line
+        $missingSales = $db->fetchAll(
+            "SELECT s.id, s.financial_year_id, s.invoice_number, s.invoice_date, s.customer_id, s.customer_name, s.payment_mode, s.grand_total, s.paid_amount
+             FROM `sales` s
+             WHERE s.company_id = :comp_id1
+               AND s.status = 'active'
+               AND s.payment_mode IN ('credit', 'cheque')
+               AND s.paid_amount > 0
+               AND NOT EXISTS (
+                   SELECT 1
+                   FROM `ledger_entries` le
+                   JOIN `accounts` a ON le.account_id = a.id
+                   WHERE le.company_id = :comp_id2
+                     AND le.voucher_type = 'sale'
+                     AND le.voucher_id = s.id
+                     AND le.is_cancelled = 0
+                     AND (a.is_cash = 1 OR a.is_bank = 1 OR a.group_id IN (1, 2))
+               )",
+            ['comp_id1' => $companyId, 'comp_id2' => $companyId]
+        );
+
+        foreach ($missingSales as $s) {
+            $paid = min((float)$s['grand_total'], round((float)$s['paid_amount'], 2));
+            if ($paid <= 0) {
+                continue;
+            }
+            $custAccId = self::getCustomerAccountId($companyId, (int)$s['customer_id'], (string)$s['customer_name']);
+            $recvAccId = ($s['payment_mode'] === 'cheque')
+                ? self::getPrimaryBankAccountId($companyId)
+                : self::getPrimaryCashAccountId($companyId);
+            $narrationRecv = ($s['payment_mode'] === 'cheque')
+                ? "Partial Cheque Received on {$s['invoice_number']}"
+                : "Partial Cash Received on Credit Sale {$s['invoice_number']}";
+
+            self::postVoucher(
+                $companyId,
+                (int)$s['financial_year_id'],
+                'sale',
+                (int)$s['id'],
+                (string)$s['invoice_number'],
+                (string)$s['invoice_date'],
+                [
+                    ['account_id' => $recvAccId, 'debit' => $paid, 'credit' => 0.00, 'narration' => $narrationRecv],
+                    ['account_id' => $custAccId, 'debit' => 0.00, 'credit' => $paid, 'narration' => "Partial Payment Received on {$s['invoice_number']}"],
+                ]
+            );
+        }
+    }
 }

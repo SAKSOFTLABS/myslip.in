@@ -337,6 +337,8 @@ class AccountingReportService
 
     public function getCashOrBankBook(int $companyId, string $bookType, array $filters): array
     {
+        AccountingEngine::syncPartialCreditLedgerEntries($companyId);
+
         $accounts = ($bookType === 'bank')
             ? $this->getBankAccounts($companyId)
             : $this->getCashAccounts($companyId);
@@ -510,6 +512,8 @@ class AccountingReportService
 
     public function getDayBook(int $companyId, array $filters): array
     {
+        AccountingEngine::syncPartialCreditLedgerEntries($companyId);
+
         $fromDate = parseDateToDb($filters['from_date'] ?? null) ?: date('Y-m-01');
         $toDate = parseDateToDb($filters['to_date'] ?? null) ?: date('Y-m-t');
         if ($fromDate > $toDate) {
@@ -626,6 +630,8 @@ class AccountingReportService
 
     public function getLedger(int $companyId, array $filters): array
     {
+        AccountingEngine::syncPartialCreditLedgerEntries($companyId);
+
         $period = $this->resolvePeriod(
             $companyId,
             isset($filters['financial_year_id']) ? (int)$filters['financial_year_id'] : null,
@@ -956,6 +962,8 @@ class AccountingReportService
 
     public function getTrialBalance(int $companyId, array $filters): array
     {
+        AccountingEngine::syncPartialCreditLedgerEntries($companyId);
+
         $period = $this->resolvePeriod(
             $companyId,
             isset($filters['financial_year_id']) ? (int)$filters['financial_year_id'] : null,
@@ -1330,6 +1338,8 @@ class AccountingReportService
 
     public function getBalanceSheet(int $companyId, array $filters): array
     {
+        AccountingEngine::syncPartialCreditLedgerEntries($companyId);
+
         $period = $this->resolvePeriod(
             $companyId,
             isset($filters['financial_year_id']) ? (int)$filters['financial_year_id'] : null,

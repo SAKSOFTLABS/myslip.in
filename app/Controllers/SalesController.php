@@ -289,19 +289,19 @@ class SalesController extends Controller
                 $ledgerLines = [];
 
                 if ($paymentMode === 'cash') {
-                    $cashAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Cash Account', 'assets', 1, true, false);
+                    $cashAccountId = AccountingEngine::getPrimaryCashAccountId($companyId);
                     $ledgerLines[] = ['account_id' => $cashAccountId, 'debit' => $grandTotal, 'credit' => 0.00, 'narration' => "Cash Sale {$invoiceNumber}"];
                 } elseif ($paymentMode === 'bank' || $paymentMode === 'upi') {
-                    $bankAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Primary Bank Account', 'assets', 2, false, true);
+                    $bankAccountId = AccountingEngine::getPrimaryBankAccountId($companyId);
                     $ledgerLines[] = ['account_id' => $bankAccountId, 'debit' => $grandTotal, 'credit' => 0.00, 'narration' => "Bank/UPI Sale {$invoiceNumber}"];
                 } else {
                     $ledgerLines[] = ['account_id' => $customerAccountId, 'debit' => $grandTotal, 'credit' => 0.00, 'narration' => "Credit Sale {$invoiceNumber}"];
                     if ($paidAmount > 0) {
                         if ($paymentMode === 'cheque') {
-                            $bankAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Primary Bank Account', 'assets', 2, false, true);
+                            $bankAccountId = AccountingEngine::getPrimaryBankAccountId($companyId);
                             $ledgerLines[] = ['account_id' => $bankAccountId, 'debit' => $paidAmount, 'credit' => 0.00, 'narration' => "Partial Cheque Received on {$invoiceNumber}"];
                         } else {
-                            $cashAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Cash Account', 'assets', 1, true, false);
+                            $cashAccountId = AccountingEngine::getPrimaryCashAccountId($companyId);
                             $ledgerLines[] = ['account_id' => $cashAccountId, 'debit' => $paidAmount, 'credit' => 0.00, 'narration' => "Partial Cash Received on Credit Sale {$invoiceNumber}"];
                         }
                         $ledgerLines[] = ['account_id' => $customerAccountId, 'debit' => 0.00, 'credit' => $paidAmount, 'narration' => "Partial Payment Received on {$invoiceNumber}"];
@@ -709,19 +709,19 @@ class SalesController extends Controller
 
                 $ledgerLines = [];
                 if ($paymentMode === 'cash') {
-                    $cashAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Cash Account', 'assets', 1, true, false);
+                    $cashAccountId = AccountingEngine::getPrimaryCashAccountId($companyId);
                     $ledgerLines[] = ['account_id' => $cashAccountId, 'debit' => $grandTotal, 'credit' => 0.00, 'narration' => "Cash Sale {$invoiceNumber}"];
                 } elseif ($paymentMode === 'bank' || $paymentMode === 'upi') {
-                    $bankAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Primary Bank Account', 'assets', 2, false, true);
+                    $bankAccountId = AccountingEngine::getPrimaryBankAccountId($companyId);
                     $ledgerLines[] = ['account_id' => $bankAccountId, 'debit' => $grandTotal, 'credit' => 0.00, 'narration' => "Bank/UPI Sale {$invoiceNumber}"];
                 } else {
                     $ledgerLines[] = ['account_id' => $customerAccountId, 'debit' => $grandTotal, 'credit' => 0.00, 'narration' => "Credit Sale {$invoiceNumber}"];
                     if ($paidAmount > 0) {
                         if ($paymentMode === 'cheque') {
-                            $bankAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Primary Bank Account', 'assets', 2, false, true);
+                            $bankAccountId = AccountingEngine::getPrimaryBankAccountId($companyId);
                             $ledgerLines[] = ['account_id' => $bankAccountId, 'debit' => $paidAmount, 'credit' => 0.00, 'narration' => "Partial Cheque Received on {$invoiceNumber}"];
                         } else {
-                            $cashAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Cash Account', 'assets', 1, true, false);
+                            $cashAccountId = AccountingEngine::getPrimaryCashAccountId($companyId);
                             $ledgerLines[] = ['account_id' => $cashAccountId, 'debit' => $paidAmount, 'credit' => 0.00, 'narration' => "Partial Cash Received on Credit Sale {$invoiceNumber}"];
                         }
                         $ledgerLines[] = ['account_id' => $customerAccountId, 'debit' => 0.00, 'credit' => $paidAmount, 'narration' => "Partial Payment Received on {$invoiceNumber}"];

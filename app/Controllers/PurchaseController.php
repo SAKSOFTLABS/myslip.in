@@ -100,7 +100,7 @@ class PurchaseController extends Controller
         $supplierInvoiceNo = trim($this->request->input('supplier_invoice_number', ''));
         $purchaseDate = parseDateToDb($this->request->input('purchase_date')) ?: date('Y-m-d');
         $dueDate = parseDateToDb($this->request->input('due_date'));
-        $paymentMode = $this->request->input('payment_mode', 'credit');
+        $paymentMode = strtolower(trim((string)$this->request->input('payment_mode', 'credit')));
         $notes = trim($this->request->input('notes', ''));
 
         $rawItems = $this->request->input('items', []);
@@ -299,20 +299,20 @@ class PurchaseController extends Controller
 
                 // Credit Vendor / Cash / Bank Account (Grand Total)
                 if ($paymentMode === 'cash') {
-                    $cashId = AccountingEngine::getOrCreateAccount($companyId, 'Cash Account', 'assets', 1, true, false);
+                    $cashId = AccountingEngine::getPrimaryCashAccountId($companyId);
                     $ledgerLines[] = ['account_id' => $cashId, 'debit' => 0.00, 'credit' => $grandTotal, 'narration' => "Cash Paid for {$purchaseNumber}"];
                 } elseif ($paymentMode === 'bank' || $paymentMode === 'upi') {
-                    $bankId = AccountingEngine::getOrCreateAccount($companyId, 'Primary Bank Account', 'assets', 2, false, true);
+                    $bankId = AccountingEngine::getPrimaryBankAccountId($companyId);
                     $ledgerLines[] = ['account_id' => $bankId, 'debit' => 0.00, 'credit' => $grandTotal, 'narration' => "Bank Paid for {$purchaseNumber}"];
                 } else {
                     $ledgerLines[] = ['account_id' => $vendorAccountId, 'debit' => 0.00, 'credit' => $grandTotal, 'narration' => "Credit Purchase {$purchaseNumber}"];
                     if ($paidAmount > 0) {
                         $ledgerLines[] = ['account_id' => $vendorAccountId, 'debit' => $paidAmount, 'credit' => 0.00, 'narration' => "Partial Payment Made on {$purchaseNumber}"];
                         if ($paymentMode === 'cheque') {
-                            $bankId = AccountingEngine::getOrCreateAccount($companyId, 'Primary Bank Account', 'assets', 2, false, true);
+                            $bankId = AccountingEngine::getPrimaryBankAccountId($companyId);
                             $ledgerLines[] = ['account_id' => $bankId, 'debit' => 0.00, 'credit' => $paidAmount, 'narration' => "Partial Cheque Paid for {$purchaseNumber}"];
                         } else {
-                            $cashId = AccountingEngine::getOrCreateAccount($companyId, 'Cash Account', 'assets', 1, true, false);
+                            $cashId = AccountingEngine::getPrimaryCashAccountId($companyId);
                             $ledgerLines[] = ['account_id' => $cashId, 'debit' => 0.00, 'credit' => $paidAmount, 'narration' => "Partial Cash Paid for Credit Purchase {$purchaseNumber}"];
                         }
                     }
@@ -433,7 +433,7 @@ class PurchaseController extends Controller
         $supplierInvoiceNo = trim($this->request->input('supplier_invoice_number', ''));
         $purchaseDate = parseDateToDb($this->request->input('purchase_date')) ?: date('Y-m-d');
         $dueDate = parseDateToDb($this->request->input('due_date'));
-        $paymentMode = $this->request->input('payment_mode', 'credit');
+        $paymentMode = strtolower(trim((string)$this->request->input('payment_mode', 'credit')));
         $notes = trim($this->request->input('notes', ''));
 
         $rawItems = $this->request->input('items', []);
@@ -665,20 +665,20 @@ class PurchaseController extends Controller
                 }
 
                 if ($paymentMode === 'cash') {
-                    $cashId = AccountingEngine::getOrCreateAccount($companyId, 'Cash Account', 'assets', 1, true, false);
+                    $cashId = AccountingEngine::getPrimaryCashAccountId($companyId);
                     $ledgerLines[] = ['account_id' => $cashId, 'debit' => 0.00, 'credit' => $grandTotal, 'narration' => "Cash Paid for {$purchaseNumber}"];
                 } elseif ($paymentMode === 'bank' || $paymentMode === 'upi') {
-                    $bankId = AccountingEngine::getOrCreateAccount($companyId, 'Primary Bank Account', 'assets', 2, false, true);
+                    $bankId = AccountingEngine::getPrimaryBankAccountId($companyId);
                     $ledgerLines[] = ['account_id' => $bankId, 'debit' => 0.00, 'credit' => $grandTotal, 'narration' => "Bank Paid for {$purchaseNumber}"];
                 } else {
                     $ledgerLines[] = ['account_id' => $vendorAccountId, 'debit' => 0.00, 'credit' => $grandTotal, 'narration' => "Credit Purchase {$purchaseNumber}"];
                     if ($paidAmount > 0) {
                         $ledgerLines[] = ['account_id' => $vendorAccountId, 'debit' => $paidAmount, 'credit' => 0.00, 'narration' => "Partial Payment Made on {$purchaseNumber}"];
                         if ($paymentMode === 'cheque') {
-                            $bankId = AccountingEngine::getOrCreateAccount($companyId, 'Primary Bank Account', 'assets', 2, false, true);
+                            $bankId = AccountingEngine::getPrimaryBankAccountId($companyId);
                             $ledgerLines[] = ['account_id' => $bankId, 'debit' => 0.00, 'credit' => $paidAmount, 'narration' => "Partial Cheque Paid for {$purchaseNumber}"];
                         } else {
-                            $cashId = AccountingEngine::getOrCreateAccount($companyId, 'Cash Account', 'assets', 1, true, false);
+                            $cashId = AccountingEngine::getPrimaryCashAccountId($companyId);
                             $ledgerLines[] = ['account_id' => $cashId, 'debit' => 0.00, 'credit' => $paidAmount, 'narration' => "Partial Cash Paid for Credit Purchase {$purchaseNumber}"];
                         }
                     }
