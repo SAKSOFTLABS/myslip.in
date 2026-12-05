@@ -21,10 +21,27 @@ class CustomerController extends Controller
 
     public function index(): void
     {
-        $customers = $this->customerModel->getCustomersWithOutstanding();
+        $search = trim((string)$this->request->input('search', ''));
+        $state = trim((string)$this->request->input('state', ''));
+        $gstFilter = trim((string)$this->request->input('gst_status', ''));
+        $balanceFilter = trim((string)$this->request->input('balance', ''));
+
+        $customers = $this->customerModel->getCustomersWithOutstanding(
+            $search !== '' ? $search : null,
+            $state !== '' ? $state : null,
+            $gstFilter !== '' ? $gstFilter : null,
+            $balanceFilter !== '' ? $balanceFilter : null
+        );
+        $states = $this->customerModel->getDistinctStates();
+
         $this->view('masters.customers.index', [
             'pageTitle' => 'Customers Directory',
-            'customers' => $customers
+            'customers' => $customers,
+            'states' => $states,
+            'search' => $search,
+            'selectedState' => $state,
+            'selectedGst' => $gstFilter,
+            'selectedBalance' => $balanceFilter,
         ]);
     }
 

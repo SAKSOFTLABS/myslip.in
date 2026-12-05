@@ -8,7 +8,51 @@
     </a>
 </div>
 
+<?php
+$hasFilter = !empty($search) || !empty($selectedState) || !empty($selectedGst) || !empty($selectedBalance);
+?>
 <div class="card-custom">
+    <div class="card-header">
+        <form action="<?= url('/customers') ?>" method="GET" class="d-flex flex-wrap align-items-center gap-2 w-100">
+            <div class="input-group input-group-sm" style="max-width: 300px;">
+                <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
+                <input type="search" name="search" class="form-control" placeholder="Search name, mobile, email, city, GSTIN..." value="<?= e($search ?? '') ?>">
+            </div>
+
+            <?php if (!empty($states)): ?>
+                <select name="state" class="form-select form-select-sm" style="max-width: 170px;" onchange="this.form.submit()">
+                    <option value="">All States</option>
+                    <?php foreach ($states as $st): ?>
+                        <option value="<?= e($st) ?>" <?= (isset($selectedState) && $selectedState === $st) ? 'selected' : '' ?>>
+                            <?= e($st) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            <?php endif; ?>
+
+            <select name="gst_status" class="form-select form-select-sm" style="max-width: 155px;" onchange="this.form.submit()">
+                <option value="">All GST Types</option>
+                <option value="registered" <?= ($selectedGst ?? '') === 'registered' ? 'selected' : '' ?>>GST Registered</option>
+                <option value="unregistered" <?= ($selectedGst ?? '') === 'unregistered' ? 'selected' : '' ?>>Unregistered</option>
+            </select>
+
+            <select name="balance" class="form-select form-select-sm" style="max-width: 165px;" onchange="this.form.submit()">
+                <option value="">All Balances</option>
+                <option value="due" <?= ($selectedBalance ?? '') === 'due' ? 'selected' : '' ?>>Outstanding Due</option>
+                <option value="settled" <?= ($selectedBalance ?? '') === 'settled' ? 'selected' : '' ?>>Zero / Settled</option>
+                <option value="advance" <?= ($selectedBalance ?? '') === 'advance' ? 'selected' : '' ?>>Advance (Credit)</option>
+            </select>
+
+            <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-funnel me-1"></i>Filter</button>
+            <?php if ($hasFilter): ?>
+                <a href="<?= url('/customers') ?>" class="btn btn-sm btn-light border">Reset</a>
+            <?php endif; ?>
+
+            <span class="badge bg-light text-secondary border ms-auto">
+                <?= count($customers) ?> <?= count($customers) === 1 ? 'Customer' : 'Customers' ?>
+            </span>
+        </form>
+    </div>
     <div class="card-body p-0">
         <div class="table-responsive">
             <table class="table table-custom table-hover mb-0">
@@ -28,7 +72,11 @@
                         <tr>
                             <td colspan="7" class="text-center py-4 text-muted">
                                 <i class="bi bi-people fs-3 d-block mb-1"></i>
-                                No customers registered yet. Click <strong>"Add New Customer"</strong> to create one.
+                                <?php if ($hasFilter): ?>
+                                    No customers match your search or filter criteria. <a href="<?= url('/customers') ?>">Reset filters</a>
+                                <?php else: ?>
+                                    No customers registered yet. Click <strong>"Add New Customer"</strong> to create one.
+                                <?php endif; ?>
                             </td>
                         </tr>
                     <?php else: ?>

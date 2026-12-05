@@ -23,10 +23,32 @@ class AccountController extends Controller
 
     public function index(): void
     {
-        $accounts = $this->accountModel->getAccountsWithBalances();
+        $companyId = Session::getCompanyId();
+        $search = trim((string)$this->request->input('search', ''));
+        $category = trim((string)$this->request->input('category', ''));
+        $groupId = $this->request->input('group_id') ? (int)$this->request->input('group_id') : null;
+        $accountType = trim((string)$this->request->input('account_type', ''));
+        $balanceFilter = trim((string)$this->request->input('balance', ''));
+
+        $accounts = $this->accountModel->getAccountsWithBalances(
+            null,
+            $search !== '' ? $search : null,
+            $category !== '' ? $category : null,
+            $groupId,
+            $accountType !== '' ? $accountType : null,
+            $balanceFilter !== '' ? $balanceFilter : null
+        );
+        $groups = $this->groupModel->getGroups($companyId);
+
         $this->view('masters.accounts.index', [
             'pageTitle' => 'Chart of Accounts',
-            'accounts' => $accounts
+            'accounts' => $accounts,
+            'groups' => $groups,
+            'search' => $search,
+            'selectedCategory' => $category,
+            'selectedGroup' => $groupId,
+            'selectedType' => $accountType,
+            'selectedBalance' => $balanceFilter,
         ]);
     }
 

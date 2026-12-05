@@ -21,10 +21,27 @@ class VendorController extends Controller
 
     public function index(): void
     {
-        $vendors = $this->vendorModel->getVendorsWithOutstanding();
+        $search = trim((string)$this->request->input('search', ''));
+        $state = trim((string)$this->request->input('state', ''));
+        $gstFilter = trim((string)$this->request->input('gst_status', ''));
+        $balanceFilter = trim((string)$this->request->input('balance', ''));
+
+        $vendors = $this->vendorModel->getVendorsWithOutstanding(
+            $search !== '' ? $search : null,
+            $state !== '' ? $state : null,
+            $gstFilter !== '' ? $gstFilter : null,
+            $balanceFilter !== '' ? $balanceFilter : null
+        );
+        $states = $this->vendorModel->getDistinctStates();
+
         $this->view('masters.vendors.index', [
             'pageTitle' => 'Vendor Directory',
-            'vendors' => $vendors
+            'vendors' => $vendors,
+            'states' => $states,
+            'search' => $search,
+            'selectedState' => $state,
+            'selectedGst' => $gstFilter,
+            'selectedBalance' => $balanceFilter,
         ]);
     }
 
