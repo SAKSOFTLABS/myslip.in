@@ -43,6 +43,10 @@ class Journal extends Model
             ['comp_id' => $companyId, 'jrn_id' => $id]
         );
 
+        if (empty($entries) && !empty($ledgerEntries)) {
+            $entries = $ledgerEntries;
+        }
+
         $journal['entries'] = $entries;
         $journal['ledger_entries'] = $ledgerEntries;
         return $journal;
