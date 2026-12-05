@@ -264,7 +264,7 @@
 </script>
 <?php endif; ?>
 
-<?php if (!\App\Core\Session::isSuperAdmin() && \App\Core\Session::getCompanyId()): ?>
+<?php if (\App\Core\Session::getCompanyId()): ?>
     <?php
     $popupPreviewMode = false;
     \App\Core\View::partial('tenant_popup_renderer', ['popupPreviewMode' => false]);

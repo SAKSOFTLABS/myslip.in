@@ -2,6 +2,7 @@
 namespace App\Controllers;
 
 use App\Core\Controller;
+use App\Core\Database;
 use App\Core\Session;
 use App\Services\TenantPopupService;
 
@@ -23,11 +24,6 @@ class TenantPopupApiController extends Controller
      */
     public function active(): void
     {
-        if (Session::isSuperAdmin()) {
-            $this->json(['success' => true, 'popup' => null]);
-            return;
-        }
-
         $companyId = Session::getCompanyId();
         $userId = Session::getUserId();
         if (!$companyId || !$userId) {
@@ -35,7 +31,13 @@ class TenantPopupApiController extends Controller
             return;
         }
 
-        $gstEnabled = (bool)Session::get('gst_enabled', true);
+        // Read live gst_enabled directly from companies table to stay 100% accurate
+        $db = Database::getInstance();
+        $compGst = $db->fetchValue("SELECT gst_enabled FROM `companies` WHERE `id` = :id LIMIT 1", ['id' => $companyId]);
+        $gstEnabled = ($compGst !== false && $compGst !== null)
+            ? ((int)$compGst === 1)
+            : (bool)Session::get('gst_enabled', true);
+
         $path = trim((string)$this->request->input('path', '/dashboard'));
 
         $popup = $this->service->getEligiblePopupForTenant($companyId, $userId, $gstEnabled, $path);
@@ -51,11 +53,6 @@ class TenantPopupApiController extends Controller
      */
     public function interact(): void
     {
-        if (Session::isSuperAdmin()) {
-            $this->json(['success' => true]);
-            return;
-        }
-
         $companyId = Session::getCompanyId();
         $userId = Session::getUserId();
         $popupId = (int)$this->request->input('popup_id', 0);

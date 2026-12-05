@@ -435,10 +435,13 @@ window.buildMyslipPopupCardHtml = function(popup, isPreview) {
     const root = document.getElementById('myslipTenantPopupRoot');
     if (!root) return;
 
+    const ACTIVE_API_URL = <?= json_encode(url('/api/popups/active')) ?>;
+    const INTERACT_API_URL = <?= json_encode(url('/api/popups/interact')) ?>;
+
     function sendInteraction(popupId, action) {
         if (!popupId) return;
         const body = new URLSearchParams({ popup_id: String(popupId), action: action });
-        fetch((window.APP_URL || '') + '/api/popups/interact', {
+        fetch(INTERACT_API_URL, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
@@ -484,7 +487,8 @@ window.buildMyslipPopupCardHtml = function(popup, isPreview) {
             popupTimer = null;
         }
         const currentPath = window.location.pathname || '/dashboard';
-        fetch((window.APP_URL || '') + '/api/popups/active?path=' + encodeURIComponent(currentPath), {
+        const sep = ACTIVE_API_URL.includes('?') ? '&' : '?';
+        fetch(ACTIVE_API_URL + sep + 'path=' + encodeURIComponent(currentPath), {
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin'
         })

@@ -338,7 +338,7 @@ class TenantPopupService
     {
         $today = date('Y-m-d');
         $normPath = '/' . ltrim(parse_url($currentPath, PHP_URL_PATH) ?: '/', '/');
-        $normPath = preg_replace('#^/public(?=/|$)#', '', $normPath) ?: '/';
+        $normPath = preg_replace('#^.*/public(?=/|$)#', '', $normPath) ?: '/';
         if ($normPath !== '/') {
             $normPath = rtrim($normPath, '/');
         }
