@@ -43,10 +43,9 @@ $gstEnabled = \App\Core\Session::get('gst_enabled', true);
             <?php endif; ?>
 
             <button type="button"
-                    class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1 py-0 px-2"
+                    class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1 fw-semibold"
                     id="btnHardReindex"
-                    title="Hard Refresh &amp; Clear Cache (Ctrl + Shift + R)"
-                    style="height: 24px; font-size: 0.75rem; font-weight: 600;">
+                    title="Hard Refresh &amp; Clear Cache (Ctrl + Shift + R)">
                 <i class="bi bi-arrow-clockwise" id="reindexIcon"></i>
                 <span>Reindex</span>
             </button>
