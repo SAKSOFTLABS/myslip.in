@@ -1,5 +1,6 @@
 <?php
-$hasFilter = !empty($search) || !empty($fromDate) || !empty($toDate);
+$filterAction = '/returns/purchases';
+$filterPlaceholder = 'Search return #, vendor...';
 ?>
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
@@ -7,30 +8,14 @@ $hasFilter = !empty($search) || !empty($fromDate) || !empty($toDate);
         <p class="text-muted small mb-0">Record vendor purchase returns with automated stock deduction, ITC reversal, and vendor debit note posting</p>
     </div>
     <div class="d-flex gap-2">
-        <a href="<?= url('/returns/purchases/create') ?>" class="btn btn-primary-custom shadow-sm">
+        <a href="<?= url('/returns/purchases/create') ?>" class="btn btn-warning shadow-sm fw-bold">
             <i class="bi bi-plus-lg me-1"></i> New Purchase Return (Debit Note)
         </a>
     </div>
 </div>
 
 <div class="card-custom">
-    <div class="card-header">
-        <form action="<?= url('/returns/purchases') ?>" method="GET" class="d-flex flex-wrap align-items-center gap-2 w-100">
-            <div class="input-group input-group-sm" style="max-width: 280px;">
-                <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
-                <input type="search" name="search" class="form-control" placeholder="Search return #, vendor, reason..." value="<?= e($search ?? '') ?>">
-            </div>
-            <input type="date" name="from_date" class="form-control form-control-sm" style="max-width: 155px;" value="<?= e($fromDate ?? '') ?>" title="From Date">
-            <input type="date" name="to_date" class="form-control form-control-sm" style="max-width: 155px;" value="<?= e($toDate ?? '') ?>" title="To Date">
-            <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-funnel me-1"></i>Filter</button>
-            <?php if ($hasFilter): ?>
-                <a href="<?= url('/returns/purchases') ?>" class="btn btn-sm btn-light border">Reset</a>
-            <?php endif; ?>
-            <span class="badge bg-light text-secondary border ms-auto">
-                <?= count($purchaseReturns) ?> <?= count($purchaseReturns) === 1 ? 'Return' : 'Returns' ?>
-            </span>
-        </form>
-    </div>
+    <?php require __DIR__ . '/_filter_bar.php'; ?>
     <div class="card-body p-0">
         <div class="table-responsive">
             <table class="table table-custom table-hover mb-0">

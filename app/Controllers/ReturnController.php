@@ -51,8 +51,8 @@ class ReturnController extends Controller
         $db = Database::getInstance();
 
         $search = trim((string)$this->request->input('search', ''));
-        $fromDate = parseDateToDb($this->request->input('from_date'));
-        $toDate = parseDateToDb($this->request->input('to_date'));
+        $startDate = parseDateToDb($this->request->input('start_date') ?: $this->request->input('from_date'));
+        $endDate = parseDateToDb($this->request->input('end_date') ?: $this->request->input('to_date'));
 
         $sql = "SELECT sr.*, c.mobile as customer_phone
                 FROM `sales_returns` sr
@@ -67,13 +67,13 @@ class ReturnController extends Controller
             $params['s2'] = $like;
             $params['s3'] = $like;
         }
-        if ($fromDate) {
-            $sql .= " AND sr.return_date >= :from_date";
-            $params['from_date'] = $fromDate;
+        if ($startDate) {
+            $sql .= " AND sr.return_date >= :start_date";
+            $params['start_date'] = $startDate;
         }
-        if ($toDate) {
-            $sql .= " AND sr.return_date <= :to_date";
-            $params['to_date'] = $toDate;
+        if ($endDate) {
+            $sql .= " AND sr.return_date <= :end_date";
+            $params['end_date'] = $endDate;
         }
 
         $sql .= " ORDER BY sr.return_date DESC, sr.id DESC";
@@ -83,8 +83,8 @@ class ReturnController extends Controller
             'pageTitle' => 'Sales Returns (Credit Notes)',
             'salesReturns' => $salesReturns,
             'search' => $search,
-            'fromDate' => $fromDate,
-            'toDate' => $toDate,
+            'startDate' => $startDate,
+            'endDate' => $endDate,
         ]);
     }
 
@@ -97,8 +97,8 @@ class ReturnController extends Controller
         $db = Database::getInstance();
 
         $search = trim((string)$this->request->input('search', ''));
-        $fromDate = parseDateToDb($this->request->input('from_date'));
-        $toDate = parseDateToDb($this->request->input('to_date'));
+        $startDate = parseDateToDb($this->request->input('start_date') ?: $this->request->input('from_date'));
+        $endDate = parseDateToDb($this->request->input('end_date') ?: $this->request->input('to_date'));
 
         $sql = "SELECT pr.*, v.mobile as vendor_phone
                 FROM `purchase_returns` pr
@@ -113,13 +113,13 @@ class ReturnController extends Controller
             $params['s2'] = $like;
             $params['s3'] = $like;
         }
-        if ($fromDate) {
-            $sql .= " AND pr.return_date >= :from_date";
-            $params['from_date'] = $fromDate;
+        if ($startDate) {
+            $sql .= " AND pr.return_date >= :start_date";
+            $params['start_date'] = $startDate;
         }
-        if ($toDate) {
-            $sql .= " AND pr.return_date <= :to_date";
-            $params['to_date'] = $toDate;
+        if ($endDate) {
+            $sql .= " AND pr.return_date <= :end_date";
+            $params['end_date'] = $endDate;
         }
 
         $sql .= " ORDER BY pr.return_date DESC, pr.id DESC";
@@ -129,8 +129,8 @@ class ReturnController extends Controller
             'pageTitle' => 'Purchase Returns (Debit Notes)',
             'purchaseReturns' => $purchaseReturns,
             'search' => $search,
-            'fromDate' => $fromDate,
-            'toDate' => $toDate,
+            'startDate' => $startDate,
+            'endDate' => $endDate,
         ]);
     }
 

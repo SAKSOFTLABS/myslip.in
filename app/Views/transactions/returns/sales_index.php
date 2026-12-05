@@ -1,5 +1,6 @@
 <?php
-$hasFilter = !empty($search) || !empty($fromDate) || !empty($toDate);
+$filterAction = '/returns/sales';
+$filterPlaceholder = 'Search return #, customer...';
 ?>
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
@@ -14,23 +15,7 @@ $hasFilter = !empty($search) || !empty($fromDate) || !empty($toDate);
 </div>
 
 <div class="card-custom">
-    <div class="card-header">
-        <form action="<?= url('/returns/sales') ?>" method="GET" class="d-flex flex-wrap align-items-center gap-2 w-100">
-            <div class="input-group input-group-sm" style="max-width: 280px;">
-                <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
-                <input type="search" name="search" class="form-control" placeholder="Search return #, customer, reason..." value="<?= e($search ?? '') ?>">
-            </div>
-            <input type="date" name="from_date" class="form-control form-control-sm" style="max-width: 155px;" value="<?= e($fromDate ?? '') ?>" title="From Date">
-            <input type="date" name="to_date" class="form-control form-control-sm" style="max-width: 155px;" value="<?= e($toDate ?? '') ?>" title="To Date">
-            <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-funnel me-1"></i>Filter</button>
-            <?php if ($hasFilter): ?>
-                <a href="<?= url('/returns/sales') ?>" class="btn btn-sm btn-light border">Reset</a>
-            <?php endif; ?>
-            <span class="badge bg-light text-secondary border ms-auto">
-                <?= count($salesReturns) ?> <?= count($salesReturns) === 1 ? 'Return' : 'Returns' ?>
-            </span>
-        </form>
-    </div>
+    <?php require __DIR__ . '/_filter_bar.php'; ?>
     <div class="card-body p-0">
         <div class="table-responsive">
             <table class="table table-custom table-hover mb-0">
