@@ -7,6 +7,7 @@ $isPlansActive = str_contains($currentUri, '/sakadmin/plans') || str_contains($c
 $isBillDesignsActive = (str_contains($currentUri, '/sakadmin/bill-designs') || str_contains($currentUri, '/admin/bill-designs')) && !str_contains($currentUri, '/bill-designs/settings') && !str_contains($currentUri, '/bill-designs/entitlements');
 $isEntitlementsActive = str_contains($currentUri, '/sakadmin/bill-designs/entitlements') || str_contains($currentUri, '/admin/bill-designs/entitlements');
 $isWhatsappActive = str_contains($currentUri, '/sakadmin/bill-designs/settings') || str_contains($currentUri, '/admin/bill-designs/settings');
+$isPopupsActive = str_contains($currentUri, '/sakadmin/popups') || str_contains($currentUri, '/admin/popups');
 $isLogsActive = str_contains($currentUri, '/sakadmin/logs') || str_contains($currentUri, '/admin/logs');
 ?>
 <!DOCTYPE html>
@@ -219,6 +220,12 @@ $isLogsActive = str_contains($currentUri, '/sakadmin/logs') || str_contains($cur
                     <a href="<?= url('/sakadmin/bill-designs/settings') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="WhatsApp Settings">
                         <i class="bi bi-whatsapp text-success menu-icon"></i>
                         <span class="menu-title">WhatsApp Settings</span>
+                    </a>
+                </li>
+                <li class="menu-item <?= $isPopupsActive ? 'active' : '' ?>">
+                    <a href="<?= url('/sakadmin/popups') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="Tenant Popups">
+                        <i class="bi bi-megaphone-fill text-info menu-icon"></i>
+                        <span class="menu-title">Tenant Popups</span>
                     </a>
                 </li>
                 <li class="menu-item <?= $isLogsActive ? 'active' : '' ?>">

@@ -208,6 +208,11 @@
             // 9. Dispatch DOMContentLoaded for newly loaded page listeners
             document.dispatchEvent(new Event('DOMContentLoaded'));
             updateIcon();
+
+            // 10. Check targeted tenant popups for the newly navigated page
+            if (typeof window.myslipCheckTenantPopup === 'function') {
+                window.myslipCheckTenantPopup();
+            }
         })
         .catch(function(err) {
             console.error('Seamless load fallback:', err);
@@ -257,6 +262,13 @@
     document.addEventListener('webkitfullscreenchange', updateIcon);
 })();
 </script>
+<?php endif; ?>
+
+<?php if (!\App\Core\Session::isSuperAdmin() && \App\Core\Session::getCompanyId()): ?>
+    <?php
+    $popupPreviewMode = false;
+    \App\Core\View::partial('tenant_popup_renderer', ['popupPreviewMode' => false]);
+    ?>
 <?php endif; ?>
 
 <style>

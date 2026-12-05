@@ -221,6 +221,10 @@ Router::post('/api/bill-designs/{id}/activate', 'BillDesignApiController@activat
 Router::get('/api/company/bill-design-settings', 'BillDesignApiController@companySettings', $saasMiddlewares);
 Router::get('/api/company/available-bill-designs', 'BillDesignApiController@availableDesigns', $saasMiddlewares);
 
+// Tenant Popups Delivery & Tracking APIs
+Router::get('/api/popups/active', 'TenantPopupApiController@active', $saasMiddlewares);
+Router::post('/api/popups/interact', 'TenantPopupApiController@interact', $saasMiddlewares);
+
 // Settings, Backup & Team
 Router::get('/settings', 'SettingsController@index', $saasMiddlewares);
 Router::get('/settings/opening-stock', 'SettingsController@openingStock', $saasMiddlewares);
@@ -289,6 +293,16 @@ Router::post('/sakadmin/bill-designs/entitlements/revoke/{id}', 'SuperAdminBillD
 // Super Admin WhatsApp Enquiry Settings
 Router::get('/sakadmin/bill-designs/settings', 'SuperAdminBillDesignController@whatsappSettings', $superAdminMiddlewares);
 Router::post('/sakadmin/bill-designs/settings', 'SuperAdminBillDesignController@updateWhatsappSettings', $superAdminMiddlewares);
+
+// Super Admin Tenant Popups Management
+Router::get('/sakadmin/popups', 'SuperAdminPopupController@index', $superAdminMiddlewares);
+Router::get('/sakadmin/popups/create', 'SuperAdminPopupController@create', $superAdminMiddlewares);
+Router::post('/sakadmin/popups/store', 'SuperAdminPopupController@store', $superAdminMiddlewares);
+Router::get('/sakadmin/popups/edit/{id}', 'SuperAdminPopupController@edit', $superAdminMiddlewares);
+Router::post('/sakadmin/popups/update/{id}', 'SuperAdminPopupController@update', $superAdminMiddlewares);
+Router::post('/sakadmin/popups/toggle/{id}', 'SuperAdminPopupController@toggle', $superAdminMiddlewares);
+Router::post('/sakadmin/popups/reset/{id}', 'SuperAdminPopupController@resetStats', $superAdminMiddlewares);
+Router::post('/sakadmin/popups/delete/{id}', 'SuperAdminPopupController@delete', $superAdminMiddlewares);
 
 // Legacy /admin route redirects to /sakadmin
 Router::get('/admin', function() {
