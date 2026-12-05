@@ -165,9 +165,24 @@ Router::get('/reports/purchases/item-history/{id}', 'PurchaseReportController@it
 Router::get('/reports/purchase/bill-wise', 'PurchaseReportController@billWise', $saasMiddlewares);
 Router::get('/reports/purchase/item-wise', 'PurchaseReportController@itemWise', $saasMiddlewares);
 Router::get('/reports/purchase-returns', 'PurchaseReportController@billWise', $saasMiddlewares);
-Router::get('/reports/cash-book', 'ReportController@cashBook', $saasMiddlewares);
-Router::get('/reports/trial-balance', 'ReportController@trialBalance', $saasMiddlewares);
-Router::get('/reports/profit-loss', 'ReportController@profitAndLoss', $saasMiddlewares);
+
+// Accounts Reports Module Suite (7 Complete Accounting Reports)
+Router::get('/reports/accounts/cash-book', 'AccountingReportController@cashBook', $saasMiddlewares);
+Router::get('/reports/accounts/bank-book', 'AccountingReportController@bankBook', $saasMiddlewares);
+Router::get('/reports/accounts/day-book', 'AccountingReportController@dayBook', $saasMiddlewares);
+Router::get('/reports/accounts/ledger', 'AccountingReportController@ledger', $saasMiddlewares);
+Router::get('/reports/accounts/profit-loss', 'AccountingReportController@profitAndLoss', $saasMiddlewares);
+Router::get('/reports/accounts/trial-balance', 'AccountingReportController@trialBalance', $saasMiddlewares);
+Router::get('/reports/accounts/balance-sheet', 'AccountingReportController@balanceSheet', $saasMiddlewares);
+
+// Legacy & Short Accounting Report Aliases
+Router::get('/reports/cash-book', 'AccountingReportController@cashBook', $saasMiddlewares);
+Router::get('/reports/bank-book', 'AccountingReportController@bankBook', $saasMiddlewares);
+Router::get('/reports/day-book', 'AccountingReportController@dayBook', $saasMiddlewares);
+Router::get('/reports/ledger', 'AccountingReportController@ledger', $saasMiddlewares);
+Router::get('/reports/trial-balance', 'AccountingReportController@trialBalance', $saasMiddlewares);
+Router::get('/reports/profit-loss', 'AccountingReportController@profitAndLoss', $saasMiddlewares);
+Router::get('/reports/balance-sheet', 'AccountingReportController@balanceSheet', $saasMiddlewares);
 Router::get('/reports/item-profit', 'ReportController@itemProfit', $saasMiddlewares);
 Router::get('/reports/stock', 'StockReportController@index', $saasMiddlewares);
 Router::get('/reports/stock-report', 'StockReportController@index', $saasMiddlewares);

@@ -16,12 +16,22 @@ $isMasterActive = str_starts_with($path, '/items') ||
 $isReportsActive = str_starts_with($path, '/reports');
 $isSalesReportActive = $isReportsActive && (
     str_starts_with($path, '/reports/sales') ||
-    str_starts_with($path, '/reports/profit') ||
+    str_starts_with($path, '/reports/profit-report') ||
     str_starts_with($path, '/reports/item-profit')
 );
 $isPurchaseReportActive = $isReportsActive && (
     str_starts_with($path, '/reports/purchases') ||
     str_starts_with($path, '/reports/purchase')
+);
+$isAccountsReportActive = $isReportsActive && (
+    str_starts_with($path, '/reports/accounts') ||
+    str_starts_with($path, '/reports/cash-book') ||
+    str_starts_with($path, '/reports/bank-book') ||
+    str_starts_with($path, '/reports/day-book') ||
+    str_starts_with($path, '/reports/ledger') ||
+    str_starts_with($path, '/reports/profit-loss') ||
+    str_starts_with($path, '/reports/trial-balance') ||
+    str_starts_with($path, '/reports/balance-sheet')
 );
 
 // Transactions must NOT be active when viewing /reports/*
@@ -232,7 +242,7 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
     border-left: 2px solid rgba(56, 189, 248, 0.25);
 }
 .app-sidebar .nested-dropdown.open > ul.nested-submenu {
-    max-height: 400px !important;
+    max-height: 520px !important;
     opacity: 1 !important;
     padding: 2px 0 4px 0 !important;
 }
@@ -289,8 +299,6 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
     height: 12px !important;
     background-color: #38bdf8 !important;
     border-radius: 2px !important;
-}
-    font-weight: 600 !important;
 }
 .app-sidebar a.nested-link .nested-icon {
     font-size: 0.8rem !important;
@@ -490,23 +498,59 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
                             </li>
                         </ul>
                     </li>
-                    <li class="submenu-item <?= str_starts_with($path, '/reports/profit-loss') ? 'active' : '' ?>">
-                        <a href="<?= url('/reports/profit-loss') ?>" class="submenu-link">
-                            <i class="bi bi-calculator submenu-icon"></i>
-                            <span class="submenu-title">Profit & Loss</span>
+                    <!-- Accounts Reports (Collapsible Submenu) -->
+                    <li class="submenu-item nested-dropdown <?= $isAccountsReportActive ? 'open active' : '' ?>">
+                        <a href="javascript:void(0)" class="submenu-link nested-toggle d-flex justify-content-between align-items-center">
+                            <span class="d-flex align-items-center">
+                                <i class="bi bi-journal-check submenu-icon text-warning"></i>
+                                <span class="submenu-title">Accounts</span>
+                            </span>
+                            <i class="bi bi-chevron-right nested-arrow"></i>
                         </a>
-                    </li>
-                    <li class="submenu-item <?= str_starts_with($path, '/reports/cash-book') ? 'active' : '' ?>">
-                        <a href="<?= url('/reports/cash-book') ?>" class="submenu-link">
-                            <i class="bi bi-book submenu-icon"></i>
-                            <span class="submenu-title">Cash Book</span>
-                        </a>
-                    </li>
-                    <li class="submenu-item <?= str_starts_with($path, '/reports/trial-balance') ? 'active' : '' ?>">
-                        <a href="<?= url('/reports/trial-balance') ?>" class="submenu-link">
-                            <i class="bi bi-scale submenu-icon"></i>
-                            <span class="submenu-title">Trial Balance</span>
-                        </a>
+                        <ul class="nested-submenu">
+                            <li class="nested-item <?= (str_starts_with($path, '/reports/accounts/cash-book') || str_starts_with($path, '/reports/cash-book')) ? 'active' : '' ?>">
+                                <a href="<?= url('/reports/accounts/cash-book') ?>" class="nested-link">
+                                    <i class="bi bi-cash-coin nested-icon"></i>
+                                    <span>Cash Book</span>
+                                </a>
+                            </li>
+                            <li class="nested-item <?= (str_starts_with($path, '/reports/accounts/bank-book') || str_starts_with($path, '/reports/bank-book')) ? 'active' : '' ?>">
+                                <a href="<?= url('/reports/accounts/bank-book') ?>" class="nested-link">
+                                    <i class="bi bi-bank nested-icon"></i>
+                                    <span>Bank Book</span>
+                                </a>
+                            </li>
+                            <li class="nested-item <?= (str_starts_with($path, '/reports/accounts/day-book') || str_starts_with($path, '/reports/day-book')) ? 'active' : '' ?>">
+                                <a href="<?= url('/reports/accounts/day-book') ?>" class="nested-link">
+                                    <i class="bi bi-calendar2-week nested-icon"></i>
+                                    <span>Day Book</span>
+                                </a>
+                            </li>
+                            <li class="nested-item <?= (str_starts_with($path, '/reports/accounts/ledger') || str_starts_with($path, '/reports/ledger')) ? 'active' : '' ?>">
+                                <a href="<?= url('/reports/accounts/ledger') ?>" class="nested-link">
+                                    <i class="bi bi-journal-bookmark nested-icon"></i>
+                                    <span>Ledger</span>
+                                </a>
+                            </li>
+                            <li class="nested-item <?= (str_starts_with($path, '/reports/accounts/profit-loss') || str_starts_with($path, '/reports/profit-loss')) ? 'active' : '' ?>">
+                                <a href="<?= url('/reports/accounts/profit-loss') ?>" class="nested-link">
+                                    <i class="bi bi-graph-up-arrow nested-icon"></i>
+                                    <span>Profit &amp; Loss Account</span>
+                                </a>
+                            </li>
+                            <li class="nested-item <?= (str_starts_with($path, '/reports/accounts/trial-balance') || str_starts_with($path, '/reports/trial-balance')) ? 'active' : '' ?>">
+                                <a href="<?= url('/reports/accounts/trial-balance') ?>" class="nested-link">
+                                    <i class="bi bi-scale nested-icon"></i>
+                                    <span>Trial Balance</span>
+                                </a>
+                            </li>
+                            <li class="nested-item <?= (str_starts_with($path, '/reports/accounts/balance-sheet') || str_starts_with($path, '/reports/balance-sheet')) ? 'active' : '' ?>">
+                                <a href="<?= url('/reports/accounts/balance-sheet') ?>" class="nested-link">
+                                    <i class="bi bi-bank2 nested-icon"></i>
+                                    <span>Balance Sheet</span>
+                                </a>
+                            </li>
+                        </ul>
                     </li>
                     <?php if ($gstEnabled): ?>
                     <li class="submenu-item <?= str_starts_with($path, '/reports/gst') ? 'active' : '' ?>">

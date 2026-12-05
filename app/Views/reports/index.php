@@ -44,19 +44,49 @@
     <!-- Accounting & Financials -->
     <div class="col-md-6 col-lg-4">
         <div class="card-custom h-100">
-            <div class="card-header"><span class="fw-bold text-success"><i class="bi bi-journal-check me-2"></i> Financial Books</span></div>
+            <div class="card-header"><span class="fw-bold text-success"><i class="bi bi-journal-check me-2"></i> Accounts Reports</span></div>
             <div class="card-body">
                 <ul class="list-group list-group-flush">
                     <li class="list-group-item d-flex justify-content-between align-items-center px-0">
-                        <a href="<?= url('/reports/cash-book') ?>" class="text-decoration-none fw-semibold">Cash Book (Daily Flow)</a>
+                        <a href="<?= url('/reports/accounts/cash-book') ?>" class="text-decoration-none fw-semibold">
+                            <i class="bi bi-cash-coin me-2 text-success"></i>Cash Book
+                        </a>
                         <i class="bi bi-chevron-right text-muted"></i>
                     </li>
                     <li class="list-group-item d-flex justify-content-between align-items-center px-0">
-                        <a href="<?= url('/reports/trial-balance') ?>" class="text-decoration-none fw-semibold">Trial Balance</a>
+                        <a href="<?= url('/reports/accounts/bank-book') ?>" class="text-decoration-none fw-semibold">
+                            <i class="bi bi-bank me-2 text-primary"></i>Bank Book
+                        </a>
                         <i class="bi bi-chevron-right text-muted"></i>
                     </li>
                     <li class="list-group-item d-flex justify-content-between align-items-center px-0">
-                        <a href="<?= url('/reports/profit-loss') ?>" class="text-decoration-none fw-semibold">Profit & Loss Statement</a>
+                        <a href="<?= url('/reports/accounts/day-book') ?>" class="text-decoration-none fw-semibold">
+                            <i class="bi bi-calendar2-week me-2 text-info"></i>Day Book
+                        </a>
+                        <i class="bi bi-chevron-right text-muted"></i>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                        <a href="<?= url('/reports/accounts/ledger') ?>" class="text-decoration-none fw-semibold">
+                            <i class="bi bi-journal-bookmark me-2 text-secondary"></i>Ledger
+                        </a>
+                        <i class="bi bi-chevron-right text-muted"></i>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                        <a href="<?= url('/reports/accounts/profit-loss') ?>" class="text-decoration-none fw-semibold">
+                            <i class="bi bi-graph-up-arrow me-2 text-success"></i>Profit &amp; Loss Account
+                        </a>
+                        <i class="bi bi-chevron-right text-muted"></i>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                        <a href="<?= url('/reports/accounts/trial-balance') ?>" class="text-decoration-none fw-semibold">
+                            <i class="bi bi-scale me-2 text-warning"></i>Trial Balance
+                        </a>
+                        <i class="bi bi-chevron-right text-muted"></i>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                        <a href="<?= url('/reports/accounts/balance-sheet') ?>" class="text-decoration-none fw-semibold">
+                            <i class="bi bi-bank2 me-2 text-primary"></i>Balance Sheet
+                        </a>
                         <i class="bi bi-chevron-right text-muted"></i>
                     </li>
                 </ul>
