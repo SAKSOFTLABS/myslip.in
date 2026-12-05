@@ -38,8 +38,7 @@ if ($val['image_type'] === 'upload' && $val['image_path'] !== '') {
     $existingImagePreviewUrl = $val['image_path'];
 }
 
-$popupPreviewMode = true;
-require APP_PATH . '/Views/partials/tenant_popup_renderer.php';
+\App\Core\View::partial('tenant_popup_renderer', ['popupPreviewMode' => true]);
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">

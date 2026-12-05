@@ -322,7 +322,7 @@ class TenantPopupService
         if ($row['image_type'] === 'upload' && !empty($row['image_path'])) {
             $rel = ltrim(str_replace('\\', '/', $row['image_path']), '/');
             if (str_starts_with($rel, 'uploads/popups/')) {
-                $full = PUBLIC_PATH . '/' . $rel;
+                $full = dirname(__DIR__, 2) . '/public/' . $rel;
                 if (is_file($full)) {
                     @unlink($full);
                 }
@@ -338,6 +338,7 @@ class TenantPopupService
     {
         $today = date('Y-m-d');
         $normPath = '/' . ltrim(parse_url($currentPath, PHP_URL_PATH) ?: '/', '/');
+        $normPath = preg_replace('#^/public(?=/|$)#', '', $normPath) ?: '/';
         if ($normPath !== '/') {
             $normPath = rtrim($normPath, '/');
         }

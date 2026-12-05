@@ -20,12 +20,13 @@ $gstin = trim((string)($company['gstin'] ?? ''));
 $logoFile = trim((string)($company['logo'] ?? ''));
 $logoUrl = '';
 if ($logoFile !== '') {
+    $publicDir = dirname(__DIR__, 4) . '/public';
     $logoRel = ltrim(str_replace('\\', '/', $logoFile), '/');
-    if (file_exists(PUBLIC_PATH . '/' . $logoRel)) {
+    if (file_exists($publicDir . '/' . $logoRel)) {
         $logoUrl = url('/' . $logoRel);
-    } elseif (file_exists(PUBLIC_PATH . '/uploads/logos/' . basename($logoRel))) {
+    } elseif (file_exists($publicDir . '/uploads/logos/' . basename($logoRel))) {
         $logoUrl = url('/uploads/logos/' . basename($logoRel));
-    } elseif (file_exists(PUBLIC_PATH . '/uploads/' . $logoRel)) {
+    } elseif (file_exists($publicDir . '/uploads/' . $logoRel)) {
         $logoUrl = url('/uploads/' . $logoRel);
     }
 }
