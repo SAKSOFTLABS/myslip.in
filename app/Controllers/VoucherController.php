@@ -1006,25 +1006,61 @@ class VoucherController extends Controller
     {
         $companyId = Session::getCompanyId();
         $db = Database::getInstance();
-        $journals = $db->fetchAll(
-            "SELECT * FROM `journals` WHERE `company_id` = :comp_id ORDER BY `journal_date` DESC, `id` DESC",
-            ['comp_id' => $companyId]
-        );
+
+        $search = trim((string)$this->request->input('search', ''));
+        $startDate = parseDateToDb($this->request->input('start_date'));
+        $endDate = parseDateToDb($this->request->input('end_date'));
+
+        $sql = "SELECT j.*,
+                       (SELECT COUNT(*) FROM `journal_entries` je WHERE je.journal_id = j.id AND je.company_id = :comp_id_cnt) as line_count
+                FROM `journals` j
+                WHERE j.company_id = :comp_id";
+        $params = [
+            'comp_id_cnt' => $companyId,
+            'comp_id' => $companyId,
+        ];
+
+        if ($search !== '') {
+            $like = "%{$search}%";
+            $sql .= " AND (j.journal_number LIKE :s1 OR j.narration LIKE :s2)";
+            $params['s1'] = $like;
+            $params['s2'] = $like;
+        }
+        if ($startDate) {
+            $sql .= " AND j.journal_date >= :start_date";
+            $params['start_date'] = $startDate;
+        }
+        if ($endDate) {
+            $sql .= " AND j.journal_date <= :end_date";
+            $params['end_date'] = $endDate;
+        }
+
+        $sql .= " ORDER BY j.journal_date DESC, j.id DESC";
+        $journals = $db->fetchAll($sql, $params);
 
         $this->view('transactions.vouchers.journals_index', [
             'pageTitle' => 'Journal Vouchers',
-            'journals' => $journals
+            'journals' => $journals,
+            'search' => $search,
+            'startDate' => $startDate,
+            'endDate' => $endDate,
         ]);
     }
 
     public function createJournal(): void
     {
         $companyId = Session::getCompanyId();
-        $accounts = $this->accountModel->all(['status' => 'active'], 'account_name ASC');
+        $fyId = Session::getFinancialYearId();
+        $accountHeads = $this->getAllAccountHeads($companyId);
+        $accountGroups = $this->accountGroupModel->getGroups($companyId);
+        $nextJournalNumber = NumberingEngine::previewNextNumber($companyId, $fyId, 'journal');
 
         $this->view('transactions.vouchers.journal_form', [
             'pageTitle' => 'New Journal Voucher',
-            'accounts' => $accounts
+            'journal' => null,
+            'accountHeads' => $accountHeads,
+            'accountGroups' => $accountGroups,
+            'nextJournalNumber' => $nextJournalNumber,
         ]);
     }
 
@@ -1036,18 +1072,19 @@ class VoucherController extends Controller
         $userId = Session::getUserId();
 
         $journalDate = parseDateToDb($this->request->input('journal_date')) ?: date('Y-m-d');
-        $narration = trim($this->request->input('narration', ''));
+        $narration = trim((string)$this->request->input('narration', ''));
         $rawLines = $this->request->input('lines', []);
 
-        if (empty($narration) || empty($rawLines)) {
+        if ($narration === '' || empty($rawLines)) {
             $this->flash('danger', 'Narration and journal lines are required.');
             $this->redirect('/vouchers/journals/create');
+            return;
         }
 
         $db = Database::getInstance();
 
         try {
-            $journalId = $db->transaction(function(Database $db) use ($companyId, $fyId, $userId, $journalDate, $narration, $rawLines) {
+            $journalId = $db->transaction(function (Database $db) use ($companyId, $fyId, $userId, $journalDate, $narration, $rawLines) {
                 $journalNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'journal');
 
                 $totalDebit = 0.00;
@@ -1058,14 +1095,22 @@ class VoucherController extends Controller
                     $accId = (int)($l['account_id'] ?? 0);
                     $debit = round((float)($l['debit'] ?? 0), 2);
                     $credit = round((float)($l['credit'] ?? 0), 2);
-                    $lineNarration = trim($l['narration'] ?? '') ?: $narration;
+                    $lineNarration = trim((string)($l['narration'] ?? '')) ?: $narration;
 
                     if ($accId <= 0 || ($debit == 0 && $credit == 0)) {
                         continue;
                     }
+                    if ($debit < 0 || $credit < 0) {
+                        throw new Exception("Debit and Credit amounts must be non-negative.");
+                    }
 
-                    $totalDebit += $debit;
-                    $totalCredit += $credit;
+                    $accRow = $this->accountModel->find($accId);
+                    if (!$accRow || (int)$accRow['company_id'] !== $companyId) {
+                        throw new Exception("One of the selected accounts is invalid.");
+                    }
+
+                    $totalDebit = round($totalDebit + $debit, 2);
+                    $totalCredit = round($totalCredit + $credit, 2);
 
                     $validLines[] = [
                         'account_id' => $accId,
@@ -1076,7 +1121,7 @@ class VoucherController extends Controller
                 }
 
                 if (count($validLines) < 2) {
-                    throw new Exception("Journal must contain at least 2 lines (one debit and one credit).");
+                    throw new Exception("Journal must contain at least 2 valid lines (one debit and one credit).");
                 }
 
                 if (abs($totalDebit - $totalCredit) > 0.01) {
@@ -1121,16 +1166,244 @@ class VoucherController extends Controller
                 // Post directly into General Ledger
                 AccountingEngine::postVoucher($companyId, $fyId, 'journal', $journalId, $journalNumber, $journalDate, $validLines);
 
-                AuditLog::log('Journal Created', 'Journals', $journalId, ['total' => $totalDebit]);
+                AuditLog::log('Journal Created', 'Journals', $journalId, ['journal_number' => $journalNumber, 'total' => $totalDebit]);
                 return $journalId;
             });
 
             $this->flash('success', "Journal voucher posted successfully.");
-            $this->redirect('/vouchers/journals');
-
+            $this->redirect('/vouchers/journals/view/' . $journalId);
         } catch (Exception $e) {
             $this->flash('danger', $e->getMessage());
             $this->redirect('/vouchers/journals/create');
         }
+    }
+
+    public function viewJournal(int $id): void
+    {
+        $journal = $this->journalModel->getJournalWithEntries($id);
+        if (!$journal) {
+            $this->flash('danger', 'Journal voucher not found.');
+            $this->redirect('/vouchers/journals');
+            return;
+        }
+
+        $this->view('transactions.vouchers.journal_view', [
+            'pageTitle' => 'Journal ' . $journal['journal_number'],
+            'journal' => $journal,
+        ]);
+    }
+
+    public function editJournal(int $id): void
+    {
+        $companyId = Session::getCompanyId();
+        $journal = $this->journalModel->getJournalWithEntries($id);
+        if (!$journal) {
+            $this->flash('danger', 'Journal voucher not found.');
+            $this->redirect('/vouchers/journals');
+            return;
+        }
+
+        $accountHeads = $this->getAllAccountHeads($companyId);
+        $accountGroups = $this->accountGroupModel->getGroups($companyId);
+
+        $this->view('transactions.vouchers.journal_form', [
+            'pageTitle' => 'Edit Journal: ' . $journal['journal_number'],
+            'journal' => $journal,
+            'accountHeads' => $accountHeads,
+            'accountGroups' => $accountGroups,
+            'nextJournalNumber' => $journal['journal_number'],
+        ]);
+    }
+
+    public function updateJournal(int $id): void
+    {
+        $this->validateCsrf();
+        $companyId = Session::getCompanyId();
+        $fyId = Session::getFinancialYearId();
+
+        $existing = $this->journalModel->find($id);
+        if (!$existing || (int)$existing['company_id'] !== $companyId) {
+            $this->flash('danger', 'Journal voucher not found.');
+            $this->redirect('/vouchers/journals');
+            return;
+        }
+
+        $journalNumber = (string)$existing['journal_number'];
+        $journalFyId = (int)($existing['financial_year_id'] ?: $fyId);
+        $journalDate = parseDateToDb($this->request->input('journal_date')) ?: (string)$existing['journal_date'];
+        $narration = trim((string)$this->request->input('narration', ''));
+        $rawLines = $this->request->input('lines', []);
+
+        if ($narration === '' || empty($rawLines)) {
+            $this->flash('danger', 'Narration and journal lines are required.');
+            $this->redirect('/vouchers/journals/edit/' . $id);
+            return;
+        }
+
+        $db = Database::getInstance();
+
+        try {
+            $db->transaction(function (Database $db) use ($companyId, $journalFyId, $id, $journalNumber, $journalDate, $narration, $rawLines) {
+                $totalDebit = 0.00;
+                $totalCredit = 0.00;
+                $validLines = [];
+
+                foreach ($rawLines as $l) {
+                    $accId = (int)($l['account_id'] ?? 0);
+                    $debit = round((float)($l['debit'] ?? 0), 2);
+                    $credit = round((float)($l['credit'] ?? 0), 2);
+                    $lineNarration = trim((string)($l['narration'] ?? '')) ?: $narration;
+
+                    if ($accId <= 0 || ($debit == 0 && $credit == 0)) {
+                        continue;
+                    }
+                    if ($debit < 0 || $credit < 0) {
+                        throw new Exception("Debit and Credit amounts must be non-negative.");
+                    }
+
+                    $accRow = $this->accountModel->find($accId);
+                    if (!$accRow || (int)$accRow['company_id'] !== $companyId) {
+                        throw new Exception("One of the selected accounts is invalid.");
+                    }
+
+                    $totalDebit = round($totalDebit + $debit, 2);
+                    $totalCredit = round($totalCredit + $credit, 2);
+
+                    $validLines[] = [
+                        'account_id' => $accId,
+                        'debit' => $debit,
+                        'credit' => $credit,
+                        'narration' => $lineNarration
+                    ];
+                }
+
+                if (count($validLines) < 2) {
+                    throw new Exception("Journal must contain at least 2 valid lines (one debit and one credit).");
+                }
+
+                if (abs($totalDebit - $totalCredit) > 0.01) {
+                    throw new Exception("Total Debit (₹{$totalDebit}) must equal Total Credit (₹{$totalCredit}).");
+                }
+
+                // 1. Delete old ledger entries & old journal detail lines
+                $db->execute(
+                    "DELETE FROM `ledger_entries`
+                     WHERE `company_id` = :comp_id AND `voucher_type` = 'journal' AND `voucher_id` = :id",
+                    ['comp_id' => $companyId, 'id' => $id]
+                );
+                $db->execute(
+                    "DELETE FROM `journal_entries`
+                     WHERE `company_id` = :comp_id AND `journal_id` = :id",
+                    ['comp_id' => $companyId, 'id' => $id]
+                );
+
+                // 2. Update Journal Header
+                $db->execute(
+                    "UPDATE `journals`
+                     SET `journal_date` = :jdate,
+                         `narration` = :narration,
+                         `total_debit` = :tdebit,
+                         `total_credit` = :tcredit
+                     WHERE `id` = :id AND `company_id` = :comp_id",
+                    [
+                        'jdate' => $journalDate,
+                        'narration' => $narration,
+                        'tdebit' => $totalDebit,
+                        'tcredit' => $totalCredit,
+                        'id' => $id,
+                        'comp_id' => $companyId,
+                    ]
+                );
+
+                // 3. Insert fresh Journal Detail Lines
+                $stmtLine = $db->getConnection()->prepare(
+                    "INSERT INTO `journal_entries` (`company_id`, `journal_id`, `account_id`, `debit`, `credit`, `narration`)
+                     VALUES (:comp_id, :jid, :acc_id, :debit, :credit, :narration)"
+                );
+                foreach ($validLines as $vl) {
+                    $stmtLine->execute([
+                        'comp_id' => $companyId,
+                        'jid' => $id,
+                        'acc_id' => $vl['account_id'],
+                        'debit' => $vl['debit'],
+                        'credit' => $vl['credit'],
+                        'narration' => $vl['narration']
+                    ]);
+                }
+
+                // 4. Re-post balanced General Ledger entries
+                AccountingEngine::postVoucher($companyId, $journalFyId, 'journal', $id, $journalNumber, $journalDate, $validLines);
+
+                AuditLog::log('Journal Updated', 'Journals', $id, ['journal_number' => $journalNumber, 'total' => $totalDebit]);
+            });
+
+            $this->flash('success', "Journal [{$journalNumber}] updated successfully.");
+            $this->redirect('/vouchers/journals/view/' . $id);
+        } catch (\Throwable $e) {
+            $this->flash('danger', $e->getMessage());
+            $this->redirect('/vouchers/journals/edit/' . $id);
+        }
+    }
+
+    public function deleteJournal(int $id): void
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            $this->validateCsrf();
+        }
+
+        $companyId = Session::getCompanyId();
+        $journal = $this->journalModel->find($id);
+        if (!$journal || (int)$journal['company_id'] !== $companyId) {
+            $this->flash('danger', 'Journal voucher not found.');
+            $this->redirect('/vouchers/journals');
+            return;
+        }
+
+        $db = Database::getInstance();
+        try {
+            $db->transaction(function (Database $db) use ($companyId, $id, $journal) {
+                // 1. Delete associated ledger entries
+                $db->execute(
+                    "DELETE FROM `ledger_entries`
+                     WHERE `company_id` = :comp_id AND `voucher_type` = 'journal' AND `voucher_id` = :id",
+                    ['comp_id' => $companyId, 'id' => $id]
+                );
+
+                // 2. Delete journal detail lines
+                $db->execute(
+                    "DELETE FROM `journal_entries`
+                     WHERE `company_id` = :comp_id AND `journal_id` = :id",
+                    ['comp_id' => $companyId, 'id' => $id]
+                );
+
+                // 3. Delete journal header
+                $db->execute(
+                    "DELETE FROM `journals`
+                     WHERE `company_id` = :comp_id AND `id` = :id",
+                    ['comp_id' => $companyId, 'id' => $id]
+                );
+
+                // 4. Synchronize numbering series
+                $fyId = (int)$journal['financial_year_id'];
+                $highestRemaining = NumberingEngine::getHighestExistingNumber($companyId, $fyId, 'journal');
+                $db->execute(
+                    "UPDATE `numbering_series` SET `next_number` = :next_num
+                     WHERE `company_id` = :comp_id AND `financial_year_id` = :fy_id AND `voucher_type` = 'journal'",
+                    ['next_num' => $highestRemaining + 1, 'comp_id' => $companyId, 'fy_id' => $fyId]
+                );
+
+                AuditLog::log('Journal Deleted', 'Journals', $id, [
+                    'journal_number' => $journal['journal_number'],
+                    'total' => $journal['total_debit']
+                ]);
+            });
+
+            $this->flash('success', "Journal [{$journal['journal_number']}] has been permanently deleted.");
+        } catch (\Throwable $e) {
+            error_log("Failed to delete journal {$id}: " . $e->getMessage());
+            $this->flash('danger', 'Failed to delete journal: ' . $e->getMessage());
+        }
+
+        $this->redirect('/vouchers/journals');
     }
 }

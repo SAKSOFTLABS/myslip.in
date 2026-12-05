@@ -141,6 +141,11 @@ Router::get('/vouchers/payments/delete/{id}', 'VoucherController@deletePayment',
 Router::get('/vouchers/journals', 'VoucherController@journalsIndex', $saasMiddlewares);
 Router::get('/vouchers/journals/create', 'VoucherController@createJournal', $saasMiddlewares);
 Router::post('/vouchers/journals/store', 'VoucherController@storeJournal', $saasMiddlewares);
+Router::get('/vouchers/journals/view/{id}', 'VoucherController@viewJournal', $saasMiddlewares);
+Router::get('/vouchers/journals/edit/{id}', 'VoucherController@editJournal', $saasMiddlewares);
+Router::post('/vouchers/journals/update/{id}', 'VoucherController@updateJournal', $saasMiddlewares);
+Router::post('/vouchers/journals/delete/{id}', 'VoucherController@deleteJournal', $saasMiddlewares);
+Router::get('/vouchers/journals/delete/{id}', 'VoucherController@deleteJournal', $saasMiddlewares);
 
 // Reports & Financial Statements
 Router::get('/reports', 'ReportController@index', $saasMiddlewares);

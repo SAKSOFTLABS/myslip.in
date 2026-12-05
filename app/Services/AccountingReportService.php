@@ -102,7 +102,7 @@ class AccountingReportService
             'payment' => url('/vouchers/payments/view/' . $voucherId),
             'sales_return' => url('/returns/sales'),
             'purchase_return' => url('/returns/purchases'),
-            'journal' => url('/vouchers/journals'),
+            'journal' => url('/vouchers/journals/view/' . $voucherId),
             'opening' => url('/settings/opening-stock'),
             default => url('/accounts')
         };
