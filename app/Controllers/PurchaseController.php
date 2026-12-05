@@ -189,6 +189,8 @@ class PurchaseController extends Controller
                 $paidAmount = (float)$this->request->input('paid_amount', 0.00);
                 if ($paymentMode === 'cash' || $paymentMode === 'upi' || $paymentMode === 'bank') {
                     $paidAmount = $grandTotal;
+                } else {
+                    $paidAmount = max(0.00, min($grandTotal, round($paidAmount, 2)));
                 }
                 $balanceAmount = max(0, round($grandTotal - $paidAmount, 2));
                 $paymentStatus = ($balanceAmount == 0) ? 'paid' : (($paidAmount > 0) ? 'partial' : 'unpaid');
@@ -304,6 +306,16 @@ class PurchaseController extends Controller
                     $ledgerLines[] = ['account_id' => $bankId, 'debit' => 0.00, 'credit' => $grandTotal, 'narration' => "Bank Paid for {$purchaseNumber}"];
                 } else {
                     $ledgerLines[] = ['account_id' => $vendorAccountId, 'debit' => 0.00, 'credit' => $grandTotal, 'narration' => "Credit Purchase {$purchaseNumber}"];
+                    if ($paidAmount > 0) {
+                        $ledgerLines[] = ['account_id' => $vendorAccountId, 'debit' => $paidAmount, 'credit' => 0.00, 'narration' => "Partial Payment Made on {$purchaseNumber}"];
+                        if ($paymentMode === 'cheque') {
+                            $bankId = AccountingEngine::getOrCreateAccount($companyId, 'Primary Bank Account', 'assets', 2, false, true);
+                            $ledgerLines[] = ['account_id' => $bankId, 'debit' => 0.00, 'credit' => $paidAmount, 'narration' => "Partial Cheque Paid for {$purchaseNumber}"];
+                        } else {
+                            $cashId = AccountingEngine::getOrCreateAccount($companyId, 'Cash Account', 'assets', 1, true, false);
+                            $ledgerLines[] = ['account_id' => $cashId, 'debit' => 0.00, 'credit' => $paidAmount, 'narration' => "Partial Cash Paid for Credit Purchase {$purchaseNumber}"];
+                        }
+                    }
                 }
 
                 AccountingEngine::postVoucher($companyId, $fyId, 'purchase', $purchaseId, $purchaseNumber, $purchaseDate, $ledgerLines);
@@ -512,6 +524,8 @@ class PurchaseController extends Controller
                 $paidAmount = (float)$this->request->input('paid_amount', $purchase['paid_amount'] ?? 0.00);
                 if ($paymentMode === 'cash' || $paymentMode === 'upi' || $paymentMode === 'bank') {
                     $paidAmount = $grandTotal;
+                } else {
+                    $paidAmount = max(0.00, min($grandTotal, round($paidAmount, 2)));
                 }
                 $balanceAmount = max(0, round($grandTotal - $paidAmount, 2));
                 $paymentStatus = ($balanceAmount == 0) ? 'paid' : (($paidAmount > 0) ? 'partial' : 'unpaid');
@@ -658,6 +672,16 @@ class PurchaseController extends Controller
                     $ledgerLines[] = ['account_id' => $bankId, 'debit' => 0.00, 'credit' => $grandTotal, 'narration' => "Bank Paid for {$purchaseNumber}"];
                 } else {
                     $ledgerLines[] = ['account_id' => $vendorAccountId, 'debit' => 0.00, 'credit' => $grandTotal, 'narration' => "Credit Purchase {$purchaseNumber}"];
+                    if ($paidAmount > 0) {
+                        $ledgerLines[] = ['account_id' => $vendorAccountId, 'debit' => $paidAmount, 'credit' => 0.00, 'narration' => "Partial Payment Made on {$purchaseNumber}"];
+                        if ($paymentMode === 'cheque') {
+                            $bankId = AccountingEngine::getOrCreateAccount($companyId, 'Primary Bank Account', 'assets', 2, false, true);
+                            $ledgerLines[] = ['account_id' => $bankId, 'debit' => 0.00, 'credit' => $paidAmount, 'narration' => "Partial Cheque Paid for {$purchaseNumber}"];
+                        } else {
+                            $cashId = AccountingEngine::getOrCreateAccount($companyId, 'Cash Account', 'assets', 1, true, false);
+                            $ledgerLines[] = ['account_id' => $cashId, 'debit' => 0.00, 'credit' => $paidAmount, 'narration' => "Partial Cash Paid for Credit Purchase {$purchaseNumber}"];
+                        }
+                    }
                 }
 
                 AccountingEngine::postVoucher($companyId, $fyId, 'purchase', $id, $purchaseNumber, $purchaseDate, $ledgerLines);

@@ -205,6 +205,8 @@ class SalesController extends Controller
                 $paidAmount = (float)$this->request->input('paid_amount', 0.00);
                 if ($paymentMode === 'cash' || $paymentMode === 'upi' || $paymentMode === 'bank') {
                     $paidAmount = $grandTotal;
+                } else {
+                    $paidAmount = max(0.00, min($grandTotal, round($paidAmount, 2)));
                 }
                 $balanceAmount = max(0, round($grandTotal - $paidAmount, 2));
                 $paymentStatus = ($balanceAmount == 0) ? 'paid' : (($paidAmount > 0) ? 'partial' : 'unpaid');
@@ -294,6 +296,16 @@ class SalesController extends Controller
                     $ledgerLines[] = ['account_id' => $bankAccountId, 'debit' => $grandTotal, 'credit' => 0.00, 'narration' => "Bank/UPI Sale {$invoiceNumber}"];
                 } else {
                     $ledgerLines[] = ['account_id' => $customerAccountId, 'debit' => $grandTotal, 'credit' => 0.00, 'narration' => "Credit Sale {$invoiceNumber}"];
+                    if ($paidAmount > 0) {
+                        if ($paymentMode === 'cheque') {
+                            $bankAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Primary Bank Account', 'assets', 2, false, true);
+                            $ledgerLines[] = ['account_id' => $bankAccountId, 'debit' => $paidAmount, 'credit' => 0.00, 'narration' => "Partial Cheque Received on {$invoiceNumber}"];
+                        } else {
+                            $cashAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Cash Account', 'assets', 1, true, false);
+                            $ledgerLines[] = ['account_id' => $cashAccountId, 'debit' => $paidAmount, 'credit' => 0.00, 'narration' => "Partial Cash Received on Credit Sale {$invoiceNumber}"];
+                        }
+                        $ledgerLines[] = ['account_id' => $customerAccountId, 'debit' => 0.00, 'credit' => $paidAmount, 'narration' => "Partial Payment Received on {$invoiceNumber}"];
+                    }
                 }
 
                 // Credit Sales Account
@@ -574,6 +586,8 @@ class SalesController extends Controller
                 $paidAmount = (float)$this->request->input('paid_amount', $sale['paid_amount'] ?? 0.00);
                 if ($paymentMode === 'cash' || $paymentMode === 'upi' || $paymentMode === 'bank') {
                     $paidAmount = $grandTotal;
+                } else {
+                    $paidAmount = max(0.00, min($grandTotal, round($paidAmount, 2)));
                 }
                 $balanceAmount = max(0, round($grandTotal - $paidAmount, 2));
                 $paymentStatus = ($balanceAmount == 0) ? 'paid' : (($paidAmount > 0) ? 'partial' : 'unpaid');
@@ -702,6 +716,16 @@ class SalesController extends Controller
                     $ledgerLines[] = ['account_id' => $bankAccountId, 'debit' => $grandTotal, 'credit' => 0.00, 'narration' => "Bank/UPI Sale {$invoiceNumber}"];
                 } else {
                     $ledgerLines[] = ['account_id' => $customerAccountId, 'debit' => $grandTotal, 'credit' => 0.00, 'narration' => "Credit Sale {$invoiceNumber}"];
+                    if ($paidAmount > 0) {
+                        if ($paymentMode === 'cheque') {
+                            $bankAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Primary Bank Account', 'assets', 2, false, true);
+                            $ledgerLines[] = ['account_id' => $bankAccountId, 'debit' => $paidAmount, 'credit' => 0.00, 'narration' => "Partial Cheque Received on {$invoiceNumber}"];
+                        } else {
+                            $cashAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Cash Account', 'assets', 1, true, false);
+                            $ledgerLines[] = ['account_id' => $cashAccountId, 'debit' => $paidAmount, 'credit' => 0.00, 'narration' => "Partial Cash Received on Credit Sale {$invoiceNumber}"];
+                        }
+                        $ledgerLines[] = ['account_id' => $customerAccountId, 'debit' => 0.00, 'credit' => $paidAmount, 'narration' => "Partial Payment Received on {$invoiceNumber}"];
+                    }
                 }
 
                 $ledgerLines[] = ['account_id' => $salesAccountId, 'debit' => 0.00, 'credit' => $taxableTotal, 'narration' => "Sales Value for {$invoiceNumber}"];
