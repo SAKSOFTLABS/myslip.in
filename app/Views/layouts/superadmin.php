@@ -4,6 +4,9 @@ $isOverviewActive = ($currentUri === '/sakadmin' || $currentUri === '/sakadmin/'
 $isCompaniesActive = str_contains($currentUri, '/sakadmin/companies') || str_contains($currentUri, '/admin/companies');
 $isUsersActive = str_contains($currentUri, '/sakadmin/users') || str_contains($currentUri, '/admin/users');
 $isPlansActive = str_contains($currentUri, '/sakadmin/plans') || str_contains($currentUri, '/admin/plans');
+$isUpiSettingsActive = str_contains($currentUri, '/sakadmin/subscription-settings/upi');
+$isUpiPaymentsActive = str_contains($currentUri, '/sakadmin/subscription-payments');
+$pendingUpiPaymentsCount = \App\Models\SubscriptionPaymentRequest::countPending();
 $isBillDesignsActive = (str_contains($currentUri, '/sakadmin/bill-designs') || str_contains($currentUri, '/admin/bill-designs')) && !str_contains($currentUri, '/bill-designs/settings') && !str_contains($currentUri, '/bill-designs/entitlements');
 $isEntitlementsActive = str_contains($currentUri, '/sakadmin/bill-designs/entitlements') || str_contains($currentUri, '/admin/bill-designs/entitlements');
 $isWhatsappActive = str_contains($currentUri, '/sakadmin/bill-designs/settings') || str_contains($currentUri, '/admin/bill-designs/settings');
@@ -202,6 +205,23 @@ $isLogsActive = str_contains($currentUri, '/sakadmin/logs') || str_contains($cur
                     <a href="<?= url('/sakadmin/plans') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="SaaS Plans & Pricing">
                         <i class="bi bi-award menu-icon"></i>
                         <span class="menu-title">SaaS Plans & Pricing</span>
+                    </a>
+                </li>
+                <li class="menu-item <?= $isUpiPaymentsActive ? 'active' : '' ?>">
+                    <a href="<?= url('/sakadmin/subscription-payments') ?>" class="menu-link d-flex align-items-center justify-content-between" data-bs-toggle="tooltip" data-bs-placement="right" title="UPI Payment Verifications">
+                        <span class="d-flex align-items-center">
+                            <i class="bi bi-patch-check-fill text-warning menu-icon"></i>
+                            <span class="menu-title">Payment Verifications</span>
+                        </span>
+                        <?php if ($pendingUpiPaymentsCount > 0): ?>
+                            <span class="badge bg-danger rounded-pill ms-2"><?= (int)$pendingUpiPaymentsCount ?></span>
+                        <?php endif; ?>
+                    </a>
+                </li>
+                <li class="menu-item <?= $isUpiSettingsActive ? 'active' : '' ?>">
+                    <a href="<?= url('/sakadmin/subscription-settings/upi') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="UPI QR Payment Settings">
+                        <i class="bi bi-qr-code-scan text-info menu-icon"></i>
+                        <span class="menu-title">UPI QR Settings</span>
                     </a>
                 </li>
                 <li class="menu-item <?= $isBillDesignsActive ? 'active' : '' ?>">

@@ -70,12 +70,14 @@ class SuperAdminController extends Controller
 
         try {
             $logs = \App\Services\RbacMigrationService::run();
+            $upiLogs = \App\Services\UpiSubscriptionMigrationService::run();
             \App\Services\PermissionService::clearCache();
-            AuditLog::log('RBAC Database Synced', 'SuperAdmin', null, ['summary' => $logs]);
-            $this->flash('success', 'RBAC Database Sync completed successfully! ' . implode(' · ', array_slice($logs, -2)));
+            $allLogs = array_merge($logs, $upiLogs);
+            AuditLog::log('Platform Database Synced (RBAC + UPI)', 'SuperAdmin', null, ['summary' => $allLogs]);
+            $this->flash('success', 'Database Sync completed successfully! RBAC permissions/roles and UPI Subscription Payment tables are ready.');
         } catch (\Throwable $e) {
-            error_log('RBAC Sync failed: ' . $e->getMessage());
-            $this->flash('danger', 'RBAC Database Sync failed: ' . $e->getMessage());
+            error_log('Platform DB Sync failed: ' . $e->getMessage());
+            $this->flash('danger', 'Database Sync failed: ' . $e->getMessage());
         }
 
         $this->redirect('/sakadmin');
@@ -84,7 +86,11 @@ class SuperAdminController extends Controller
     private function getRbacSyncStatus(Database $db): array
     {
         try {
-            $tablesNeeded = ['company_user_roles', 'user_permission_overrides', 'user_access_restrictions', 'user_sessions', 'user_login_history'];
+            $tablesNeeded = [
+                'company_user_roles', 'user_permission_overrides', 'user_access_restrictions',
+                'user_sessions', 'user_login_history',
+                'subscription_payment_settings', 'subscription_payment_requests'
+            ];
             $existingTables = 0;
             foreach ($tablesNeeded as $tbl) {
                 $cnt = (int)$db->fetchValue(
@@ -320,6 +326,7 @@ class SuperAdminController extends Controller
                 'roles',
                 'company_users',
                 'subscriptions',
+                'subscription_payment_requests',
                 'backups',
                 'payment_gateway_transactions',
                 'audit_logs',

@@ -87,12 +87,15 @@ class TenantMiddleware
         }
 
         // Ensure active company is not suspended (for non-super-admins),
-        // EXCEPT allow viewing /subscription and /subscription/plans so suspended tenants can view plans & contact support
+        // EXCEPT allow subscription plans & UPI QR checkout/submission so suspended tenants can view plans & submit renewal payment
         $uri = $request->getUri();
-        $isSubscriptionViewRoute = ($request->isGet() && ($uri === '/subscription' || $uri === '/subscription/plans'));
+        $isSubscriptionAllowedRoute = (
+            ($request->isGet() && ($uri === '/subscription' || $uri === '/subscription/plans' || str_starts_with($uri, '/subscription/upi-checkout/') || str_starts_with($uri, '/subscription/payments/proof/')))
+            || ($request->isPost() && $uri === '/subscription/upi-submit')
+        );
 
         if (!$isSuperAdmin && ($company['status'] ?? 'active') !== 'active') {
-            if (!$isSubscriptionViewRoute) {
+            if (!$isSubscriptionAllowedRoute) {
                 if ($request->isAjax() || str_starts_with($uri, '/api/')) {
                     Response::error('This company account is currently suspended. Please review your subscription plan or contact support.', [], 403);
                 }

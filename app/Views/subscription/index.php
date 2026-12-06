@@ -1,7 +1,7 @@
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
-        <h4 class="fw-bold mb-1"><i class="bi bi-star-fill me-2 text-warning"></i> Subscription & SaaS Plans</h4>
-        <p class="text-muted small mb-0">Manage your subscription, plan limits, and billing cycle</p>
+        <h4 class="fw-bold mb-1"><i class="bi bi-star-fill me-2 text-warning"></i> Subscription &amp; SaaS Plans</h4>
+        <p class="text-muted small mb-0">Manage your subscription, plan limits, UPI QR renewals, and payment history</p>
     </div>
 </div>
 
@@ -13,7 +13,11 @@
         <h6 class="fw-bold mb-1">Your Company Account is Currently Suspended</h6>
         <p class="small mb-2">
             Access to billing, inventory, accounting, and reports is paused until your subscription is renewed or reactivated by our team.
-            You can review our available plans below and contact support to restore full access immediately.
+            <?php if (!empty($upiAvailable)): ?>
+                You can pay for a plan below via <strong>UPI QR</strong> and submit your UTR for verification, or contact support.
+            <?php else: ?>
+                You can review our available plans below and contact support to restore full access immediately.
+            <?php endif; ?>
         </p>
         <div class="small fw-semibold">
             <i class="bi bi-envelope-fill me-1"></i> Support: <a href="mailto:support@myslip.in" class="alert-link">support@myslip.in</a>
@@ -52,10 +56,14 @@ $statusBadgeLabel = !empty($isCompanySuspended)
 </div>
 
 <!-- Pricing Tier Cards -->
-<h5 class="fw-bold mb-3">Available Upgrade Plans</h5>
-<div class="row g-4">
-    <?php foreach ($plans as $p): 
-        $isCurrent = ($subscription['plan_id'] ?? 0) == $p['id'];
+<h5 class="fw-bold mb-3">Available Upgrade &amp; Renewal Plans</h5>
+<div class="row g-4 mb-5">
+    <?php foreach ($plans as $p):
+        $isPaidPlan = (float)($p['price'] ?? 0) > 0;
+        if (!$isPaidPlan && strtolower((string)$p['slug']) === 'trial') {
+            continue;
+        }
+        $isCurrent = empty($isCompanySuspended) && (($subscription['plan_id'] ?? 0) == $p['id']) && $subStatus === 'active' && $daysRemaining > 0;
     ?>
         <div class="col-md-4">
             <div class="card-custom h-100 <?= $p['is_popular'] ? 'border-primary shadow-sm' : '' ?>">
@@ -72,31 +80,131 @@ $statusBadgeLabel = !empty($isCompanySuspended)
                         <hr>
                         <ul class="list-unstyled text-start small mb-4">
                             <li class="mb-2"><i class="bi bi-check2 text-success me-2"></i> <?= !empty($p['max_invoices_month']) ? number_format((float)$p['max_invoices_month']) . ' Invoices / month' : 'Unlimited Invoices' ?></li>
-                            <li class="mb-2"><i class="bi bi-check2 text-success me-2"></i> <?= !empty($p['max_items']) ? number_format((float)$p['max_items']) . ' Products & Items' : 'Unlimited Products' ?></li>
-                            <li class="mb-2"><i class="bi bi-check2 text-success me-2"></i> <?= $p['max_users'] ?> User Accounts</li>
-                            <li class="mb-2"><i class="bi bi-check2 text-success me-2"></i> GST & Non-GST Dynamic Mode</li>
-                            <li class="mb-2"><i class="bi bi-check2 text-success me-2"></i> A4, A5 & 3-Inch Thermal Print</li>
+                            <li class="mb-2"><i class="bi bi-check2 text-success me-2"></i> <?= !empty($p['max_items']) ? number_format((float)$p['max_items']) . ' Products &amp; Items' : 'Unlimited Products' ?></li>
+                            <li class="mb-2"><i class="bi bi-check2 text-success me-2"></i> <?= (int)$p['max_users'] ?> User Accounts</li>
+                            <li class="mb-2"><i class="bi bi-check2 text-success me-2"></i> GST &amp; Non-GST Dynamic Mode</li>
+                            <li class="mb-2"><i class="bi bi-check2 text-success me-2"></i> A4, A5 &amp; 3-Inch Thermal Print</li>
                             <li class="mb-2"><i class="bi bi-check2 text-success me-2"></i> Double-Entry Accounting Engine</li>
                         </ul>
                     </div>
 
-                    <?php if (!empty($isCompanySuspended)): ?>
-                        <a href="mailto:support@myslip.in?subject=Reactivate%20MYSLIP%20-%20<?= rawurlencode($p['name']) ?>%20Plan" class="btn btn-outline-danger w-100 fw-bold">
-                            <i class="bi bi-headset me-1"></i> Contact Support to Activate
-                        </a>
-                    <?php elseif ($isCurrent): ?>
-                        <button class="btn btn-light border w-100 fw-bold" disabled>Current Active Plan</button>
-                    <?php else: ?>
-                        <form action="<?= url('/subscription/upgrade/' . $p['id']) ?>" method="POST">
-                            <?= csrf_field() ?>
-                            <input type="hidden" name="billing_cycle" value="yearly">
-                            <button type="submit" class="btn btn-<?= $p['is_popular'] ? 'primary' : 'outline-primary' ?> w-100 fw-bold">
-                                Upgrade to <?= e($p['name']) ?>
-                            </button>
-                        </form>
-                    <?php endif; ?>
+                    <div class="d-grid gap-2">
+                        <?php if (!empty($upiAvailable) && $isPaidPlan): ?>
+                            <a href="<?= url('/subscription/upi-checkout/' . $p['id']) ?>"
+                               class="btn btn-<?= $p['is_popular'] ? 'primary' : 'outline-primary' ?> w-100 fw-bold">
+                                <i class="bi bi-qr-code-scan me-1"></i>
+                                <?= $isCurrent ? 'Renew via UPI QR' : 'Pay via UPI QR' ?>
+                            </a>
+                        <?php elseif (!empty($isCompanySuspended)): ?>
+                            <a href="mailto:support@myslip.in?subject=Reactivate%20MYSLIP%20-%20<?= rawurlencode($p['name']) ?>%20Plan" class="btn btn-outline-danger w-100 fw-bold">
+                                <i class="bi bi-headset me-1"></i> Contact Support to Activate
+                            </a>
+                        <?php elseif ($isCurrent): ?>
+                            <button class="btn btn-light border w-100 fw-bold" disabled>Current Active Plan</button>
+                        <?php else: ?>
+                            <form action="<?= url('/subscription/upgrade/' . $p['id']) ?>" method="POST">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="billing_cycle" value="<?= e($p['billing_cycle']) ?>">
+                                <button type="submit" class="btn btn-<?= $p['is_popular'] ? 'primary' : 'outline-primary' ?> w-100 fw-bold">
+                                    Upgrade to <?= e($p['name']) ?>
+                                </button>
+                            </form>
+                        <?php endif; ?>
+                    </div>
                 </div>
             </div>
         </div>
     <?php endforeach; ?>
+</div>
+
+<!-- Phase 7: Company Subscription Payment History -->
+<div class="card-custom" id="payment-history">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span class="fw-bold"><i class="bi bi-clock-history text-primary me-2"></i>Subscription Payment History</span>
+        <span class="badge bg-light text-muted border small"><?= count($paymentHistory ?? []) ?> record(s)</span>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th class="ps-4">Payment Reference</th>
+                        <th>Plan Selected</th>
+                        <th class="text-end">Amount</th>
+                        <th>UTR / Reference</th>
+                        <th>Submitted On</th>
+                        <th class="text-center">Status</th>
+                        <th class="pe-4">Remarks / Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (empty($paymentHistory)): ?>
+                        <tr>
+                            <td colspan="7" class="text-center py-4 text-muted">
+                                <i class="bi bi-receipt fs-3 d-block mb-1 opacity-50"></i>
+                                No UPI subscription payment requests submitted yet.
+                            </td>
+                        </tr>
+                    <?php else: foreach ($paymentHistory as $ph):
+                        $st = $ph['status'];
+                        $stBadge = match ($st) {
+                            'PENDING_VERIFICATION' => 'bg-warning-subtle text-warning-emphasis border border-warning',
+                            'APPROVED' => 'bg-success-subtle text-success border border-success-subtle',
+                            'REJECTED' => 'bg-danger-subtle text-danger border border-danger-subtle',
+                            default => 'bg-secondary-subtle text-secondary border',
+                        };
+                    ?>
+                    <tr>
+                        <td class="ps-4">
+                            <code class="fw-semibold text-dark"><?= e($ph['payment_reference']) ?></code>
+                            <?php if (!empty($ph['proof_file_path'])): ?>
+                                <div>
+                                    <a href="<?= url('/subscription/payments/proof/' . $ph['id']) ?>" target="_blank" class="small text-decoration-none">
+                                        <i class="bi bi-paperclip"></i> View Proof
+                                    </a>
+                                </div>
+                            <?php endif; ?>
+                        </td>
+                        <td>
+                            <div class="fw-semibold text-dark"><?= e($ph['plan_name']) ?></div>
+                            <div class="text-muted" style="font-size: 0.74rem;"><?= (int)$ph['duration_days'] ?> Days</div>
+                        </td>
+                        <td class="text-end fw-bold">₹<?= number_format((float)$ph['amount'], 2) ?></td>
+                        <td>
+                            <strong><?= e($ph['utr_number'] ?: '—') ?></strong>
+                            <?php if (!empty($ph['payment_date'])): ?>
+                                <div class="text-muted" style="font-size: 0.72rem;">Paid: <?= date('d M Y', strtotime($ph['payment_date'])) ?></div>
+                            <?php endif; ?>
+                        </td>
+                        <td><?= !empty($ph['submitted_at']) ? date('d M Y, h:i A', strtotime($ph['submitted_at'])) : date('d M Y', strtotime($ph['created_at'])) ?></td>
+                        <td class="text-center">
+                            <span class="badge <?= $stBadge ?> px-2 py-1"><?= e(str_replace('_', ' ', $st)) ?></span>
+                        </td>
+                        <td class="pe-4">
+                            <?php if ($st === 'REJECTED'): ?>
+                                <?php if (!empty($ph['rejection_reason'])): ?>
+                                    <div class="text-danger fw-semibold mb-1"><i class="bi bi-exclamation-triangle me-1"></i><?= e($ph['rejection_reason']) ?></div>
+                                <?php endif; ?>
+                                <?php if (!empty($upiAvailable)): ?>
+                                    <a href="<?= url('/subscription/upi-checkout/' . $ph['plan_id'] . '?new=1') ?>" class="btn btn-xs btn-outline-primary py-0 px-2">
+                                        <i class="bi bi-arrow-repeat me-1"></i>Submit New Payment
+                                    </a>
+                                <?php endif; ?>
+                            <?php elseif ($st === 'APPROVED'): ?>
+                                <span class="text-success small"><i class="bi bi-check-circle me-1"></i>Verified &amp; Activated</span>
+                                <?php if (!empty($ph['admin_remarks'])): ?>
+                                    <div class="text-muted" style="font-size: 0.74rem;"><?= e($ph['admin_remarks']) ?></div>
+                                <?php endif; ?>
+                            <?php elseif ($st === 'PENDING_VERIFICATION'): ?>
+                                <span class="text-muted">Awaiting Super Admin verification</span>
+                            <?php else: ?>
+                                <span class="text-muted">—</span>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                    <?php endforeach; endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
 </div>

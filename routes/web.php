@@ -289,11 +289,14 @@ Router::get('/backup', 'BackupController@index', $perm('backup.create'));
 Router::get('/backup/download', 'BackupController@download', $perm('backup.create'));
 Router::post('/backup/restore', 'BackupController@restore', $perm('backup.restore'));
 
-// Subscription & Upgrade (Excluded from SubscriptionMiddleware so expired/suspended tenants can still view plans)
+// Subscription & Upgrade (Excluded from SubscriptionMiddleware so expired/suspended tenants can still view plans & pay via UPI QR)
 $subViewMw = [AuthMiddleware::class, TenantMiddleware::class];
 $subUpgradeMw = [AuthMiddleware::class, TenantMiddleware::class, PermissionMiddleware::require('settings.manage_subscription')];
 Router::get('/subscription', 'SubscriptionController@index', $subViewMw);
 Router::get('/subscription/plans', 'SubscriptionController@index', $subViewMw);
+Router::get('/subscription/upi-checkout/{id}', 'SubscriptionController@upiCheckout', $subViewMw);
+Router::post('/subscription/upi-submit', 'SubscriptionController@submitUpiPayment', $subViewMw);
+Router::get('/subscription/payments/proof/{id}', 'SubscriptionController@viewOwnProof', $subViewMw);
 Router::post('/subscription/upgrade/{id}', 'SubscriptionController@upgrade', $subUpgradeMw);
 
 // -------------------------------------------------------------
@@ -310,6 +313,15 @@ Router::post('/sakadmin/companies/delete/{id}', 'SuperAdminController@deleteComp
 Router::post('/sakadmin/companies/subscription/{id}', 'SuperAdminController@updateCompanySubscription', $superAdminMiddlewares);
 Router::get('/sakadmin/plans', 'SuperAdminController@plans', $superAdminMiddlewares);
 Router::post('/sakadmin/plans/update/{id}', 'SuperAdminController@updatePlan', $superAdminMiddlewares);
+
+// Super Admin Dynamic UPI QR Subscription Settings & Payment Verification
+Router::get('/sakadmin/subscription-settings/upi', 'SuperAdminUpiPaymentController@upiSettings', $superAdminMiddlewares);
+Router::post('/sakadmin/subscription-settings/upi', 'SuperAdminUpiPaymentController@saveUpiSettings', $superAdminMiddlewares);
+Router::get('/sakadmin/subscription-settings/upi/preview', 'SuperAdminUpiPaymentController@previewQr', $superAdminMiddlewares);
+Router::get('/sakadmin/subscription-payments', 'SuperAdminUpiPaymentController@payments', $superAdminMiddlewares);
+Router::get('/sakadmin/subscription-payments/proof/{id}', 'SuperAdminUpiPaymentController@viewProof', $superAdminMiddlewares);
+Router::post('/sakadmin/subscription-payments/approve/{id}', 'SuperAdminUpiPaymentController@approve', $superAdminMiddlewares);
+Router::post('/sakadmin/subscription-payments/reject/{id}', 'SuperAdminUpiPaymentController@reject', $superAdminMiddlewares);
 Router::get('/sakadmin/users', 'SuperAdminController@users', $superAdminMiddlewares);
 Router::post('/sakadmin/users/reset-password/{id}', 'SuperAdminController@resetUserPassword', $superAdminMiddlewares);
 Router::get('/sakadmin/logs', 'SuperAdminController@logs', $superAdminMiddlewares);
