@@ -310,6 +310,7 @@ Router::post('/sakadmin/companies/subscription/{id}', 'SuperAdminController@upda
 Router::get('/sakadmin/plans', 'SuperAdminController@plans', $superAdminMiddlewares);
 Router::post('/sakadmin/plans/update/{id}', 'SuperAdminController@updatePlan', $superAdminMiddlewares);
 Router::get('/sakadmin/users', 'SuperAdminController@users', $superAdminMiddlewares);
+Router::post('/sakadmin/users/reset-password/{id}', 'SuperAdminController@resetUserPassword', $superAdminMiddlewares);
 Router::get('/sakadmin/logs', 'SuperAdminController@logs', $superAdminMiddlewares);
 
 // Super Admin Bill Design Management

@@ -417,6 +417,65 @@ class SuperAdminController extends Controller
         ], 'superadmin');
     }
 
+    /**
+     * Super Admin manual password reset for any registered user account
+     */
+    public function resetUserPassword(int $id): void
+    {
+        $this->validateCsrf();
+
+        $user = $this->userModel->find($id);
+        if (!$user) {
+            $this->flash('danger', 'User account not found.');
+            $this->redirect('/sakadmin/users');
+            return;
+        }
+
+        $newPassword = (string)$this->request->input('new_password', '');
+        $confirmPassword = (string)$this->request->input('confirm_password', '');
+
+        if (strlen($newPassword) < 6) {
+            $this->flash('danger', 'New password must be at least 6 characters long.');
+            $this->redirect('/sakadmin/users');
+            return;
+        }
+
+        if ($confirmPassword !== '' && $newPassword !== $confirmPassword) {
+            $this->flash('danger', 'New password and confirm password do not match.');
+            $this->redirect('/sakadmin/users');
+            return;
+        }
+
+        $db = Database::getInstance();
+        $hash = \App\Core\Security::hashPassword($newPassword);
+
+        try {
+            $db->execute(
+                "UPDATE `users` SET `password_hash` = :hash, `password_changed_at` = NOW() WHERE `id` = :id",
+                ['hash' => $hash, 'id' => $id]
+            );
+        } catch (\Throwable $e) {
+            // Fallback if password_changed_at column not migrated yet
+            $db->execute(
+                "UPDATE `users` SET `password_hash` = :hash WHERE `id` = :id",
+                ['hash' => $hash, 'id' => $id]
+            );
+        }
+
+        // Revoke active sessions of the reset user (preserve Super Admin's own current session if self-resetting)
+        $actorId = (int)Session::getUserId();
+        $exceptSid = ($id === $actorId) ? session_id() : null;
+        \App\Services\UserSessionService::revokeAllUserSessions($id, $actorId, $exceptSid);
+
+        AuditLog::log('Super Admin Password Reset', 'SuperAdmin', $id, [
+            'target_user' => $user['full_name'],
+            'target_email' => $user['email']
+        ]);
+
+        $this->flash('success', "Password updated successfully for {$user['full_name']} ({$user['email']}).");
+        $this->redirect('/sakadmin/users');
+    }
+
     public function logs(): void
     {
         $db = Database::getInstance();
