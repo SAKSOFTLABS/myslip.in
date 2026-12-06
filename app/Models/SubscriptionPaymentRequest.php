@@ -52,7 +52,7 @@ class SubscriptionPaymentRequest extends Model
     }
 
     /**
-     * Company Payment History (submitted/processed requests; hides abandoned INITIATED drafts)
+     * Company Payment History (submitted/processed UPI requests only)
      */
     public function getHistoryForCompany(int $companyId, int $limit = 50): array
     {
@@ -73,6 +73,91 @@ class SubscriptionPaymentRequest extends Model
         } catch (\Throwable $e) {
             return [];
         }
+    }
+
+    /**
+     * Unified Company Subscription Payment History:
+     * Merges tenant UPI QR payment requests AND Super Admin manually assigned / direct paid packages
+     * from `subscriptions` (without duplicating subscriptions already linked to a UPI payment request).
+     */
+    public function getCombinedPaymentHistoryForCompany(int $companyId, int $limit = 50): array
+    {
+        $upiRows = $this->getHistoryForCompany($companyId, $limit);
+        $linkedSubIds = [];
+        $combined = [];
+
+        foreach ($upiRows as $row) {
+            if (!empty($row['activated_subscription_id'])) {
+                $linkedSubIds[(int)$row['activated_subscription_id']] = true;
+            }
+            $row['source'] = 'upi_request';
+            $row['payment_method_label'] = 'UPI QR Payment';
+            $row['sort_ts'] = strtotime((string)($row['submitted_at'] ?: $row['created_at'])) ?: 0;
+            $combined[] = $row;
+        }
+
+        // Fetch manually assigned / direct paid subscriptions from `subscriptions`
+        try {
+            $subRows = $this->db->fetchAll(
+                "SELECT s.*, p.name as plan_name, p.slug as plan_slug, p.billing_cycle as plan_billing_cycle, p.duration_days as plan_duration_days
+                 FROM `subscriptions` s
+                 JOIN `plans` p ON p.id = s.plan_id
+                 WHERE s.company_id = :comp_id
+                   AND (
+                       s.amount_paid > 0
+                       OR (s.payment_method IS NOT NULL AND TRIM(s.payment_method) != '')
+                       OR LOWER(p.slug) != 'trial'
+                   )
+                 ORDER BY s.id DESC
+                 LIMIT {$limit}",
+                ['comp_id' => $companyId]
+            );
+
+            foreach ($subRows as $s) {
+                $subId = (int)$s['id'];
+                if (isset($linkedSubIds[$subId])) {
+                    continue; // Already represented by the approved UPI payment request row
+                }
+
+                $days = (int)($s['plan_duration_days'] ?? 365);
+                if (!empty($s['start_date']) && !empty($s['expiry_date'])) {
+                    $calcDays = (int)round((strtotime($s['expiry_date']) - strtotime($s['start_date'])) / 86400);
+                    if ($calcDays > 0) {
+                        $days = $calcDays;
+                    }
+                }
+
+                $combined[] = [
+                    'id' => $subId,
+                    'source' => 'manual_subscription',
+                    'company_id' => $companyId,
+                    'plan_id' => (int)$s['plan_id'],
+                    'plan_name' => $s['plan_name'],
+                    'duration_days' => $days,
+                    'start_date' => $s['start_date'],
+                    'expiry_date' => $s['expiry_date'],
+                    'payment_reference' => 'SUB-' . str_pad((string)$subId, 5, '0', STR_PAD_LEFT),
+                    'amount' => (float)$s['amount_paid'],
+                    'utr_number' => $s['gateway_tx_id'] ?: null,
+                    'payment_method_label' => !empty($s['payment_method']) ? $s['payment_method'] : 'Assigned by Super Admin',
+                    'payment_date' => $s['start_date'],
+                    'proof_file_path' => null,
+                    'status' => 'APPROVED',
+                    'subscription_status' => $s['status'],
+                    'admin_remarks' => $s['notes'] ?: 'Package assigned by Super Admin',
+                    'rejection_reason' => null,
+                    'submitted_at' => $s['created_at'],
+                    'created_at' => $s['created_at'],
+                    'sort_ts' => strtotime((string)$s['created_at']) ?: 0,
+                ];
+            }
+        } catch (\Throwable $e) {
+            // Silent fallback to UPI rows
+        }
+
+        usort($combined, static fn(array $a, array $b) => ($b['sort_ts'] ?? 0) <=> ($a['sort_ts'] ?? 0));
+
+        return array_slice($combined, 0, $limit);
     }
 
     /**

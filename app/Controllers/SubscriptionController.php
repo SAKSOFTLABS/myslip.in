@@ -47,7 +47,7 @@ class SubscriptionController extends Controller
 
         $upiSettings = $this->upiSettingModel->getSettings();
         $upiAvailable = $this->upiSettingModel->isUpiAvailable();
-        $paymentHistory = $this->paymentRequestModel->getHistoryForCompany($companyId);
+        $paymentHistory = $this->paymentRequestModel->getCombinedPaymentHistoryForCompany($companyId);
 
         $this->view('subscription.index', [
             'pageTitle' => 'Subscription & SaaS Plans',

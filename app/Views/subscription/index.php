@@ -129,10 +129,10 @@ $statusBadgeLabel = !empty($isCompanySuspended)
                 <thead class="table-light">
                     <tr>
                         <th class="ps-4">Payment Reference</th>
-                        <th>Plan Selected</th>
+                        <th>Plan &amp; Validity</th>
                         <th class="text-end">Amount</th>
-                        <th>UTR / Reference</th>
-                        <th>Submitted On</th>
+                        <th>Method / UTR</th>
+                        <th>Date</th>
                         <th class="text-center">Status</th>
                         <th class="pe-4">Remarks / Action</th>
                     </tr>
@@ -142,11 +142,12 @@ $statusBadgeLabel = !empty($isCompanySuspended)
                         <tr>
                             <td colspan="7" class="text-center py-4 text-muted">
                                 <i class="bi bi-receipt fs-3 d-block mb-1 opacity-50"></i>
-                                No UPI subscription payment requests submitted yet.
+                                No subscription payment transactions recorded yet.
                             </td>
                         </tr>
                     <?php else: foreach ($paymentHistory as $ph):
                         $st = $ph['status'];
+                        $isManualSub = (($ph['source'] ?? '') === 'manual_subscription');
                         $stBadge = match ($st) {
                             'PENDING_VERIFICATION' => 'bg-warning-subtle text-warning-emphasis border border-warning',
                             'APPROVED' => 'bg-success-subtle text-success border border-success-subtle',
@@ -157,7 +158,9 @@ $statusBadgeLabel = !empty($isCompanySuspended)
                     <tr>
                         <td class="ps-4">
                             <code class="fw-semibold text-dark"><?= e($ph['payment_reference']) ?></code>
-                            <?php if (!empty($ph['proof_file_path'])): ?>
+                            <?php if ($isManualSub): ?>
+                                <div><span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 0.68rem;">Admin Assigned</span></div>
+                            <?php elseif (!empty($ph['proof_file_path'])): ?>
                                 <div>
                                     <a href="<?= url('/subscription/payments/proof/' . $ph['id']) ?>" target="_blank" class="small text-decoration-none">
                                         <i class="bi bi-paperclip"></i> View Proof
@@ -167,18 +170,25 @@ $statusBadgeLabel = !empty($isCompanySuspended)
                         </td>
                         <td>
                             <div class="fw-semibold text-dark"><?= e($ph['plan_name']) ?></div>
-                            <div class="text-muted" style="font-size: 0.74rem;"><?= (int)$ph['duration_days'] ?> Days</div>
+                            <?php if (!empty($ph['start_date']) && !empty($ph['expiry_date'])): ?>
+                                <div class="text-muted" style="font-size: 0.72rem;"><?= formatDate($ph['start_date']) ?> &rarr; <?= formatDate($ph['expiry_date']) ?> (<?= (int)$ph['duration_days'] ?>d)</div>
+                            <?php else: ?>
+                                <div class="text-muted" style="font-size: 0.74rem;"><?= (int)$ph['duration_days'] ?> Days</div>
+                            <?php endif; ?>
                         </td>
                         <td class="text-end fw-bold">₹<?= number_format((float)$ph['amount'], 2) ?></td>
                         <td>
-                            <strong><?= e($ph['utr_number'] ?: '—') ?></strong>
+                            <div class="fw-semibold text-dark"><?= e($ph['payment_method_label'] ?? 'UPI QR Payment') ?></div>
+                            <?php if (!empty($ph['utr_number'])): ?>
+                                <div class="text-muted" style="font-size: 0.74rem;">UTR: <strong><?= e($ph['utr_number']) ?></strong></div>
+                            <?php endif; ?>
                             <?php if (!empty($ph['payment_date'])): ?>
                                 <div class="text-muted" style="font-size: 0.72rem;">Paid: <?= date('d M Y', strtotime($ph['payment_date'])) ?></div>
                             <?php endif; ?>
                         </td>
                         <td><?= !empty($ph['submitted_at']) ? date('d M Y, h:i A', strtotime($ph['submitted_at'])) : date('d M Y', strtotime($ph['created_at'])) ?></td>
                         <td class="text-center">
-                            <span class="badge <?= $stBadge ?> px-2 py-1"><?= e(str_replace('_', ' ', $st)) ?></span>
+                            <span class="badge <?= $stBadge ?> px-2 py-1"><?= e($isManualSub ? 'ACTIVATED' : str_replace('_', ' ', $st)) ?></span>
                         </td>
                         <td class="pe-4">
                             <?php if ($st === 'REJECTED'): ?>
@@ -191,7 +201,7 @@ $statusBadgeLabel = !empty($isCompanySuspended)
                                     </a>
                                 <?php endif; ?>
                             <?php elseif ($st === 'APPROVED'): ?>
-                                <span class="text-success small"><i class="bi bi-check-circle me-1"></i>Verified &amp; Activated</span>
+                                <span class="text-success small"><i class="bi bi-check-circle me-1"></i><?= $isManualSub ? 'Activated by Super Admin' : 'Verified &amp; Activated' ?></span>
                                 <?php if (!empty($ph['admin_remarks'])): ?>
                                     <div class="text-muted" style="font-size: 0.74rem;"><?= e($ph['admin_remarks']) ?></div>
                                 <?php endif; ?>
