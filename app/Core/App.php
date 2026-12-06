@@ -60,9 +60,13 @@ class App
         require_once __DIR__ . '/../Config/constants.php';
         require_once __DIR__ . '/../Helpers/functions.php';
 
-        // 2. Set Timezone & Error Reporting
+        // 2. Enforce Indian Standard Time (IST / Asia/Kolkata) & Error Reporting
         $config = require __DIR__ . '/../Config/app.php';
-        date_default_timezone_set($config['timezone'] ?? 'Asia/Kolkata');
+        $tz = trim((string)($config['timezone'] ?? ''));
+        if ($tz === '' || strtoupper($tz) === 'UTC' || strtoupper($tz) === 'GMT') {
+            $tz = 'Asia/Kolkata';
+        }
+        date_default_timezone_set($tz);
 
         if ($config['debug']) {
             ini_set('display_errors', 1);

@@ -4,7 +4,7 @@
         <p class="text-muted small mb-0">
             Account: <strong><?= e($member['full_name']) ?></strong> (<?= e($member['email']) ?>)
             <?php if (!empty($member['last_login_at'])): ?>
-                · Last Login: <strong><?= date('d M Y, h:i A', strtotime($member['last_login_at'])) ?></strong>
+                · Last Login: <strong><?= formatDateTime($member['last_login_at'], 'd M Y, h:i A') ?> IST</strong>
             <?php endif; ?>
         </p>
     </div>
@@ -82,8 +82,8 @@
                                 <td class="text-truncate" style="max-width: 280px;" title="<?= e($s['user_agent'] ?: '') ?>">
                                     <?= e($s['user_agent'] ?: 'Unknown Browser') ?>
                                 </td>
-                                <td><?= date('d M Y, h:i A', strtotime($s['logged_in_at'])) ?></td>
-                                <td><?= date('d M Y, h:i A', strtotime($s['last_activity_at'])) ?></td>
+                                <td><?= formatDateTime($s['logged_in_at'], 'd M Y, h:i A') ?> <span class="text-muted">IST</span></td>
+                                <td><?= formatDateTime($s['last_activity_at'], 'd M Y, h:i A') ?> <span class="text-muted">IST</span></td>
                                 <td class="text-end pe-4">
                                     <?php if (!$isRevoked && !$isCurrent && can_any(['users.revoke_sessions', 'users.manage'])): ?>
                                     <form action="<?= url('/settings/users/revoke-session/' . $member['user_id']) ?>" method="POST" class="d-inline"
@@ -126,7 +126,7 @@
                                 <tr><td colspan="6" class="text-center py-4 text-muted">No login attempts recorded yet.</td></tr>
                             <?php else: foreach ($loginHistory as $lh): ?>
                             <tr>
-                                <td class="ps-4"><?= date('d M Y, h:i:s A', strtotime($lh['created_at'])) ?></td>
+                                <td class="ps-4 text-nowrap"><?= formatDateTime($lh['created_at'], 'd M Y, h:i:s A') ?> <span class="badge bg-light text-secondary border" style="font-size: 0.65rem;">IST</span></td>
                                 <td><?= e($lh['login_identifier']) ?></td>
                                 <td>
                                     <?php if ($lh['status'] === 'success'): ?>
@@ -172,7 +172,7 @@
                                 <tr><td colspan="6" class="text-center py-4 text-muted">No activity logs recorded for this user.</td></tr>
                             <?php else: foreach ($activityLogs as $al): ?>
                             <tr>
-                                <td class="ps-4 text-nowrap"><?= date('d M Y, h:i A', strtotime($al['created_at'])) ?></td>
+                                <td class="ps-4 text-nowrap"><?= formatDateTime($al['created_at'], 'd M Y, h:i:s A') ?> <span class="badge bg-light text-secondary border" style="font-size: 0.65rem;">IST</span></td>
                                 <td><span class="badge bg-light text-dark border"><?= e($al['module'] ?: 'System') ?></span></td>
                                 <td class="fw-semibold"><?= e($al['action']) ?></td>
                                 <td><?= !empty($al['record_id']) ? '#' . (int)$al['record_id'] : '—' ?></td>

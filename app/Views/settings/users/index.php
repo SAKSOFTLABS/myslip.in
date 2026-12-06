@@ -132,7 +132,7 @@
                             <?php endif; ?>
                         </td>
                         <td class="small text-muted">
-                            <?= !empty($u['last_login_at']) ? date('d M Y, h:i A', strtotime($u['last_login_at'])) : '<span class="text-muted fst-italic">Never</span>' ?>
+                            <?= !empty($u['last_login_at']) ? formatDateTime($u['last_login_at'], 'd M Y, h:i A') . ' <span class="text-secondary">IST</span>' : '<span class="text-muted fst-italic">Never</span>' ?>
                         </td>
                         <td class="text-end pe-4">
                             <div class="btn-group btn-group-sm">

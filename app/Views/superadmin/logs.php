@@ -11,7 +11,7 @@
             <table class="table table-custom table-hover mb-0">
                 <thead>
                     <tr>
-                        <th>Timestamp</th>
+                        <th>Timestamp (IST)</th>
                         <th>User</th>
                         <th>Tenant Company</th>
                         <th>Action</th>
@@ -26,7 +26,7 @@
                     <?php else: ?>
                         <?php foreach ($logs as $l): ?>
                             <tr>
-                                <td class="small text-muted"><?= formatDateTime($l['created_at']) ?></td>
+                                <td class="small text-muted text-nowrap"><?= formatDateTime($l['created_at'], 'd M Y, h:i:s A') ?> <span class="badge bg-light text-secondary border" style="font-size: 0.65rem;">IST</span></td>
                                 <td><strong><?= e($l['user_name'] ?: 'System / Guest') ?></strong></td>
                                 <td><?= e($l['company_name'] ?: 'System Wide') ?></td>
                                 <td><span class="badge bg-primary-subtle text-primary"><?= e($l['action']) ?></span></td>

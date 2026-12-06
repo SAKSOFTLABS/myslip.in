@@ -413,7 +413,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 durationPreset.value = '365';
             }
 
-            const todayStr = new Date().toISOString().split('T')[0];
+            const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
             if (startDateInput) {
                 startDateInput.value = todayStr;
             }

@@ -20,6 +20,8 @@ class Database
         
         try {
             $this->pdo = new PDO($dsn, $config['username'], $config['password'], $config['options']);
+            // Enforce Indian Standard Time (IST +05:30) for all MySQL NOW(), CURRENT_TIMESTAMP, and date operations
+            $this->pdo->exec("SET time_zone = '+05:30'");
         } catch (PDOException $e) {
             error_log("Database connection error: " . $e->getMessage());
             die("<div style='font-family:sans-serif; max-width:650px; margin:40px auto; padding:25px; background:#fff1f2; border:1px solid #fecdd3; border-radius:10px; color:#9f1239; line-height:1.6;'>"

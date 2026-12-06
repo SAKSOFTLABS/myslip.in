@@ -125,15 +125,30 @@ function formatDate(?string $date, string $format = 'd-m-Y'): string
 }
 
 /**
- * Format datetime in Indian standard format (d-m-Y H:i)
+ * Format datetime in Indian Standard Time (IST) format (d-m-Y h:i A IST)
  */
-function formatDateTime(?string $dateTime, string $format = 'd-m-Y H:i'): string
+function formatDateTime(?string $dateTime, string $format = 'd-m-Y h:i A'): string
 {
     if (!$dateTime || $dateTime === '0000-00-00 00:00:00' || $dateTime === '0000-00-00') {
         return '-';
     }
-    $ts = strtotime($dateTime);
-    return $ts ? date($format, $ts) : '-';
+    try {
+        $ist = new \DateTimeZone('Asia/Kolkata');
+        $dt = new \DateTime($dateTime, $ist);
+        $dt->setTimezone($ist);
+        return $dt->format($format);
+    } catch (\Throwable $e) {
+        $ts = strtotime($dateTime);
+        return $ts ? date($format, $ts) : '-';
+    }
+}
+
+/**
+ * Current IST timestamp string (Y-m-d H:i:s)
+ */
+function nowIst(): string
+{
+    return (new \DateTime('now', new \DateTimeZone('Asia/Kolkata')))->format('Y-m-d H:i:s');
 }
 
 /**
