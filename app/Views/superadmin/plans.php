@@ -31,12 +31,16 @@
                         </div>
 
                         <div class="row g-3 mb-3">
-                            <div class="col-md-6">
-                                <label class="form-label fw-semibold small">Max Invoices / Month (0 = Unlimited)</label>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold small">Max Users (0 = Unlim.)</label>
+                                <input type="number" name="max_users" class="form-control" min="0" value="<?= e($p['max_users'] ?? 2) ?>">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold small">Max Invoices / Month</label>
                                 <input type="number" name="max_invoices_month" class="form-control" value="<?= e($p['max_invoices_month'] ?? 0) ?>">
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label fw-semibold small">Max Catalog Items (0 = Unlimited)</label>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold small">Max Catalog Items</label>
                                 <input type="number" name="max_items" class="form-control" value="<?= e($p['max_items'] ?? 0) ?>">
                             </div>
                         </div>

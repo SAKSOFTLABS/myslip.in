@@ -291,34 +291,38 @@ function csrf_field(): string
 }
 
 /**
- * Check if a permission is granted for the currently logged in user
+ * Check if a permission is granted for the currently logged in user.
+ * Supports both canonical key `can('sales.create')` and legacy 2-arg `can('sales', 'create')`.
  */
-function can(string $module, string $action): bool
+function can(string $moduleOrKey, ?string $action = null): bool
 {
-    if (Session::isSuperAdmin()) {
-        return true;
-    }
+    $key = ($action !== null && $action !== '')
+        ? strtolower(trim($moduleOrKey)) . '.' . strtolower(trim($action))
+        : strtolower(trim($moduleOrKey));
 
-    $roleId = Session::get('role_id');
-    if (!$roleId) {
-        return false;
-    }
+    return \App\Services\PermissionService::can(null, $key);
+}
 
-    // Role 1 (Company Admin) has all permissions
-    if ($roleId === 1) {
-        return true;
-    }
+/**
+ * Check if the current user has ANY of the listed permissions
+ */
+function can_any(array $permissions): bool
+{
+    return \App\Services\PermissionService::canAny(null, $permissions);
+}
 
-    $db = \App\Core\Database::getInstance();
-    $sql = "SELECT COUNT(*) FROM `role_permissions` rp
-            JOIN `permissions` p ON rp.permission_id = p.id
-            WHERE rp.role_id = :role_id AND p.module = :module AND p.action = :action";
-    
-    $cnt = (int)$db->fetchValue($sql, [
-        'role_id' => $roleId,
-        'module' => $module,
-        'action' => $action
-    ]);
+/**
+ * Check if the current user holds a specific role (by ID, slug, or name)
+ */
+function has_role(int|string $role): bool
+{
+    return \App\Services\PermissionService::hasRole(null, $role);
+}
 
-    return $cnt > 0;
+/**
+ * Get current user's Phase 8 access restrictions
+ */
+function user_restrictions(): array
+{
+    return \App\Services\PermissionService::getRestrictions(null);
 }

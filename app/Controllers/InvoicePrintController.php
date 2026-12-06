@@ -43,6 +43,10 @@ class InvoicePrintController extends Controller
             $this->redirect('/sales');
             return;
         }
+        if (!\App\Services\PermissionService::canAccessRecord(isset($sale['created_by']) ? (int)$sale['created_by'] : null)
+            || (!empty($sale['customer_id']) && !\App\Services\PermissionService::canAccessCustomer((int)$sale['customer_id']))) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to print this invoice.');
+        }
 
         // If customer_mobile is empty on sale, fallback to customer profile mobile
         if (empty($sale['customer_mobile']) && !empty($sale['customer_id'])) {

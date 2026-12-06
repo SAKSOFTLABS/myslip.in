@@ -5,10 +5,10 @@
     <?= csrf_field() ?>
 
     <div class="mb-3">
-        <label class="form-label fw-semibold small">Email Address <span class="text-danger">*</span></label>
+        <label class="form-label fw-semibold small">Email Address or Username <span class="text-danger">*</span></label>
         <div class="input-group">
-            <span class="input-group-text bg-light"><i class="bi bi-envelope"></i></span>
-            <input type="email" name="email" class="form-control" placeholder="name@business.com" required autofocus>
+            <span class="input-group-text bg-light"><i class="bi bi-person-badge"></i></span>
+            <input type="text" name="email" class="form-control" placeholder="name@business.com or username" autocomplete="username" required autofocus>
         </div>
     </div>
 

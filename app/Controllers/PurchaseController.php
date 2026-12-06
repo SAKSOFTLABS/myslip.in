@@ -44,13 +44,17 @@ class PurchaseController extends Controller
             $sort = 'purchase_date';
         }
 
-        $purchases = $this->purchaseModel->getPurchaseList([
+        $pFilters = [
             'start_date' => parseDateToDb($startDate),
             'end_date' => parseDateToDb($endDate),
             'search' => $search,
             'sort' => $sort,
             'dir' => $dir
-        ]);
+        ];
+        if (\App\Services\PermissionService::isOwnRecordsOnly()) {
+            $pFilters['created_by'] = Session::getUserId();
+        }
+        $purchases = $this->purchaseModel->getPurchaseList($pFilters);
 
         $this->view('transactions.purchases.index', [
             'pageTitle' => 'Purchase Bills',
@@ -340,6 +344,9 @@ class PurchaseController extends Controller
             $this->flash('danger', 'Purchase bill not found.');
             $this->redirect('/purchases');
         }
+        if (!\App\Services\PermissionService::canAccessRecord(isset($purchase['created_by']) ? (int)$purchase['created_by'] : null)) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to access this purchase bill.');
+        }
 
         $this->view('transactions.purchases.view', [
             'pageTitle' => 'Purchase ' . $purchase['purchase_number'],
@@ -358,6 +365,9 @@ class PurchaseController extends Controller
         if (!$purchase) {
             $this->flash('danger', 'Purchase bill not found.');
             $this->redirect('/purchases');
+        }
+        if (!\App\Services\PermissionService::canAccessRecord(isset($purchase['created_by']) ? (int)$purchase['created_by'] : null)) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to cancel this purchase bill.');
         }
 
         if ($purchase['status'] === 'cancelled') {
@@ -393,6 +403,9 @@ class PurchaseController extends Controller
             $this->redirect('/purchases');
             return;
         }
+        if (!\App\Services\PermissionService::canAccessRecord(isset($purchase['created_by']) ? (int)$purchase['created_by'] : null)) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to edit this purchase bill.');
+        }
 
         $vendors = $this->vendorModel->getVendorsWithOutstanding();
         $items = $this->itemModel->getItemsWithDetails();
@@ -427,6 +440,9 @@ class PurchaseController extends Controller
             $this->flash('danger', 'Purchase bill not found.');
             $this->redirect('/purchases');
             return;
+        }
+        if (!\App\Services\PermissionService::canAccessRecord(isset($purchase['created_by']) ? (int)$purchase['created_by'] : null)) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to modify this purchase bill.');
         }
 
         $vendorId = (int)$this->request->input('vendor_id');
@@ -705,6 +721,9 @@ class PurchaseController extends Controller
             $this->flash('danger', 'Purchase bill not found.');
             $this->redirect('/purchases');
             return;
+        }
+        if (!\App\Services\PermissionService::canAccessRecord(isset($purchase['created_by']) ? (int)$purchase['created_by'] : null)) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to modify this purchase bill.');
         }
 
         $db = Database::getInstance();

@@ -136,23 +136,11 @@ class ItemController extends Controller
         }
 
         $companyId = Session::getCompanyId();
-        $db = Database::getInstance();
-        if (!$companyId || !$db->fetchOne("SELECT id FROM `companies` WHERE id = :id LIMIT 1", ['id' => $companyId])) {
-            $userId = Session::getUserId();
-            $comp = $db->fetchOne(
-                "SELECT c.* FROM `companies` c JOIN `company_users` cu ON c.id = cu.company_id WHERE cu.user_id = :uid AND cu.status = 'active' ORDER BY c.id ASC LIMIT 1",
-                ['uid' => $userId]
-            ) ?: $db->fetchOne("SELECT * FROM `companies` ORDER BY id ASC LIMIT 1");
-
-            if ($comp) {
-                $fy = $db->fetchOne("SELECT * FROM `financial_years` WHERE `company_id` = :cid AND `is_current` = 1 LIMIT 1", ['cid' => $comp['id']]);
-                Session::setTenant($comp, $fy, 1);
-                $companyId = (int)$comp['id'];
-            } else {
-                $this->jsonError('No active company found. Please create or select a company first.');
-                return;
-            }
+        if (!$companyId) {
+            $this->jsonError('No active company found. Please select a company first.', [], 403);
+            return;
         }
+        $db = Database::getInstance();
 
         $fyId = Session::getFinancialYearId();
         $name = trim($this->request->input('name', ''));
@@ -403,6 +391,12 @@ class ItemController extends Controller
     {
         $query = $this->request->input('q', '');
         $items = $this->itemModel->getItemsWithDetails($query);
+        if (!\App\Services\PermissionService::can(null, 'items.view_purchase_cost')) {
+            foreach ($items as &$it) {
+                unset($it['purchase_rate']);
+            }
+            unset($it);
+        }
         $this->json(['success' => true, 'items' => $items]);
     }
 
@@ -410,6 +404,9 @@ class ItemController extends Controller
     {
         $item = $this->itemModel->findByBarcode($code);
         if ($item) {
+            if (!\App\Services\PermissionService::can(null, 'items.view_purchase_cost')) {
+                unset($item['purchase_rate']);
+            }
             $this->json(['success' => true, 'item' => $item]);
         } else {
             $this->json(['success' => false, 'message' => 'Item not found for barcode: ' . $code], 404);

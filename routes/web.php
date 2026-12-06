@@ -4,6 +4,7 @@ use App\Middleware\AuthMiddleware;
 use App\Middleware\TenantMiddleware;
 use App\Middleware\SuperAdminMiddleware;
 use App\Middleware\SubscriptionMiddleware;
+use App\Middleware\PermissionMiddleware;
 
 // -------------------------------------------------------------
 // 1. PUBLIC & GUEST ROUTES
@@ -34,236 +35,268 @@ Router::get('/company/switch', 'CompanyController@switchCompany', [AuthMiddlewar
 Router::get('/company/switch/{id}', 'CompanyController@selectCompany', [AuthMiddleware::class]);
 
 // -------------------------------------------------------------
-// 3. CORE SAAS ROUTES (Requires Auth + Tenant + Subscription)
+// 3. CORE SAAS ROUTES (Requires Auth + Tenant + Subscription + RBAC)
 // -------------------------------------------------------------
 $saasMiddlewares = [AuthMiddleware::class, TenantMiddleware::class, SubscriptionMiddleware::class];
+$perm = static fn(string $permission): array => [...$saasMiddlewares, PermissionMiddleware::require($permission)];
+$permAny = static fn(array $permissions): array => [...$saasMiddlewares, PermissionMiddleware::requireAny($permissions)];
 
 // Dashboard
-Router::get('/dashboard', 'DashboardController@index', $saasMiddlewares);
+Router::get('/dashboard', 'DashboardController@index', $perm('dashboard.view'));
 
 // Items Master & Taxonomy
-Router::get('/items', 'ItemController@index', $saasMiddlewares);
-Router::get('/items/create', 'ItemController@create', $saasMiddlewares);
-Router::post('/items/store', 'ItemController@store', $saasMiddlewares);
-Router::post('/items/quick-store', 'ItemController@quickStore', $saasMiddlewares);
-Router::get('/items/edit/{id}', 'ItemController@edit', $saasMiddlewares);
-Router::post('/items/update/{id}', 'ItemController@update', $saasMiddlewares);
-Router::get('/items/delete/{id}', 'ItemController@delete', $saasMiddlewares);
-Router::get('/items/search', 'ItemController@search', $saasMiddlewares);
-Router::get('/items/barcode/{code}', 'ItemController@findByBarcode', $saasMiddlewares);
-Router::get('/units', 'ItemController@units', $saasMiddlewares);
-Router::post('/units/store', 'ItemController@storeUnit', $saasMiddlewares);
-Router::get('/units/delete/{id}', 'ItemController@deleteUnit', $saasMiddlewares);
-Router::post('/groups/store', 'ItemController@storeGroup', $saasMiddlewares);
-Router::get('/groups/delete/{id}', 'ItemController@deleteGroup', $saasMiddlewares);
+Router::get('/items', 'ItemController@index', $perm('items.view'));
+Router::get('/items/create', 'ItemController@create', $perm('items.create'));
+Router::post('/items/store', 'ItemController@store', $perm('items.create'));
+Router::post('/items/quick-store', 'ItemController@quickStore', $perm('items.create'));
+Router::get('/items/edit/{id}', 'ItemController@edit', $perm('items.edit'));
+Router::post('/items/update/{id}', 'ItemController@update', $perm('items.edit'));
+Router::get('/items/delete/{id}', 'ItemController@delete', $perm('items.delete'));
+Router::post('/items/delete/{id}', 'ItemController@delete', $perm('items.delete'));
+Router::get('/items/search', 'ItemController@search', $permAny(['items.view', 'sales.create', 'sales.edit', 'purchases.create', 'purchases.edit', 'returns.create', 'returns.create_purchase', 'items.adjust_stock']));
+Router::get('/items/barcode/{code}', 'ItemController@findByBarcode', $permAny(['items.view', 'sales.create', 'sales.edit', 'purchases.create', 'purchases.edit']));
+Router::get('/units', 'ItemController@units', $perm('items.manage_units'));
+Router::post('/units/store', 'ItemController@storeUnit', $perm('items.manage_units'));
+Router::get('/units/delete/{id}', 'ItemController@deleteUnit', $perm('items.manage_units'));
+Router::post('/groups/store', 'ItemController@storeGroup', $perm('items.manage_units'));
+Router::get('/groups/delete/{id}', 'ItemController@deleteGroup', $perm('items.manage_units'));
 
 // Customer Master
-Router::get('/customers', 'CustomerController@index', $saasMiddlewares);
-Router::get('/customers/create', 'CustomerController@create', $saasMiddlewares);
-Router::post('/customers/store', 'CustomerController@store', $saasMiddlewares);
-Router::post('/customers/quick-store', 'CustomerController@quickStore', $saasMiddlewares);
-Router::get('/customers/edit/{id}', 'CustomerController@edit', $saasMiddlewares);
-Router::post('/customers/update/{id}', 'CustomerController@update', $saasMiddlewares);
-Router::get('/customers/delete/{id}', 'CustomerController@delete', $saasMiddlewares);
-Router::get('/customers/ledger/{id}', 'CustomerController@ledger', $saasMiddlewares);
+Router::get('/customers', 'CustomerController@index', $perm('customers.view'));
+Router::get('/customers/create', 'CustomerController@create', $perm('customers.create'));
+Router::post('/customers/store', 'CustomerController@store', $perm('customers.create'));
+Router::post('/customers/quick-store', 'CustomerController@quickStore', $perm('customers.create'));
+Router::get('/customers/edit/{id}', 'CustomerController@edit', $perm('customers.edit'));
+Router::post('/customers/update/{id}', 'CustomerController@update', $perm('customers.edit'));
+Router::get('/customers/delete/{id}', 'CustomerController@delete', $perm('customers.delete'));
+Router::post('/customers/delete/{id}', 'CustomerController@delete', $perm('customers.delete'));
+Router::get('/customers/ledger/{id}', 'CustomerController@ledger', $perm('customers.view_ledger'));
 
 // Vendor Master
-Router::get('/vendors', 'VendorController@index', $saasMiddlewares);
-Router::get('/vendors/create', 'VendorController@create', $saasMiddlewares);
-Router::post('/vendors/store', 'VendorController@store', $saasMiddlewares);
-Router::post('/vendors/quick-store', 'VendorController@quickStore', $saasMiddlewares);
-Router::get('/vendors/edit/{id}', 'VendorController@edit', $saasMiddlewares);
-Router::post('/vendors/update/{id}', 'VendorController@update', $saasMiddlewares);
-Router::get('/vendors/delete/{id}', 'VendorController@delete', $saasMiddlewares);
-Router::get('/vendors/ledger/{id}', 'VendorController@ledger', $saasMiddlewares);
+Router::get('/vendors', 'VendorController@index', $perm('vendors.view'));
+Router::get('/vendors/create', 'VendorController@create', $perm('vendors.create'));
+Router::post('/vendors/store', 'VendorController@store', $perm('vendors.create'));
+Router::post('/vendors/quick-store', 'VendorController@quickStore', $perm('vendors.create'));
+Router::get('/vendors/edit/{id}', 'VendorController@edit', $perm('vendors.edit'));
+Router::post('/vendors/update/{id}', 'VendorController@update', $perm('vendors.edit'));
+Router::get('/vendors/delete/{id}', 'VendorController@delete', $perm('vendors.delete'));
+Router::post('/vendors/delete/{id}', 'VendorController@delete', $perm('vendors.delete'));
+Router::get('/vendors/ledger/{id}', 'VendorController@ledger', $perm('vendors.view_ledger'));
 
 // Chart of Accounts Master
-Router::get('/accounts', 'AccountController@index', $saasMiddlewares);
-Router::get('/accounts/create', 'AccountController@create', $saasMiddlewares);
-Router::post('/accounts/store', 'AccountController@store', $saasMiddlewares);
-Router::post('/accounts/quick-store', 'AccountController@quickStore', $saasMiddlewares);
-Router::get('/accounts/edit/{id}', 'AccountController@edit', $saasMiddlewares);
-Router::post('/accounts/update/{id}', 'AccountController@update', $saasMiddlewares);
-Router::get('/accounts/delete/{id}', 'AccountController@delete', $saasMiddlewares);
-Router::get('/accounts/ledger/{id}', 'AccountController@ledger', $saasMiddlewares);
+Router::get('/accounts', 'AccountController@index', $perm('accounts.view'));
+Router::get('/accounts/create', 'AccountController@create', $perm('accounts.create'));
+Router::post('/accounts/store', 'AccountController@store', $perm('accounts.create'));
+Router::post('/accounts/quick-store', 'AccountController@quickStore', $perm('accounts.create'));
+Router::get('/accounts/edit/{id}', 'AccountController@edit', $perm('accounts.edit'));
+Router::post('/accounts/update/{id}', 'AccountController@update', $perm('accounts.edit'));
+Router::get('/accounts/delete/{id}', 'AccountController@delete', $perm('accounts.delete'));
+Router::post('/accounts/delete/{id}', 'AccountController@delete', $perm('accounts.delete'));
+Router::get('/accounts/ledger/{id}', 'AccountController@ledger', $perm('accounts.view_ledger'));
 
 // Sales Invoices
-Router::get('/sales', 'SalesController@index', $saasMiddlewares);
-Router::get('/sales/create', 'SalesController@create', $saasMiddlewares);
-Router::post('/sales/store', 'SalesController@store', $saasMiddlewares);
-Router::get('/sales/view/{id}', 'SalesController@viewInvoice', $saasMiddlewares);
-Router::get('/sales/edit/{id}', 'SalesController@edit', $saasMiddlewares);
-Router::post('/sales/update/{id}', 'SalesController@update', $saasMiddlewares);
-Router::get('/sales/delete/{id}', 'SalesController@delete', $saasMiddlewares);
-Router::post('/sales/delete/{id}', 'SalesController@delete', $saasMiddlewares);
-Router::post('/sales/cancel/{id}', 'SalesController@cancel', $saasMiddlewares);
+Router::get('/sales', 'SalesController@index', $perm('sales.view'));
+Router::get('/sales/create', 'SalesController@create', $perm('sales.create'));
+Router::post('/sales/store', 'SalesController@store', $perm('sales.create'));
+Router::get('/sales/view/{id}', 'SalesController@viewInvoice', $perm('sales.view'));
+Router::get('/sales/edit/{id}', 'SalesController@edit', $perm('sales.edit'));
+Router::post('/sales/update/{id}', 'SalesController@update', $perm('sales.edit'));
+Router::get('/sales/delete/{id}', 'SalesController@delete', $perm('sales.delete'));
+Router::post('/sales/delete/{id}', 'SalesController@delete', $perm('sales.delete'));
+Router::post('/sales/cancel/{id}', 'SalesController@cancel', $perm('sales.cancel'));
 
 // Purchase Bills
-Router::get('/purchases', 'PurchaseController@index', $saasMiddlewares);
-Router::get('/purchases/create', 'PurchaseController@create', $saasMiddlewares);
-Router::post('/purchases/store', 'PurchaseController@store', $saasMiddlewares);
-Router::get('/purchases/view/{id}', 'PurchaseController@viewBill', $saasMiddlewares);
-Router::get('/purchases/edit/{id}', 'PurchaseController@edit', $saasMiddlewares);
-Router::post('/purchases/update/{id}', 'PurchaseController@update', $saasMiddlewares);
-Router::get('/purchases/delete/{id}', 'PurchaseController@delete', $saasMiddlewares);
-Router::post('/purchases/delete/{id}', 'PurchaseController@delete', $saasMiddlewares);
-Router::post('/purchases/cancel/{id}', 'PurchaseController@cancel', $saasMiddlewares);
+Router::get('/purchases', 'PurchaseController@index', $perm('purchases.view'));
+Router::get('/purchases/create', 'PurchaseController@create', $perm('purchases.create'));
+Router::post('/purchases/store', 'PurchaseController@store', $perm('purchases.create'));
+Router::get('/purchases/view/{id}', 'PurchaseController@viewBill', $perm('purchases.view'));
+Router::get('/purchases/edit/{id}', 'PurchaseController@edit', $perm('purchases.edit'));
+Router::post('/purchases/update/{id}', 'PurchaseController@update', $perm('purchases.edit'));
+Router::get('/purchases/delete/{id}', 'PurchaseController@delete', $perm('purchases.delete'));
+Router::post('/purchases/delete/{id}', 'PurchaseController@delete', $perm('purchases.delete'));
+Router::post('/purchases/cancel/{id}', 'PurchaseController@cancel', $perm('purchases.cancel'));
 
 // Returns (Credit / Debit Notes)
-Router::get('/returns', 'ReturnController@salesIndex', $saasMiddlewares);
-Router::get('/returns/sales', 'ReturnController@salesIndex', $saasMiddlewares);
-Router::get('/returns/sales/create', 'ReturnController@createSalesReturn', $saasMiddlewares);
-Router::post('/returns/sales/store', 'ReturnController@storeSalesReturn', $saasMiddlewares);
-Router::get('/returns/purchases', 'ReturnController@purchasesIndex', $saasMiddlewares);
-Router::get('/returns/purchases/create', 'ReturnController@createPurchaseReturn', $saasMiddlewares);
-Router::post('/returns/purchases/store', 'ReturnController@storePurchaseReturn', $saasMiddlewares);
-Router::get('/purchase-returns', 'ReturnController@purchasesIndex', $saasMiddlewares);
+Router::get('/returns', 'ReturnController@salesIndex', $perm('returns.view'));
+Router::get('/returns/sales', 'ReturnController@salesIndex', $perm('returns.view'));
+Router::get('/returns/sales/create', 'ReturnController@createSalesReturn', $perm('returns.create'));
+Router::post('/returns/sales/store', 'ReturnController@storeSalesReturn', $perm('returns.create'));
+Router::get('/returns/purchases', 'ReturnController@purchasesIndex', $permAny(['returns.view_purchase', 'returns.view']));
+Router::get('/returns/purchases/create', 'ReturnController@createPurchaseReturn', $permAny(['returns.create_purchase', 'returns.create']));
+Router::post('/returns/purchases/store', 'ReturnController@storePurchaseReturn', $permAny(['returns.create_purchase', 'returns.create']));
+Router::get('/purchase-returns', 'ReturnController@purchasesIndex', $permAny(['returns.view_purchase', 'returns.view']));
 
 // Financial Vouchers (Receipts, Payments, Journals)
-Router::get('/vouchers/receipts', 'VoucherController@receiptsIndex', $saasMiddlewares);
-Router::get('/vouchers/receipts/create', 'VoucherController@createReceipt', $saasMiddlewares);
-Router::post('/vouchers/receipts/store', 'VoucherController@storeReceipt', $saasMiddlewares);
-Router::get('/vouchers/receipts/view/{id}', 'VoucherController@viewReceipt', $saasMiddlewares);
-Router::get('/vouchers/receipts/edit/{id}', 'VoucherController@editReceipt', $saasMiddlewares);
-Router::post('/vouchers/receipts/update/{id}', 'VoucherController@updateReceipt', $saasMiddlewares);
-Router::post('/vouchers/receipts/delete/{id}', 'VoucherController@deleteReceipt', $saasMiddlewares);
-Router::get('/vouchers/receipts/delete/{id}', 'VoucherController@deleteReceipt', $saasMiddlewares);
+Router::get('/vouchers/receipts', 'VoucherController@receiptsIndex', $perm('receipts.view'));
+Router::get('/vouchers/receipts/create', 'VoucherController@createReceipt', $perm('receipts.create'));
+Router::post('/vouchers/receipts/store', 'VoucherController@storeReceipt', $perm('receipts.create'));
+Router::get('/vouchers/receipts/view/{id}', 'VoucherController@viewReceipt', $perm('receipts.view'));
+Router::get('/vouchers/receipts/edit/{id}', 'VoucherController@editReceipt', $perm('receipts.edit'));
+Router::post('/vouchers/receipts/update/{id}', 'VoucherController@updateReceipt', $perm('receipts.edit'));
+Router::post('/vouchers/receipts/delete/{id}', 'VoucherController@deleteReceipt', $perm('receipts.delete'));
+Router::get('/vouchers/receipts/delete/{id}', 'VoucherController@deleteReceipt', $perm('receipts.delete'));
 
-Router::get('/vouchers/payments', 'VoucherController@paymentsIndex', $saasMiddlewares);
-Router::get('/vouchers/payments/create', 'VoucherController@createPayment', $saasMiddlewares);
-Router::post('/vouchers/payments/store', 'VoucherController@storePayment', $saasMiddlewares);
-Router::get('/vouchers/payments/view/{id}', 'VoucherController@viewPayment', $saasMiddlewares);
-Router::get('/vouchers/payments/edit/{id}', 'VoucherController@editPayment', $saasMiddlewares);
-Router::post('/vouchers/payments/update/{id}', 'VoucherController@updatePayment', $saasMiddlewares);
-Router::post('/vouchers/payments/delete/{id}', 'VoucherController@deletePayment', $saasMiddlewares);
-Router::get('/vouchers/payments/delete/{id}', 'VoucherController@deletePayment', $saasMiddlewares);
+Router::get('/vouchers/payments', 'VoucherController@paymentsIndex', $perm('payments.view'));
+Router::get('/vouchers/payments/create', 'VoucherController@createPayment', $perm('payments.create'));
+Router::post('/vouchers/payments/store', 'VoucherController@storePayment', $perm('payments.create'));
+Router::get('/vouchers/payments/view/{id}', 'VoucherController@viewPayment', $perm('payments.view'));
+Router::get('/vouchers/payments/edit/{id}', 'VoucherController@editPayment', $perm('payments.edit'));
+Router::post('/vouchers/payments/update/{id}', 'VoucherController@updatePayment', $perm('payments.edit'));
+Router::post('/vouchers/payments/delete/{id}', 'VoucherController@deletePayment', $perm('payments.delete'));
+Router::get('/vouchers/payments/delete/{id}', 'VoucherController@deletePayment', $perm('payments.delete'));
 
-Router::get('/vouchers/journals', 'VoucherController@journalsIndex', $saasMiddlewares);
-Router::get('/vouchers/journals/create', 'VoucherController@createJournal', $saasMiddlewares);
-Router::post('/vouchers/journals/store', 'VoucherController@storeJournal', $saasMiddlewares);
-Router::get('/vouchers/journals/view/{id}', 'VoucherController@viewJournal', $saasMiddlewares);
-Router::get('/vouchers/journals/edit/{id}', 'VoucherController@editJournal', $saasMiddlewares);
-Router::post('/vouchers/journals/update/{id}', 'VoucherController@updateJournal', $saasMiddlewares);
-Router::post('/vouchers/journals/delete/{id}', 'VoucherController@deleteJournal', $saasMiddlewares);
-Router::get('/vouchers/journals/delete/{id}', 'VoucherController@deleteJournal', $saasMiddlewares);
+Router::get('/vouchers/journals', 'VoucherController@journalsIndex', $perm('journals.view'));
+Router::get('/vouchers/journals/create', 'VoucherController@createJournal', $perm('journals.create'));
+Router::post('/vouchers/journals/store', 'VoucherController@storeJournal', $perm('journals.create'));
+Router::get('/vouchers/journals/view/{id}', 'VoucherController@viewJournal', $perm('journals.view'));
+Router::get('/vouchers/journals/edit/{id}', 'VoucherController@editJournal', $perm('journals.edit'));
+Router::post('/vouchers/journals/update/{id}', 'VoucherController@updateJournal', $perm('journals.edit'));
+Router::post('/vouchers/journals/delete/{id}', 'VoucherController@deleteJournal', $perm('journals.delete'));
+Router::get('/vouchers/journals/delete/{id}', 'VoucherController@deleteJournal', $perm('journals.delete'));
 
 // Reports & Financial Statements
-Router::get('/reports', 'ReportController@index', $saasMiddlewares);
+Router::get('/reports', 'ReportController@index', $perm('reports.view'));
 
 // Sales Report Module Suite
-Router::get('/reports/sales', 'SalesReportController@billWise', $saasMiddlewares);
-Router::get('/reports/sales/bill-wise', 'SalesReportController@billWise', $saasMiddlewares);
-Router::get('/reports/sales/bill-wise/export', 'SalesReportController@exportBillWise', $saasMiddlewares);
-Router::get('/reports/sales/payments/{id}', 'SalesReportController@paymentHistory', $saasMiddlewares);
-Router::get('/reports/sales/item-wise', 'SalesReportController@itemWise', $saasMiddlewares);
-Router::get('/reports/sales/item-wise/export', 'SalesReportController@exportItemWise', $saasMiddlewares);
-Router::get('/reports/sales/item-history/{id}', 'SalesReportController@itemSalesHistory', $saasMiddlewares);
-Router::get('/reports/sales/profit', 'SalesReportController@profit', $saasMiddlewares);
-Router::get('/reports/profit-report', 'SalesReportController@profit', $saasMiddlewares);
-Router::get('/reports/sales/profit/export', 'SalesReportController@exportProfit', $saasMiddlewares);
-Router::get('/reports/sales/profit/invoice/{id}', 'SalesReportController@profitInvoice', $saasMiddlewares);
-Router::get('/reports/sales/profit/invoice/{id}/export', 'SalesReportController@exportProfitInvoice', $saasMiddlewares);
+Router::get('/reports/sales', 'SalesReportController@billWise', $perm('reports.view_sales'));
+Router::get('/reports/sales/bill-wise', 'SalesReportController@billWise', $perm('reports.view_sales'));
+Router::get('/reports/sales/bill-wise/export', 'SalesReportController@exportBillWise', $permAny(['reports.export_sales', 'reports.export']));
+Router::get('/reports/sales/payments/{id}', 'SalesReportController@paymentHistory', $perm('reports.view_sales'));
+Router::get('/reports/sales/item-wise', 'SalesReportController@itemWise', $perm('reports.view_sales'));
+Router::get('/reports/sales/item-wise/export', 'SalesReportController@exportItemWise', $permAny(['reports.export_sales', 'reports.export']));
+Router::get('/reports/sales/item-history/{id}', 'SalesReportController@itemSalesHistory', $perm('reports.view_sales'));
+Router::get('/reports/sales/profit', 'SalesReportController@profit', $permAny(['reports.view_profit', 'sales.view_profit_margin']));
+Router::get('/reports/profit-report', 'SalesReportController@profit', $permAny(['reports.view_profit', 'sales.view_profit_margin']));
+Router::get('/reports/sales/profit/export', 'SalesReportController@exportProfit', $permAny(['reports.view_profit', 'sales.view_profit_margin']));
+Router::get('/reports/sales/profit/invoice/{id}', 'SalesReportController@profitInvoice', $permAny(['reports.view_profit', 'sales.view_profit_margin']));
+Router::get('/reports/sales/profit/invoice/{id}/export', 'SalesReportController@exportProfitInvoice', $permAny(['reports.view_profit', 'sales.view_profit_margin']));
 
 // Purchase Report Module Suite
-Router::get('/reports/purchases', 'PurchaseReportController@billWise', $saasMiddlewares);
-Router::get('/reports/purchases/bill-wise', 'PurchaseReportController@billWise', $saasMiddlewares);
-Router::get('/reports/purchases/bill-wise/export', 'PurchaseReportController@exportBillWise', $saasMiddlewares);
-Router::get('/reports/purchases/payments/{id}', 'PurchaseReportController@paymentHistory', $saasMiddlewares);
-Router::get('/reports/purchases/item-wise', 'PurchaseReportController@itemWise', $saasMiddlewares);
-Router::get('/reports/purchases/item-wise/export', 'PurchaseReportController@exportItemWise', $saasMiddlewares);
-Router::get('/reports/purchases/item-history/{id}', 'PurchaseReportController@itemPurchaseHistory', $saasMiddlewares);
-Router::get('/reports/purchase/bill-wise', 'PurchaseReportController@billWise', $saasMiddlewares);
-Router::get('/reports/purchase/item-wise', 'PurchaseReportController@itemWise', $saasMiddlewares);
-Router::get('/reports/purchase-returns', 'PurchaseReportController@billWise', $saasMiddlewares);
+Router::get('/reports/purchases', 'PurchaseReportController@billWise', $perm('reports.view_purchases'));
+Router::get('/reports/purchases/bill-wise', 'PurchaseReportController@billWise', $perm('reports.view_purchases'));
+Router::get('/reports/purchases/bill-wise/export', 'PurchaseReportController@exportBillWise', $permAny(['reports.export_purchases', 'purchases.export', 'reports.export']));
+Router::get('/reports/purchases/payments/{id}', 'PurchaseReportController@paymentHistory', $perm('reports.view_purchases'));
+Router::get('/reports/purchases/item-wise', 'PurchaseReportController@itemWise', $perm('reports.view_purchases'));
+Router::get('/reports/purchases/item-wise/export', 'PurchaseReportController@exportItemWise', $permAny(['reports.export_purchases', 'purchases.export', 'reports.export']));
+Router::get('/reports/purchases/item-history/{id}', 'PurchaseReportController@itemPurchaseHistory', $perm('reports.view_purchases'));
+Router::get('/reports/purchase/bill-wise', 'PurchaseReportController@billWise', $perm('reports.view_purchases'));
+Router::get('/reports/purchase/item-wise', 'PurchaseReportController@itemWise', $perm('reports.view_purchases'));
+Router::get('/reports/purchase-returns', 'PurchaseReportController@billWise', $perm('reports.view_purchases'));
 
 // Accounts Reports Module Suite (7 Complete Accounting Reports)
-Router::get('/reports/accounts/cash-book', 'AccountingReportController@cashBook', $saasMiddlewares);
-Router::get('/reports/accounts/bank-book', 'AccountingReportController@bankBook', $saasMiddlewares);
-Router::get('/reports/accounts/day-book', 'AccountingReportController@dayBook', $saasMiddlewares);
-Router::get('/reports/accounts/ledger', 'AccountingReportController@ledger', $saasMiddlewares);
-Router::get('/reports/accounts/profit-loss', 'AccountingReportController@profitAndLoss', $saasMiddlewares);
-Router::get('/reports/accounts/trial-balance', 'AccountingReportController@trialBalance', $saasMiddlewares);
-Router::get('/reports/accounts/balance-sheet', 'AccountingReportController@balanceSheet', $saasMiddlewares);
+Router::get('/reports/accounts/cash-book', 'AccountingReportController@cashBook', $perm('reports.view_cash_book'));
+Router::get('/reports/accounts/bank-book', 'AccountingReportController@bankBook', $perm('reports.view_bank_book'));
+Router::get('/reports/accounts/day-book', 'AccountingReportController@dayBook', $perm('reports.view_day_book'));
+Router::get('/reports/accounts/ledger', 'AccountingReportController@ledger', $perm('reports.view_ledger'));
+Router::get('/reports/accounts/profit-loss', 'AccountingReportController@profitAndLoss', $perm('reports.view_profit_loss'));
+Router::get('/reports/accounts/trial-balance', 'AccountingReportController@trialBalance', $perm('reports.view_trial_balance'));
+Router::get('/reports/accounts/balance-sheet', 'AccountingReportController@balanceSheet', $perm('reports.view_balance_sheet'));
 
 // Legacy & Short Accounting Report Aliases
-Router::get('/reports/cash-book', 'AccountingReportController@cashBook', $saasMiddlewares);
-Router::get('/reports/bank-book', 'AccountingReportController@bankBook', $saasMiddlewares);
-Router::get('/reports/day-book', 'AccountingReportController@dayBook', $saasMiddlewares);
-Router::get('/reports/ledger', 'AccountingReportController@ledger', $saasMiddlewares);
-Router::get('/reports/trial-balance', 'AccountingReportController@trialBalance', $saasMiddlewares);
-Router::get('/reports/profit-loss', 'AccountingReportController@profitAndLoss', $saasMiddlewares);
-Router::get('/reports/balance-sheet', 'AccountingReportController@balanceSheet', $saasMiddlewares);
-Router::get('/reports/item-profit', 'ReportController@itemProfit', $saasMiddlewares);
-Router::get('/reports/stock', 'StockReportController@index', $saasMiddlewares);
-Router::get('/reports/stock-report', 'StockReportController@index', $saasMiddlewares);
-Router::get('/reports/stock/export', 'StockReportController@export', $saasMiddlewares);
-Router::get('/reports/stock/history/{id}', 'StockReportController@history', $saasMiddlewares);
-Router::get('/reports/stock/history/{itemId}', 'StockReportController@history', $saasMiddlewares);
-Router::get('/reports/stock/history', 'StockReportController@history', $saasMiddlewares);
-Router::get('/reports/stock-history/{id}', 'StockReportController@history', $saasMiddlewares);
-Router::get('/reports/stock-history/{itemId}', 'StockReportController@history', $saasMiddlewares);
-Router::get('/reports/stock-history', 'StockReportController@history', $saasMiddlewares);
-Router::get('/reports/stock/history/{id}/export', 'StockReportController@exportHistory', $saasMiddlewares);
-Router::get('/reports/stock/history/{itemId}/export', 'StockReportController@exportHistory', $saasMiddlewares);
-Router::get('/reports/stock/history/export', 'StockReportController@exportHistory', $saasMiddlewares);
-Router::get('/reports/gst', 'GstReportController@index', $saasMiddlewares);
-Router::get('/reports/gst/gstr1', 'GstReportController@gstr1', $saasMiddlewares);
-Router::get('/reports/gst/gstr3b', 'GstReportController@gstr3b', $saasMiddlewares);
+Router::get('/reports/cash-book', 'AccountingReportController@cashBook', $perm('reports.view_cash_book'));
+Router::get('/reports/bank-book', 'AccountingReportController@bankBook', $perm('reports.view_bank_book'));
+Router::get('/reports/day-book', 'AccountingReportController@dayBook', $perm('reports.view_day_book'));
+Router::get('/reports/ledger', 'AccountingReportController@ledger', $perm('reports.view_ledger'));
+Router::get('/reports/trial-balance', 'AccountingReportController@trialBalance', $perm('reports.view_trial_balance'));
+Router::get('/reports/profit-loss', 'AccountingReportController@profitAndLoss', $perm('reports.view_profit_loss'));
+Router::get('/reports/balance-sheet', 'AccountingReportController@balanceSheet', $perm('reports.view_balance_sheet'));
+Router::get('/reports/item-profit', 'ReportController@itemProfit', $permAny(['reports.view_profit', 'sales.view_profit_margin']));
+Router::get('/reports/stock', 'StockReportController@index', $perm('reports.view_stock'));
+Router::get('/reports/stock-report', 'StockReportController@index', $perm('reports.view_stock'));
+Router::get('/reports/stock/export', 'StockReportController@export', $permAny(['reports.export_stock', 'reports.export']));
+Router::get('/reports/stock/history/{id}', 'StockReportController@history', $perm('reports.view_stock'));
+Router::get('/reports/stock/history/{itemId}', 'StockReportController@history', $perm('reports.view_stock'));
+Router::get('/reports/stock/history', 'StockReportController@history', $perm('reports.view_stock'));
+Router::get('/reports/stock-history/{id}', 'StockReportController@history', $perm('reports.view_stock'));
+Router::get('/reports/stock-history/{itemId}', 'StockReportController@history', $perm('reports.view_stock'));
+Router::get('/reports/stock-history', 'StockReportController@history', $perm('reports.view_stock'));
+Router::get('/reports/stock/history/{id}/export', 'StockReportController@exportHistory', $permAny(['reports.export_stock', 'reports.export']));
+Router::get('/reports/stock/history/{itemId}/export', 'StockReportController@exportHistory', $permAny(['reports.export_stock', 'reports.export']));
+Router::get('/reports/stock/history/export', 'StockReportController@exportHistory', $permAny(['reports.export_stock', 'reports.export']));
+Router::get('/reports/gst', 'GstReportController@index', $perm('gst_reports.view'));
+Router::get('/reports/gst/gstr1', 'GstReportController@gstr1', $perm('gst_reports.view'));
+Router::get('/reports/gst/gstr3b', 'GstReportController@gstr3b', $perm('gst_reports.view'));
 
 // Printing Invoices (A4, A5, Thermal)
-Router::get('/invoices/print/{id}', 'InvoicePrintController@printInvoice', $saasMiddlewares);
+Router::get('/invoices/print/{id}', 'InvoicePrintController@printInvoice', $perm('sales.print'));
 
 // Bill Designs Gallery & Activation (Tenant Scoped)
-Router::get('/settings/bill-designs', 'BillDesignController@gallery', $saasMiddlewares);
-Router::get('/settings/bill-designs/preview/{id}', 'BillDesignController@preview', $saasMiddlewares);
-Router::post('/settings/bill-designs/activate/{id}', 'BillDesignController@activate', $saasMiddlewares);
+Router::get('/settings/bill-designs', 'BillDesignController@gallery', $perm('settings.manage_bill_designs'));
+Router::get('/settings/bill-designs/preview/{id}', 'BillDesignController@preview', $perm('settings.manage_bill_designs'));
+Router::post('/settings/bill-designs/activate/{id}', 'BillDesignController@activate', $perm('settings.manage_bill_designs'));
 
 // Bill Designs Tenant APIs
-Router::get('/api/bill-designs', 'BillDesignApiController@index', $saasMiddlewares);
-Router::get('/api/bill-designs/{id}', 'BillDesignApiController@show', $saasMiddlewares);
-Router::get('/api/bill-designs/{id}/preview', 'BillDesignApiController@previewData', $saasMiddlewares);
-Router::post('/api/bill-designs/{id}/activate', 'BillDesignApiController@activate', $saasMiddlewares);
-Router::get('/api/company/bill-design-settings', 'BillDesignApiController@companySettings', $saasMiddlewares);
-Router::get('/api/company/available-bill-designs', 'BillDesignApiController@availableDesigns', $saasMiddlewares);
+Router::get('/api/bill-designs', 'BillDesignApiController@index', $perm('settings.manage_bill_designs'));
+Router::get('/api/bill-designs/{id}', 'BillDesignApiController@show', $perm('settings.manage_bill_designs'));
+Router::get('/api/bill-designs/{id}/preview', 'BillDesignApiController@previewData', $perm('settings.manage_bill_designs'));
+Router::post('/api/bill-designs/{id}/activate', 'BillDesignApiController@activate', $perm('settings.manage_bill_designs'));
+Router::get('/api/company/bill-design-settings', 'BillDesignApiController@companySettings', $permAny(['settings.manage_bill_designs', 'sales.print']));
+Router::get('/api/company/available-bill-designs', 'BillDesignApiController@availableDesigns', $perm('settings.manage_bill_designs'));
 
-// Tenant Popups Delivery & Tracking APIs
+// Tenant Popups Delivery & Tracking APIs (Available to all active authenticated company users)
 Router::get('/api/popups/active', 'TenantPopupApiController@active', $saasMiddlewares);
 Router::post('/api/popups/interact', 'TenantPopupApiController@interact', $saasMiddlewares);
 
-// Settings, Backup & Team
-Router::get('/settings', 'SettingsController@index', $saasMiddlewares);
-Router::get('/settings/opening-stock', 'SettingsController@openingStock', $saasMiddlewares);
-Router::get('/settings/opening-stock/create', 'SettingsController@openingStockCreate', $saasMiddlewares);
-Router::post('/settings/opening-stock/store', 'SettingsController@saveOpeningStock', $saasMiddlewares);
-Router::post('/settings/opening-stock', 'SettingsController@saveOpeningStock', $saasMiddlewares);
-Router::get('/settings/opening-stock/view/{id}', 'SettingsController@openingStockView', $saasMiddlewares);
-Router::get('/settings/opening-stock/edit/{id}', 'SettingsController@openingStockEdit', $saasMiddlewares);
-Router::post('/settings/opening-stock/update/{id}', 'SettingsController@openingStockUpdate', $saasMiddlewares);
-Router::post('/settings/opening-stock/delete/{id}', 'SettingsController@openingStockDelete', $saasMiddlewares);
-Router::get('/settings/opening-stock/delete/{id}', 'SettingsController@openingStockDelete', $saasMiddlewares);
-Router::get('/settings/company', 'SettingsController@company', $saasMiddlewares);
-Router::post('/settings/company/update', 'SettingsController@updateCompany', $saasMiddlewares);
-Router::get('/settings/invoice', 'SettingsController@invoice', $saasMiddlewares);
-Router::post('/settings/invoice/update', 'SettingsController@updateInvoice', $saasMiddlewares);
-Router::get('/settings/whatsapp-template', 'SettingsController@whatsappTemplate', $saasMiddlewares);
-Router::post('/settings/whatsapp-template/update', 'SettingsController@updateWhatsappTemplate', $saasMiddlewares);
-Router::get('/settings/users', 'SettingsController@users', $saasMiddlewares);
-Router::get('/settings/backup', 'BackupController@index', $saasMiddlewares);
-Router::get('/settings/backup/download', 'BackupController@download', $saasMiddlewares);
-Router::post('/settings/backup/restore', 'BackupController@restore', $saasMiddlewares);
+// Settings, Opening Stock, Backup
+Router::get('/settings', 'SettingsController@index', $perm('settings.manage'));
+Router::get('/settings/opening-stock', 'SettingsController@openingStock', $perm('items.adjust_stock'));
+Router::get('/settings/opening-stock/create', 'SettingsController@openingStockCreate', $perm('items.adjust_stock'));
+Router::post('/settings/opening-stock/store', 'SettingsController@saveOpeningStock', $perm('items.adjust_stock'));
+Router::post('/settings/opening-stock', 'SettingsController@saveOpeningStock', $perm('items.adjust_stock'));
+Router::get('/settings/opening-stock/view/{id}', 'SettingsController@openingStockView', $perm('items.adjust_stock'));
+Router::get('/settings/opening-stock/edit/{id}', 'SettingsController@openingStockEdit', $perm('items.adjust_stock'));
+Router::post('/settings/opening-stock/update/{id}', 'SettingsController@openingStockUpdate', $perm('items.adjust_stock'));
+Router::post('/settings/opening-stock/delete/{id}', 'SettingsController@openingStockDelete', $perm('items.adjust_stock'));
+Router::get('/settings/opening-stock/delete/{id}', 'SettingsController@openingStockDelete', $perm('items.adjust_stock'));
+Router::get('/settings/company', 'SettingsController@company', $perm('settings.manage'));
+Router::post('/settings/company/update', 'SettingsController@updateCompany', $perm('settings.manage'));
+Router::get('/settings/invoice', 'SettingsController@invoice', $perm('settings.manage_invoice'));
+Router::post('/settings/invoice/update', 'SettingsController@updateInvoice', $perm('settings.manage_invoice'));
+Router::get('/settings/whatsapp-template', 'SettingsController@whatsappTemplate', $perm('settings.manage_whatsapp'));
+Router::post('/settings/whatsapp-template/update', 'SettingsController@updateWhatsappTemplate', $perm('settings.manage_whatsapp'));
 
-// Backup Direct Routes
-Router::get('/backup', 'BackupController@index', $saasMiddlewares);
-Router::get('/backup/download', 'BackupController@download', $saasMiddlewares);
-Router::post('/backup/restore', 'BackupController@restore', $saasMiddlewares);
+// Team & User Management (Multi-User RBAC Module)
+Router::get('/settings/users', 'UserManagementController@index', $permAny(['users.view', 'users.manage']));
+Router::get('/settings/users/create', 'UserManagementController@create', $permAny(['users.create', 'users.manage']));
+Router::post('/settings/users/store', 'UserManagementController@store', $permAny(['users.create', 'users.manage']));
+Router::get('/settings/users/edit/{id}', 'UserManagementController@edit', $permAny(['users.edit', 'users.manage']));
+Router::post('/settings/users/update/{id}', 'UserManagementController@update', $permAny(['users.edit', 'users.manage']));
+Router::post('/settings/users/toggle-status/{id}', 'UserManagementController@toggleStatus', $permAny(['users.deactivate', 'users.manage']));
+Router::post('/settings/users/delete/{id}', 'UserManagementController@delete', $permAny(['users.deactivate', 'users.manage']));
+Router::post('/settings/users/reset-password/{id}', 'UserManagementController@resetPassword', $permAny(['users.reset_password', 'users.manage']));
+Router::get('/settings/users/permissions/{id}', 'UserManagementController@permissions', $permAny(['users.manage_overrides', 'users.manage']));
+Router::post('/settings/users/permissions/{id}', 'UserManagementController@savePermissions', $permAny(['users.manage_overrides', 'users.manage']));
+Router::post('/settings/users/permissions/{id}/reset', 'UserManagementController@resetPermissions', $permAny(['users.manage_overrides', 'users.manage']));
+Router::get('/settings/users/history/{id}', 'UserManagementController@history', $permAny(['users.view_history', 'users.revoke_sessions', 'users.manage']));
+Router::post('/settings/users/revoke-session/{id}', 'UserManagementController@revokeSession', $permAny(['users.revoke_sessions', 'users.manage']));
+Router::post('/settings/users/revoke-all-sessions/{id}', 'UserManagementController@revokeAllSessions', $permAny(['users.revoke_sessions', 'users.manage']));
 
-// Subscription & Upgrade
-Router::get('/subscription', 'SubscriptionController@index', [AuthMiddleware::class, TenantMiddleware::class]);
-Router::get('/subscription/plans', 'SubscriptionController@index', [AuthMiddleware::class, TenantMiddleware::class]);
-Router::post('/subscription/upgrade/{id}', 'SubscriptionController@upgrade', [AuthMiddleware::class, TenantMiddleware::class]);
+// Role Management & Dynamic Permission Templates
+Router::get('/settings/roles', 'RoleController@index', $permAny(['users.manage_roles', 'users.manage']));
+Router::get('/settings/roles/create', 'RoleController@create', $permAny(['users.manage_roles', 'users.manage']));
+Router::post('/settings/roles/store', 'RoleController@store', $permAny(['users.manage_roles', 'users.manage']));
+Router::get('/settings/roles/edit/{id}', 'RoleController@edit', $permAny(['users.manage_roles', 'users.manage']));
+Router::post('/settings/roles/update/{id}', 'RoleController@update', $permAny(['users.manage_roles', 'users.manage']));
+Router::post('/settings/roles/duplicate/{id}', 'RoleController@duplicate', $permAny(['users.manage_roles', 'users.manage']));
+Router::post('/settings/roles/delete/{id}', 'RoleController@delete', $permAny(['users.manage_roles', 'users.manage']));
+Router::get('/settings/roles/users/{id}', 'RoleController@assignedUsers', $permAny(['users.manage_roles', 'users.manage']));
+
+// Backup Routes
+Router::get('/settings/backup', 'BackupController@index', $perm('backup.create'));
+Router::get('/settings/backup/download', 'BackupController@download', $perm('backup.create'));
+Router::post('/settings/backup/restore', 'BackupController@restore', $perm('backup.restore'));
+Router::get('/backup', 'BackupController@index', $perm('backup.create'));
+Router::get('/backup/download', 'BackupController@download', $perm('backup.create'));
+Router::post('/backup/restore', 'BackupController@restore', $perm('backup.restore'));
+
+// Subscription & Upgrade (Excluded from SubscriptionMiddleware so expired tenants can still renew)
+$subPerm = [AuthMiddleware::class, TenantMiddleware::class, PermissionMiddleware::require('settings.manage_subscription')];
+Router::get('/subscription', 'SubscriptionController@index', $subPerm);
+Router::get('/subscription/plans', 'SubscriptionController@index', $subPerm);
+Router::post('/subscription/upgrade/{id}', 'SubscriptionController@upgrade', $subPerm);
 
 // -------------------------------------------------------------
-// 4. SUPER ADMIN PORTAL (/sakadmin)
+// 4. SUPER ADMIN PORTAL (/sakadmin) — Strictly Isolated
 // -------------------------------------------------------------
 $superAdminMiddlewares = [AuthMiddleware::class, SuperAdminMiddleware::class];
 

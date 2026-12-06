@@ -28,6 +28,10 @@ class CompanyController extends Controller
 
     public function showCreate(): void
     {
+        if (!$this->canCreateCompany()) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to create additional companies.');
+        }
+
         $this->view('company.create', [
             'pageTitle' => 'Create Your Company',
             'states' => INDIAN_STATES,
@@ -38,6 +42,9 @@ class CompanyController extends Controller
     public function store(): void
     {
         $this->validateCsrf();
+        if (!$this->canCreateCompany()) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to create additional companies.');
+        }
         $userId = Session::getUserId();
 
         $companyName = trim($this->request->input('company_name', ''));
@@ -137,11 +144,16 @@ class CompanyController extends Controller
             );
             $fyId = $db->lastInsertId();
 
-            // 3. Bind User as Company Admin (Role 1)
+            // 3. Bind User as Primary Company Admin (Role 1) + Multi-role Pivot
             $db->execute(
-                "INSERT INTO `company_users` (`company_id`, `user_id`, `role_id`, `status`) 
-                 VALUES (:comp_id, :user_id, 1, 'active')",
+                "INSERT INTO `company_users` (`company_id`, `user_id`, `role_id`, `is_primary_admin`, `status`, `permission_version`) 
+                 VALUES (:comp_id, :user_id, 1, 1, 'active', 1)",
                 ['comp_id' => $companyId, 'user_id' => $userId]
+            );
+            $db->execute(
+                "INSERT IGNORE INTO `company_user_roles` (`company_id`, `user_id`, `role_id`, `assigned_by`)
+                 VALUES (:comp_id, :user_id, 1, :by)",
+                ['comp_id' => $companyId, 'user_id' => $userId, 'by' => $userId]
             );
 
             // 4. Start 30-Day Free Trial
@@ -194,6 +206,24 @@ class CompanyController extends Controller
         $this->redirect('/dashboard');
     }
 
+    private function canCreateCompany(): bool
+    {
+        if (Session::isSuperAdmin()) {
+            return true;
+        }
+        $userId = Session::getUserId();
+        if (!$userId) {
+            return false;
+        }
+        $db = Database::getInstance();
+        $anyMembership = (int)$db->fetchValue("SELECT COUNT(*) FROM `company_users` WHERE `user_id` = :uid", ['uid' => $userId]);
+        // Brand-new self-registered user with zero companies is always allowed to create their first company
+        if ($anyMembership === 0) {
+            return true;
+        }
+        return \App\Services\PermissionService::can($userId, 'settings.create_company');
+    }
+
     public function switchCompany(): void
     {
         $userId = Session::getUserId();
@@ -213,18 +243,18 @@ class CompanyController extends Controller
         if (Session::isSuperAdmin()) {
             // Super Admin can switch into / impersonate ANY tenant company
             $company = $db->fetchOne("SELECT * FROM `companies` WHERE id = :comp_id LIMIT 1", ['comp_id' => $companyId]);
-            $roleId = 1;
+            $roleId = ROLE_COMPANY_ADMIN;
         } else {
             $sql = "SELECT c.*, cu.role_id 
                     FROM `companies` c
                     JOIN `company_users` cu ON c.id = cu.company_id
-                    WHERE c.id = :comp_id AND cu.user_id = :user_id AND cu.status = 'active'
+                    WHERE c.id = :comp_id AND cu.user_id = :user_id AND cu.status = 'active' AND c.status = 'active'
                     LIMIT 1";
             $company = $db->fetchOne($sql, ['comp_id' => $companyId, 'user_id' => $userId]);
-            $roleId = $company ? (int)$company['role_id'] : 1;
+            $roleId = $company ? (int)$company['role_id'] : null;
         }
 
-        if (!$company) {
+        if (!$company || !$roleId) {
             $this->flash('danger', 'Access denied to the requested company.');
             $this->redirect('/dashboard');
         }
@@ -234,6 +264,7 @@ class CompanyController extends Controller
         ]);
 
         Session::setTenant($company, $fy, $roleId);
+        \App\Services\PermissionService::clearCache((int)$userId, $companyId);
         AuditLog::log('Switched Company', 'Company', $companyId);
 
         $this->flash('success', "Switched to [{$company['company_name']}].");

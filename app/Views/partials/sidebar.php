@@ -48,6 +48,15 @@ $isSettingsActive = str_starts_with($path, '/settings') ||
                     str_starts_with($path, '/backup');
 
 $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '/admin');
+
+// Dynamic permission-driven menu visibility (backed by strict server-side route enforcement)
+$showMasterMenu = can_any(['items.view', 'customers.view', 'vendors.view', 'accounts.view', 'items.manage_units']);
+$showTransactionsMenu = can_any(['sales.view', 'purchases.view', 'returns.view', 'returns.view_purchase', 'receipts.view', 'payments.view', 'journals.view']);
+$showSalesReportsMenu = can_any(['reports.view_sales', 'reports.view_profit', 'sales.view_profit_margin']);
+$showPurchaseReportsMenu = can('reports.view_purchases');
+$showAccountsReportsMenu = can_any(['reports.view_cash_book', 'reports.view_bank_book', 'reports.view_day_book', 'reports.view_ledger', 'reports.view_profit_loss', 'reports.view_trial_balance', 'reports.view_balance_sheet']);
+$showReportsMenu = can_any(['reports.view', 'reports.view_stock', 'gst_reports.view']) || $showSalesReportsMenu || $showPurchaseReportsMenu || $showAccountsReportsMenu;
+$showSettingsMenu = can_any(['settings.manage', 'items.adjust_stock', 'settings.manage_bill_designs', 'settings.manage_whatsapp', 'settings.manage_subscription', 'backup.create', 'users.view', 'users.manage_roles', 'users.manage']);
 ?>
 <style>
 /* Scoped Sidebar Resets and Fixes */
@@ -324,14 +333,17 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
     <div class="sidebar-menu-wrapper">
         <ul class="sidebar-menu">
             <!-- 1. Dashboard -->
+            <?php if (can('dashboard.view')): ?>
             <li class="menu-item <?= ($path === '/' || $path === '/dashboard') ? 'active' : '' ?>">
                 <a href="<?= url('/dashboard') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="Dashboard">
                     <i class="bi bi-speedometer2 menu-icon"></i>
                     <span class="menu-title">Dashboard</span>
                 </a>
             </li>
+            <?php endif; ?>
 
             <!-- 2. Master Section (Expandable) -->
+            <?php if ($showMasterMenu): ?>
             <li class="menu-item menu-dropdown <?= $isMasterActive ? 'open active' : '' ?>">
                 <a href="javascript:void(0)" class="menu-link menu-toggle" data-bs-toggle="tooltip" data-bs-placement="right" title="Master">
                     <i class="bi bi-layers menu-icon"></i>
@@ -339,40 +351,52 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
                     <i class="bi bi-chevron-right menu-arrow"></i>
                 </a>
                 <ul class="submenu">
+                    <?php if (can('items.view')): ?>
                     <li class="submenu-item <?= str_starts_with($path, '/items') ? 'active' : '' ?>">
                         <a href="<?= url('/items') ?>" class="submenu-link">
                             <i class="bi bi-box-seam submenu-icon"></i>
-                            <span class="submenu-title">Item & Inventory</span>
+                            <span class="submenu-title">Item &amp; Inventory</span>
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (can('customers.view')): ?>
                     <li class="submenu-item <?= str_starts_with($path, '/customers') ? 'active' : '' ?>">
                         <a href="<?= url('/customers') ?>" class="submenu-link">
                             <i class="bi bi-people submenu-icon"></i>
                             <span class="submenu-title">Customers</span>
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (can('vendors.view')): ?>
                     <li class="submenu-item <?= str_starts_with($path, '/vendors') ? 'active' : '' ?>">
                         <a href="<?= url('/vendors') ?>" class="submenu-link">
                             <i class="bi bi-truck submenu-icon"></i>
                             <span class="submenu-title">Vendors</span>
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (can('accounts.view')): ?>
                     <li class="submenu-item <?= str_starts_with($path, '/accounts') ? 'active' : '' ?>">
                         <a href="<?= url('/accounts') ?>" class="submenu-link">
                             <i class="bi bi-journal-bookmark submenu-icon"></i>
                             <span class="submenu-title">Chart of Accounts</span>
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (can('items.manage_units')): ?>
                     <li class="submenu-item <?= str_starts_with($path, '/units') ? 'active' : '' ?>">
                         <a href="<?= url('/units') ?>" class="submenu-link">
                             <i class="bi bi-rulers submenu-icon"></i>
-                            <span class="submenu-title">Units & Groups</span>
+                            <span class="submenu-title">Units &amp; Groups</span>
                         </a>
                     </li>
+                    <?php endif; ?>
                 </ul>
             </li>
+            <?php endif; ?>
 
             <!-- 3. Transactions Section (Expandable) -->
+            <?php if ($showTransactionsMenu): ?>
             <li class="menu-item menu-dropdown <?= $isTransactionsActive ? 'open active' : '' ?>">
                 <a href="javascript:void(0)" class="menu-link menu-toggle" data-bs-toggle="tooltip" data-bs-placement="right" title="Transactions">
                     <i class="bi bi-receipt menu-icon"></i>
@@ -380,52 +404,68 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
                     <i class="bi bi-chevron-right menu-arrow"></i>
                 </a>
                 <ul class="submenu">
+                    <?php if (can('sales.view')): ?>
                     <li class="submenu-item <?= (!$isReportsActive && str_starts_with($path, '/sales')) ? 'active' : '' ?>">
                         <a href="<?= url('/sales') ?>" class="submenu-link">
                             <i class="bi bi-file-earmark-text submenu-icon"></i>
                             <span class="submenu-title">Sales</span>
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (can('purchases.view')): ?>
                     <li class="submenu-item <?= (!$isReportsActive && str_starts_with($path, '/purchases')) ? 'active' : '' ?>">
                         <a href="<?= url('/purchases') ?>" class="submenu-link">
                             <i class="bi bi-bag-check submenu-icon"></i>
                             <span class="submenu-title">Purchase</span>
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (can('returns.view')): ?>
                     <li class="submenu-item <?= (!$isReportsActive && ($path === '/returns' || str_starts_with($path, '/returns/sales'))) ? 'active' : '' ?>">
                         <a href="<?= url('/returns/sales') ?>" class="submenu-link">
                             <i class="bi bi-arrow-return-left submenu-icon"></i>
                             <span class="submenu-title">Sales Return</span>
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (can_any(['returns.view_purchase', 'returns.view'])): ?>
                     <li class="submenu-item <?= (!$isReportsActive && (str_starts_with($path, '/returns/purchases') || str_starts_with($path, '/purchase-returns'))) ? 'active' : '' ?>">
                         <a href="<?= url('/returns/purchases') ?>" class="submenu-link">
                             <i class="bi bi-arrow-return-right submenu-icon"></i>
                             <span class="submenu-title">Purchase Return</span>
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (can('receipts.view')): ?>
                     <li class="submenu-item <?= (!$isReportsActive && str_starts_with($path, '/vouchers/receipts')) ? 'active' : '' ?>">
                         <a href="<?= url('/vouchers/receipts') ?>" class="submenu-link">
                             <i class="bi bi-cash-stack submenu-icon"></i>
                             <span class="submenu-title">Receipt</span>
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (can('payments.view')): ?>
                     <li class="submenu-item <?= (!$isReportsActive && str_starts_with($path, '/vouchers/payments')) ? 'active' : '' ?>">
                         <a href="<?= url('/vouchers/payments') ?>" class="submenu-link">
                             <i class="bi bi-credit-card-2-back submenu-icon"></i>
                             <span class="submenu-title">Payment</span>
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (can('journals.view')): ?>
                     <li class="submenu-item <?= (!$isReportsActive && str_starts_with($path, '/vouchers/journals')) ? 'active' : '' ?>">
                         <a href="<?= url('/vouchers/journals') ?>" class="submenu-link">
                             <i class="bi bi-journal-check submenu-icon"></i>
                             <span class="submenu-title">Journal Entries</span>
                         </a>
                     </li>
+                    <?php endif; ?>
                 </ul>
             </li>
+            <?php endif; ?>
 
             <!-- 4. Reports Section (Expandable) -->
+            <?php if ($showReportsMenu): ?>
             <li class="menu-item menu-dropdown <?= $isReportsActive ? 'open active' : '' ?>">
                 <a href="javascript:void(0)" class="menu-link menu-toggle" data-bs-toggle="tooltip" data-bs-placement="right" title="Reports">
                     <i class="bi bi-bar-chart-line menu-icon"></i>
@@ -433,19 +473,24 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
                     <i class="bi bi-chevron-right menu-arrow"></i>
                 </a>
                 <ul class="submenu">
+                    <?php if (can('reports.view')): ?>
                     <li class="submenu-item <?= ($path === '/reports') ? 'active' : '' ?>">
                         <a href="<?= url('/reports') ?>" class="submenu-link">
                             <i class="bi bi-pie-chart submenu-icon"></i>
-                            <span class="submenu-title">Financial & Overview</span>
+                            <span class="submenu-title">Financial &amp; Overview</span>
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (can('reports.view_stock')): ?>
                     <li class="submenu-item <?= str_starts_with($path, '/reports/stock') ? 'active' : '' ?>">
                         <a href="<?= url('/reports/stock') ?>" class="submenu-link">
                             <i class="bi bi-boxes submenu-icon text-info"></i>
                             <span class="submenu-title">Stock Report</span>
                         </a>
                     </li>
+                    <?php endif; ?>
                     <!-- Sales Report (Collapsible Submenu) -->
+                    <?php if ($showSalesReportsMenu): ?>
                     <li class="submenu-item nested-dropdown <?= $isSalesReportActive ? 'open active' : '' ?>">
                         <a href="javascript:void(0)" class="submenu-link nested-toggle d-flex justify-content-between align-items-center">
                             <span class="d-flex align-items-center">
@@ -455,6 +500,7 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
                             <i class="bi bi-chevron-right nested-arrow"></i>
                         </a>
                         <ul class="nested-submenu">
+                            <?php if (can('reports.view_sales')): ?>
                             <li class="nested-item <?= (str_starts_with($path, '/reports/sales/bill-wise') || $path === '/reports/sales') ? 'active' : '' ?>">
                                 <a href="<?= url('/reports/sales/bill-wise') ?>" class="nested-link">
                                     <i class="bi bi-receipt nested-icon"></i>
@@ -467,15 +513,20 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
                                     <span>Item Wise Sales Report</span>
                                 </a>
                             </li>
+                            <?php endif; ?>
+                            <?php if (can_any(['reports.view_profit', 'sales.view_profit_margin'])): ?>
                             <li class="nested-item <?= (str_starts_with($path, '/reports/sales/profit') || str_starts_with($path, '/reports/profit-report') || str_starts_with($path, '/reports/item-profit')) ? 'active' : '' ?>">
                                 <a href="<?= url('/reports/sales/profit') ?>" class="nested-link">
                                     <i class="bi bi-cash-coin nested-icon"></i>
                                     <span>Profit Report</span>
                                 </a>
                             </li>
+                            <?php endif; ?>
                         </ul>
                     </li>
+                    <?php endif; ?>
                     <!-- Purchase Report (Collapsible Submenu) -->
+                    <?php if ($showPurchaseReportsMenu): ?>
                     <li class="submenu-item nested-dropdown <?= $isPurchaseReportActive ? 'open active' : '' ?>">
                         <a href="javascript:void(0)" class="submenu-link nested-toggle d-flex justify-content-between align-items-center">
                             <span class="d-flex align-items-center">
@@ -499,7 +550,9 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
                             </li>
                         </ul>
                     </li>
+                    <?php endif; ?>
                     <!-- Accounts Reports (Collapsible Submenu) -->
+                    <?php if ($showAccountsReportsMenu): ?>
                     <li class="submenu-item nested-dropdown <?= $isAccountsReportActive ? 'open active' : '' ?>">
                         <a href="javascript:void(0)" class="submenu-link nested-toggle d-flex justify-content-between align-items-center">
                             <span class="d-flex align-items-center">
@@ -509,51 +562,66 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
                             <i class="bi bi-chevron-right nested-arrow"></i>
                         </a>
                         <ul class="nested-submenu">
+                            <?php if (can('reports.view_cash_book')): ?>
                             <li class="nested-item <?= (str_starts_with($path, '/reports/accounts/cash-book') || str_starts_with($path, '/reports/cash-book')) ? 'active' : '' ?>">
                                 <a href="<?= url('/reports/accounts/cash-book') ?>" class="nested-link">
                                     <i class="bi bi-cash-coin nested-icon"></i>
                                     <span>Cash Book</span>
                                 </a>
                             </li>
+                            <?php endif; ?>
+                            <?php if (can('reports.view_bank_book')): ?>
                             <li class="nested-item <?= (str_starts_with($path, '/reports/accounts/bank-book') || str_starts_with($path, '/reports/bank-book')) ? 'active' : '' ?>">
                                 <a href="<?= url('/reports/accounts/bank-book') ?>" class="nested-link">
                                     <i class="bi bi-bank nested-icon"></i>
                                     <span>Bank Book</span>
                                 </a>
                             </li>
+                            <?php endif; ?>
+                            <?php if (can('reports.view_day_book')): ?>
                             <li class="nested-item <?= (str_starts_with($path, '/reports/accounts/day-book') || str_starts_with($path, '/reports/day-book')) ? 'active' : '' ?>">
                                 <a href="<?= url('/reports/accounts/day-book') ?>" class="nested-link">
                                     <i class="bi bi-calendar2-week nested-icon"></i>
                                     <span>Day Book</span>
                                 </a>
                             </li>
+                            <?php endif; ?>
+                            <?php if (can('reports.view_ledger')): ?>
                             <li class="nested-item <?= (str_starts_with($path, '/reports/accounts/ledger') || str_starts_with($path, '/reports/ledger')) ? 'active' : '' ?>">
                                 <a href="<?= url('/reports/accounts/ledger') ?>" class="nested-link">
                                     <i class="bi bi-journal-bookmark nested-icon"></i>
                                     <span>Ledger</span>
                                 </a>
                             </li>
+                            <?php endif; ?>
+                            <?php if (can('reports.view_profit_loss')): ?>
                             <li class="nested-item <?= (str_starts_with($path, '/reports/accounts/profit-loss') || str_starts_with($path, '/reports/profit-loss')) ? 'active' : '' ?>">
                                 <a href="<?= url('/reports/accounts/profit-loss') ?>" class="nested-link">
                                     <i class="bi bi-graph-up-arrow nested-icon"></i>
                                     <span>Profit &amp; Loss Account</span>
                                 </a>
                             </li>
+                            <?php endif; ?>
+                            <?php if (can('reports.view_trial_balance')): ?>
                             <li class="nested-item <?= (str_starts_with($path, '/reports/accounts/trial-balance') || str_starts_with($path, '/reports/trial-balance')) ? 'active' : '' ?>">
                                 <a href="<?= url('/reports/accounts/trial-balance') ?>" class="nested-link">
                                     <i class="bi bi-scale nested-icon"></i>
                                     <span>Trial Balance</span>
                                 </a>
                             </li>
+                            <?php endif; ?>
+                            <?php if (can('reports.view_balance_sheet')): ?>
                             <li class="nested-item <?= (str_starts_with($path, '/reports/accounts/balance-sheet') || str_starts_with($path, '/reports/balance-sheet')) ? 'active' : '' ?>">
                                 <a href="<?= url('/reports/accounts/balance-sheet') ?>" class="nested-link">
                                     <i class="bi bi-bank2 nested-icon"></i>
                                     <span>Balance Sheet</span>
                                 </a>
                             </li>
+                            <?php endif; ?>
                         </ul>
                     </li>
-                    <?php if ($gstEnabled): ?>
+                    <?php endif; ?>
+                    <?php if ($gstEnabled && can('gst_reports.view')): ?>
                     <li class="submenu-item <?= str_starts_with($path, '/reports/gst') ? 'active' : '' ?>">
                         <a href="<?= url('/reports/gst') ?>" class="submenu-link text-warning">
                             <i class="bi bi-shield-check submenu-icon"></i>
@@ -563,8 +631,10 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
                     <?php endif; ?>
                 </ul>
             </li>
+            <?php endif; ?>
 
             <!-- 5. Settings Section (Expandable) -->
+            <?php if ($showSettingsMenu): ?>
             <li class="menu-item menu-dropdown <?= $isSettingsActive ? 'open active' : '' ?>">
                 <a href="javascript:void(0)" class="menu-link menu-toggle" data-bs-toggle="tooltip" data-bs-placement="right" title="Settings">
                     <i class="bi bi-gear menu-icon"></i>
@@ -572,44 +642,73 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
                     <i class="bi bi-chevron-right menu-arrow"></i>
                 </a>
                 <ul class="submenu">
-                    <li class="submenu-item <?= ($path === '/settings' || str_starts_with($path, '/settings/users') || str_starts_with($path, '/settings/invoice') || str_starts_with($path, '/settings/company')) ? 'active' : '' ?>">
+                    <?php if (can('settings.manage')): ?>
+                    <li class="submenu-item <?= ($path === '/settings' || str_starts_with($path, '/settings/invoice') || str_starts_with($path, '/settings/company')) ? 'active' : '' ?>">
                         <a href="<?= url('/settings') ?>" class="submenu-link">
                             <i class="bi bi-building-gear submenu-icon"></i>
                             <span class="submenu-title">Company Set Up</span>
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (can_any(['users.view', 'users.manage'])): ?>
+                    <li class="submenu-item <?= str_starts_with($path, '/settings/users') ? 'active' : '' ?>">
+                        <a href="<?= url('/settings/users') ?>" class="submenu-link">
+                            <i class="bi bi-people-fill submenu-icon text-info"></i>
+                            <span class="submenu-title">Users &amp; Team</span>
+                        </a>
+                    </li>
+                    <?php endif; ?>
+                    <?php if (can_any(['users.manage_roles', 'users.manage'])): ?>
+                    <li class="submenu-item <?= str_starts_with($path, '/settings/roles') ? 'active' : '' ?>">
+                        <a href="<?= url('/settings/roles') ?>" class="submenu-link">
+                            <i class="bi bi-shield-lock submenu-icon text-warning"></i>
+                            <span class="submenu-title">Roles &amp; Permissions</span>
+                        </a>
+                    </li>
+                    <?php endif; ?>
+                    <?php if (can('items.adjust_stock')): ?>
                     <li class="submenu-item <?= str_starts_with($path, '/settings/opening-stock') ? 'active' : '' ?>">
                         <a href="<?= url('/settings/opening-stock') ?>" class="submenu-link">
                             <i class="bi bi-boxes submenu-icon"></i>
                             <span class="submenu-title">Opening Stock</span>
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (can('settings.manage_bill_designs')): ?>
                     <li class="submenu-item <?= str_starts_with($path, '/settings/bill-designs') ? 'active' : '' ?>">
                         <a href="<?= url('/settings/bill-designs') ?>" class="submenu-link">
                             <i class="bi bi-palette submenu-icon"></i>
                             <span class="submenu-title">Bill Designs</span>
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (can('settings.manage_whatsapp')): ?>
                     <li class="submenu-item <?= str_starts_with($path, '/settings/whatsapp-template') ? 'active' : '' ?>">
                         <a href="<?= url('/settings/whatsapp-template') ?>" class="submenu-link">
                             <i class="bi bi-whatsapp submenu-icon text-success"></i>
                             <span class="submenu-title">WhatsApp Template</span>
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (can('settings.manage_subscription')): ?>
                     <li class="submenu-item <?= str_starts_with($path, '/subscription') ? 'active' : '' ?>">
                         <a href="<?= url('/subscription/plans') ?>" class="submenu-link">
                             <i class="bi bi-award submenu-icon"></i>
-                            <span class="submenu-title">Subscription & License</span>
+                            <span class="submenu-title">Subscription &amp; License</span>
                         </a>
                     </li>
+                    <?php endif; ?>
+                    <?php if (can('backup.create')): ?>
                     <li class="submenu-item <?= str_starts_with($path, '/backup') ? 'active' : '' ?>">
                         <a href="<?= url('/backup') ?>" class="submenu-link">
                             <i class="bi bi-cloud-arrow-down submenu-icon"></i>
-                            <span class="submenu-title">Backup & Restore</span>
+                            <span class="submenu-title">Backup &amp; Restore</span>
                         </a>
                     </li>
+                    <?php endif; ?>
                 </ul>
             </li>
+            <?php endif; ?>
 
             <!-- 6. Super Admin (Authorized Only) -->
             <?php if ($isSuperAdmin): ?>

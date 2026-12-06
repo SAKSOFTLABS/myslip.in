@@ -47,13 +47,22 @@ class SalesController extends Controller
             $sort = 'invoice_date';
         }
 
-        $sales = $this->saleModel->getSalesList([
+        $restrictions = \App\Services\PermissionService::getRestrictions();
+        $listFilters = [
             'start_date' => parseDateToDb($startDate),
             'end_date' => parseDateToDb($endDate),
             'search' => $search,
             'sort' => $sort,
             'dir' => $dir
-        ]);
+        ];
+        if (($restrictions['record_scope'] ?? 'all') === 'own') {
+            $listFilters['created_by'] = Session::getUserId();
+        }
+        if (!empty($restrictions['allowed_customer_ids'])) {
+            $listFilters['allowed_customer_ids'] = $restrictions['allowed_customer_ids'];
+        }
+
+        $sales = $this->saleModel->getSalesList($listFilters);
 
         $this->view('transactions.sales.index', [
             'pageTitle' => 'Sales Invoices',
@@ -72,6 +81,10 @@ class SalesController extends Controller
         $fyId = Session::getFinancialYearId();
 
         $customers = $this->customerModel->getCustomersWithOutstanding();
+        $allowedCustomerIds = \App\Services\PermissionService::getRestrictions()['allowed_customer_ids'] ?? [];
+        if (!empty($allowedCustomerIds)) {
+            $customers = array_values(array_filter($customers, static fn($c) => in_array((int)$c['id'], $allowedCustomerIds, true)));
+        }
         $items = $this->itemModel->getItemsWithDetails();
         $nextInvoiceNumber = NumberingEngine::previewNextNumber($companyId, $fyId, 'sale');
         $unitModel = new Unit();
@@ -118,6 +131,9 @@ class SalesController extends Controller
         if (!$customer) {
             $this->flash('danger', 'Selected customer does not exist.');
             $this->redirect('/sales/create');
+        }
+        if (!\App\Services\PermissionService::canAccessCustomer($customerId)) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You are not assigned to create invoices for this customer.');
         }
 
         $customerStateCode = $customer['state_code'] ?: '27';
@@ -201,6 +217,22 @@ class SalesController extends Controller
                 $preRound = round($taxableTotal + $totalTax, 2);
                 $grandTotal = round($preRound);
                 $roundOff = round($grandTotal - $preRound, 2);
+
+                // Phase 8 & 9: Enforce discount permission, max discount %, and max invoice amount
+                $maxLineDiscPct = 0.0;
+                foreach ($processedItems as $pi) {
+                    if ($pi['discount_percent'] > $maxLineDiscPct) {
+                        $maxLineDiscPct = (float)$pi['discount_percent'];
+                    }
+                }
+                $limitError = \App\Services\PermissionService::validateSalesLimits(
+                    (float)$grandTotal,
+                    $maxLineDiscPct,
+                    $itemDiscountTotal > 0 || $maxLineDiscPct > 0
+                );
+                if ($limitError !== null) {
+                    throw new Exception($limitError);
+                }
 
                 $paidAmount = (float)$this->request->input('paid_amount', 0.00);
                 if ($paymentMode === 'cash' || $paymentMode === 'upi' || $paymentMode === 'bank') {
@@ -363,6 +395,10 @@ class SalesController extends Controller
             $this->redirect('/sales');
             return;
         }
+        if (!\App\Services\PermissionService::canAccessRecord(isset($sale['created_by']) ? (int)$sale['created_by'] : null)
+            || (!empty($sale['customer_id']) && !\App\Services\PermissionService::canAccessCustomer((int)$sale['customer_id']))) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to view this invoice.');
+        }
 
         if (empty($sale['customer_mobile']) && !empty($sale['customer_id'])) {
             $customer = $this->customerModel->find((int)$sale['customer_id']);
@@ -400,6 +436,10 @@ class SalesController extends Controller
         if (!$sale) {
             $this->flash('danger', 'Invoice not found.');
             $this->redirect('/sales');
+        }
+        if (!\App\Services\PermissionService::canAccessRecord(isset($sale['created_by']) ? (int)$sale['created_by'] : null)
+            || (!empty($sale['customer_id']) && !\App\Services\PermissionService::canAccessCustomer((int)$sale['customer_id']))) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to cancel this invoice.');
         }
 
         if ($sale['status'] === 'cancelled') {
@@ -444,8 +484,20 @@ class SalesController extends Controller
             $this->redirect('/sales');
             return;
         }
+        if (!\App\Services\PermissionService::canAccessRecord(isset($sale['created_by']) ? (int)$sale['created_by'] : null)
+            || (!empty($sale['customer_id']) && !\App\Services\PermissionService::canAccessCustomer((int)$sale['customer_id']))) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to edit this invoice.');
+        }
+        if (((float)($sale['paid_amount'] ?? 0) > 0 || in_array($sale['payment_status'] ?? '', ['paid', 'partial'], true))
+            && !\App\Services\PermissionService::can(null, 'sales.edit_paid_invoice')) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to edit paid or partially paid invoices (sales.edit_paid_invoice).');
+        }
 
         $customers = $this->customerModel->getCustomersWithOutstanding();
+        $allowedCustomerIds = \App\Services\PermissionService::getRestrictions()['allowed_customer_ids'] ?? [];
+        if (!empty($allowedCustomerIds)) {
+            $customers = array_values(array_filter($customers, static fn($c) => in_array((int)$c['id'], $allowedCustomerIds, true)));
+        }
         $items = $this->itemModel->getItemsWithDetails();
         $unitModel = new Unit();
         $units = $unitModel->getAvailableUnits($companyId);
@@ -478,6 +530,14 @@ class SalesController extends Controller
             $this->flash('danger', 'Invoice not found.');
             $this->redirect('/sales');
             return;
+        }
+        if (!\App\Services\PermissionService::canAccessRecord(isset($sale['created_by']) ? (int)$sale['created_by'] : null)
+            || (!empty($sale['customer_id']) && !\App\Services\PermissionService::canAccessCustomer((int)$sale['customer_id']))) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to modify this invoice.');
+        }
+        if (((float)($sale['paid_amount'] ?? 0) > 0 || in_array($sale['payment_status'] ?? '', ['paid', 'partial'], true))
+            && !\App\Services\PermissionService::can(null, 'sales.edit_paid_invoice')) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to edit paid or partially paid invoices.');
         }
 
         $customerId = (int)$this->request->input('customer_id');
@@ -582,6 +642,22 @@ class SalesController extends Controller
                 $preRound = round($taxableTotal + $totalTax, 2);
                 $grandTotal = round($preRound);
                 $roundOff = round($grandTotal - $preRound, 2);
+
+                // Phase 8 & 9: Enforce discount permission, max discount %, and max invoice amount
+                $maxLineDiscPct = 0.0;
+                foreach ($processedItems as $pi) {
+                    if ($pi['discount_percent'] > $maxLineDiscPct) {
+                        $maxLineDiscPct = (float)$pi['discount_percent'];
+                    }
+                }
+                $limitError = \App\Services\PermissionService::validateSalesLimits(
+                    (float)$grandTotal,
+                    $maxLineDiscPct,
+                    $itemDiscountTotal > 0 || $maxLineDiscPct > 0
+                );
+                if ($limitError !== null) {
+                    throw new Exception($limitError);
+                }
 
                 $paidAmount = (float)$this->request->input('paid_amount', $sale['paid_amount'] ?? 0.00);
                 if ($paymentMode === 'cash' || $paymentMode === 'upi' || $paymentMode === 'bank') {
@@ -769,6 +845,10 @@ class SalesController extends Controller
             $this->flash('danger', 'Invoice not found.');
             $this->redirect('/sales');
             return;
+        }
+        if (!\App\Services\PermissionService::canAccessRecord(isset($sale['created_by']) ? (int)$sale['created_by'] : null)
+            || (!empty($sale['customer_id']) && !\App\Services\PermissionService::canAccessCustomer((int)$sale['customer_id']))) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to delete this invoice.');
         }
 
         $db = Database::getInstance();

@@ -248,6 +248,12 @@ class SuperAdminController extends Controller
                 'company_settings',
                 'company_bill_settings',
                 'company_bill_template_access',
+                'user_permission_overrides',
+                'user_access_restrictions',
+                'company_user_roles',
+                'user_sessions',
+                'user_login_history',
+                'roles',
                 'company_users',
                 'subscriptions',
                 'backups',
@@ -314,11 +320,13 @@ class SuperAdminController extends Controller
 
         if ($plan) {
             $price = (float)$this->request->input('price', $plan['price']);
+            $maxUsers = max(0, (int)$this->request->input('max_users', $plan['max_users'] ?? 2));
             $maxInvoices = (int)$this->request->input('max_invoices_month', $plan['max_invoices_month']);
             $maxItems = (int)$this->request->input('max_items', $plan['max_items']);
 
             $this->planModel->update($id, [
                 'price' => $price,
+                'max_users' => $maxUsers,
                 'max_invoices_month' => $maxInvoices,
                 'max_items' => $maxItems
             ]);

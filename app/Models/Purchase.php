@@ -33,6 +33,11 @@ class Purchase extends Model
             $params['vend_id'] = $filters['vendor_id'];
         }
 
+        if (!empty($filters['created_by'])) {
+            $sql .= " AND p.created_by = :created_by";
+            $params['created_by'] = (int)$filters['created_by'];
+        }
+
         if (!empty($filters['search'])) {
             $sql .= " AND (p.purchase_number LIKE :search1 OR p.supplier_invoice_number LIKE :search2 OR p.vendor_name LIKE :search3)";
             $like = "%{$filters['search']}%";

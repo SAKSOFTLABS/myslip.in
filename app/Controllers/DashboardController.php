@@ -113,12 +113,44 @@ class DashboardController extends Controller
         $monthProfit = $netSales - $netCogs;
         $monthProfitMargin = $netSales > 0 ? round(($monthProfit / $netSales) * 100, 1) : 0.0;
 
-        // 2. Recent Sales & Purchases
+        // 2. Recent Sales & Purchases (Respecting Phase 8 record scope & permissions)
+        $restrictions = \App\Services\PermissionService::getRestrictions();
+        $isOwnOnly = ($restrictions['record_scope'] ?? 'all') === 'own';
+        $allowedCustIds = $restrictions['allowed_customer_ids'] ?? [];
+
         $saleModel = new Sale();
-        $recentSales = $saleModel->getSalesList(['limit' => 5]);
+        $recentSales = [];
+        if (\App\Services\PermissionService::can(null, 'sales.view')) {
+            $sFilters = ['limit' => 5];
+            if ($isOwnOnly) $sFilters['created_by'] = Session::getUserId();
+            if (!empty($allowedCustIds)) $sFilters['allowed_customer_ids'] = $allowedCustIds;
+            $recentSales = $saleModel->getSalesList($sFilters);
+        }
 
         $purchaseModel = new Purchase();
-        $recentPurchases = $purchaseModel->getPurchaseList(['limit' => 5]);
+        $recentPurchases = [];
+        if (\App\Services\PermissionService::can(null, 'purchases.view')) {
+            $pFilters = ['limit' => 5];
+            if ($isOwnOnly) $pFilters['created_by'] = Session::getUserId();
+            $recentPurchases = $purchaseModel->getPurchaseList($pFilters);
+        }
+
+        // Mask restricted KPIs server-side
+        $canViewFinancialKpis = \App\Services\PermissionService::can(null, 'dashboard.view_financial_kpis');
+        $canViewProfitKpis = \App\Services\PermissionService::canAny(null, ['dashboard.view_profit_kpis', 'sales.view_profit_margin']);
+        $canViewStockValuation = \App\Services\PermissionService::can(null, 'items.view_stock_valuation');
+
+        if (!$canViewStockValuation) {
+            $stockValue = 0.00;
+        }
+        if (!$canViewProfitKpis) {
+            $monthProfit = 0.00;
+            $monthProfitMargin = 0.0;
+        }
+        if (!$canViewFinancialKpis) {
+            $receivables = 0.00;
+            $payables = 0.00;
+        }
 
         // 3. Low Stock Items (where current_stock <= reorder_level)
         $lowStockItems = $db->fetchAll(
@@ -176,6 +208,9 @@ class DashboardController extends Controller
             'recentSales' => $recentSales,
             'recentPurchases' => $recentPurchases,
             'lowStockItems' => $lowStockItems,
+            'canViewFinancialKpis' => $canViewFinancialKpis,
+            'canViewProfitKpis' => $canViewProfitKpis,
+            'canViewStockValuation' => $canViewStockValuation,
             'chart' => [
                 'labels' => $monthlyLabels,
                 'sales' => $monthlySalesData,

@@ -4,12 +4,16 @@
         <p class="text-muted small mb-0">Manage products, services, rates, GST tax slabs, and stock levels</p>
     </div>
     <div class="d-flex gap-2">
+        <?php if (can('items.manage_units')): ?>
         <a href="<?= url('/units') ?>" class="btn btn-outline-secondary">
-            <i class="bi bi-rulers me-1"></i> Units & Groups
+            <i class="bi bi-rulers me-1"></i> Units &amp; Groups
         </a>
+        <?php endif; ?>
+        <?php if (can('items.create')): ?>
         <a href="<?= url('/items/create') ?>" class="btn btn-primary-custom shadow-sm">
             <i class="bi bi-plus-lg me-1"></i> Add New Item
         </a>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -93,12 +97,16 @@
                                 </td>
                                 <td class="text-center">
                                     <div class="btn-group btn-group-sm">
+                                        <?php if (can('items.edit')): ?>
                                         <a href="<?= url('/items/edit/' . $item['id']) ?>" class="btn btn-outline-primary" title="Edit">
                                             <i class="bi bi-pencil"></i>
                                         </a>
+                                        <?php endif; ?>
+                                        <?php if (can('items.delete')): ?>
                                         <a href="<?= url('/items/delete/' . $item['id']) ?>" class="btn btn-outline-danger" title="Delete" onclick="return confirm('Are you sure you want to delete this item?')">
                                             <i class="bi bi-trash"></i>
                                         </a>
+                                        <?php endif; ?>
                                     </div>
                                 </td>
                             </tr>

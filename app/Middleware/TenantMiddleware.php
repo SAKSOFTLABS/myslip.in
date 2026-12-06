@@ -5,6 +5,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Session;
 use App\Core\Database;
+use App\Services\PermissionService;
 
 class TenantMiddleware
 {
@@ -12,46 +13,126 @@ class TenantMiddleware
     {
         $companyId = Session::getCompanyId();
         $userId = Session::getUserId();
+        $isSuperAdmin = Session::isSuperAdmin();
         $db = Database::getInstance();
 
         $company = null;
+        $roleId = null;
+
         if ($companyId) {
-            // Verify active company actually exists in database
-            $company = $db->fetchOne("SELECT * FROM `companies` WHERE `id` = :id LIMIT 1", ['id' => $companyId]);
+            if ($isSuperAdmin) {
+                $company = $db->fetchOne("SELECT * FROM `companies` WHERE `id` = :id LIMIT 1", ['id' => $companyId]);
+                $roleId = ROLE_COMPANY_ADMIN;
+            } else {
+                // Strictly verify BOTH company existence AND active membership in company_users
+                $company = $db->fetchOne(
+                    "SELECT c.*, cu.role_id, cu.status as membership_status
+                     FROM `companies` c
+                     JOIN `company_users` cu ON c.id = cu.company_id
+                     WHERE c.id = :comp_id AND cu.user_id = :uid AND cu.status = 'active'
+                     LIMIT 1",
+                    ['comp_id' => $companyId, 'uid' => $userId]
+                );
+                if ($company) {
+                    $roleId = (int)$company['role_id'];
+                }
+            }
         }
 
         if (!$company) {
-            // Company not in session OR was deleted from database: auto-heal session
-            if (Session::isSuperAdmin()) {
-                // If super admin, pick first available company
+            // Company missing from session, deleted, or membership revoked: locate another active company
+            if ($isSuperAdmin) {
                 $company = $db->fetchOne("SELECT * FROM `companies` ORDER BY `id` ASC LIMIT 1");
-                $roleId = 1;
+                $roleId = ROLE_COMPANY_ADMIN;
             } else {
-                // Check if user owns or belongs to any active company
-                $sql = "SELECT c.*, cu.role_id 
-                        FROM `companies` c
-                        JOIN `company_users` cu ON c.id = cu.company_id
-                        WHERE cu.user_id = :user_id AND cu.status = 'active'
-                        ORDER BY c.id ASC LIMIT 1";
-                $company = $db->fetchOne($sql, ['user_id' => $userId]);
-                $roleId = $company ? (int)$company['role_id'] : 1;
+                $company = $db->fetchOne(
+                    "SELECT c.*, cu.role_id
+                     FROM `companies` c
+                     JOIN `company_users` cu ON c.id = cu.company_id
+                     WHERE cu.user_id = :user_id AND cu.status = 'active' AND c.status = 'active'
+                     ORDER BY c.id ASC LIMIT 1",
+                    ['user_id' => $userId]
+                );
+                $roleId = $company ? (int)$company['role_id'] : null;
             }
 
             if (!$company) {
-                // If on company creation route, allow through
-                if ($request->getUri() === '/company/create' || $request->getUri() === '/company/store' || str_starts_with($request->getUri(), '/sakadmin') || str_starts_with($request->getUri(), '/admin')) {
+                $uri = $request->getUri();
+                if ($uri === '/company/create' || $uri === '/company/store' || str_starts_with($uri, '/sakadmin') || str_starts_with($uri, '/admin')) {
                     return;
                 }
+
+                // If user has ANY inactive membership, they were deactivated by their admin (do not redirect to create company)
+                $hasInactiveMembership = (int)$db->fetchValue(
+                    "SELECT COUNT(*) FROM `company_users` WHERE `user_id` = :uid AND `status` != 'active'",
+                    ['uid' => $userId]
+                );
+                if ($hasInactiveMembership > 0) {
+                    Session::destroy();
+                    Session::start();
+                    Session::flash('danger', 'Your access to this company has been deactivated. Please contact your Company Administrator.');
+                    Response::redirect('/login');
+                    return;
+                }
+
                 Session::flash('info', 'Please set up your company details to get started.');
                 Response::redirect('/company/create');
                 return;
             }
 
-            // Fetch current financial year
-            $fySql = "SELECT * FROM `financial_years` WHERE `company_id` = :company_id AND `is_current` = 1 LIMIT 1";
-            $fy = $db->fetchOne($fySql, ['company_id' => $company['id']]);
+            $fy = self::resolveAllowedFinancialYear($db, (int)$company['id'], (int)$userId, $isSuperAdmin);
+            Session::setTenant($company, $fy, $roleId);
+            PermissionService::clearCache((int)$userId, (int)$company['id']);
+        } else {
+            // Ensure active company is not suspended (for non-super-admins)
+            if (!$isSuperAdmin && ($company['status'] ?? 'active') !== 'active') {
+                if ($request->isAjax() || str_starts_with($request->getUri(), '/api/')) {
+                    Response::error('This company account is currently suspended.', [], 403);
+                }
+                Session::flash('danger', 'This company account is currently suspended. Please contact support.');
+                Response::redirect('/company/switch');
+                return;
+            }
 
-            Session::setTenant($company, $fy, $roleId ?? 1);
+            // Ensure current financial year complies with user's FY access restrictions
+            $currentFyId = Session::getFinancialYearId();
+            if ($currentFyId && !$isSuperAdmin && !PermissionService::canAccessFinancialYear($currentFyId, (int)$userId, (int)$company['id'])) {
+                $allowedFy = self::resolveAllowedFinancialYear($db, (int)$company['id'], (int)$userId, false);
+                if ($allowedFy) {
+                    Session::set('financial_year_id', (int)$allowedFy['id']);
+                    Session::set('financial_year_name', $allowedFy['fy_name']);
+                }
+            }
         }
+
+        // Hydrate & validate cached RBAC permission context (automatically refreshes if permission_version bumped)
+        PermissionService::getContext((int)$userId, (int)$company['id']);
+    }
+
+    private static function resolveAllowedFinancialYear(Database $db, int $companyId, int $userId, bool $isSuperAdmin): ?array
+    {
+        $fys = $db->fetchAll(
+            "SELECT * FROM `financial_years` WHERE `company_id` = :comp_id ORDER BY `is_current` DESC, `start_date` DESC",
+            ['comp_id' => $companyId]
+        );
+        if (empty($fys)) {
+            return null;
+        }
+        if ($isSuperAdmin) {
+            return $fys[0];
+        }
+
+        $restrictions = PermissionService::getRestrictions($userId, $companyId);
+        $allowedFys = $restrictions['allowed_financial_year_ids'] ?? [];
+        if (empty($allowedFys)) {
+            return $fys[0];
+        }
+
+        foreach ($fys as $fy) {
+            if (in_array((int)$fy['id'], $allowedFys, true)) {
+                return $fy;
+            }
+        }
+        return $fys[0];
     }
 }

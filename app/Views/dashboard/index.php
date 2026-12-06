@@ -4,12 +4,16 @@
         <p class="text-muted small mb-0">Summary of billing, inventory, payments, and profit for <?= e(\App\Core\Session::get('company_name')) ?></p>
     </div>
     <div class="d-flex gap-2">
+        <?php if (can('sales.create')): ?>
         <a href="<?= url('/sales/create') ?>" class="btn btn-primary-custom shadow-sm">
             <i class="bi bi-plus-lg me-1"></i> Create Sale <span class="kbd-shortcut ms-1">F2</span>
         </a>
+        <?php endif; ?>
+        <?php if (can('purchases.create')): ?>
         <a href="<?= url('/purchases/create') ?>" class="btn btn-outline-secondary">
             <i class="bi bi-bag-plus me-1"></i> Add Purchase
         </a>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -37,6 +41,7 @@
             </div>
         </div>
     </div>
+    <?php if (!empty($canViewFinancialKpis)): ?>
     <div class="col-xl-3 col-sm-6">
         <div class="stat-card">
             <div>
@@ -48,6 +53,8 @@
             </div>
         </div>
     </div>
+    <?php endif; ?>
+    <?php if (!empty($canViewStockValuation)): ?>
     <div class="col-xl-3 col-sm-6">
         <div class="stat-card">
             <div>
@@ -59,6 +66,7 @@
             </div>
         </div>
     </div>
+    <?php endif; ?>
 </div>
 
 <!-- KPI Cards Row 2 -->
@@ -85,6 +93,7 @@
             </div>
         </div>
     </div>
+    <?php if (!empty($canViewFinancialKpis)): ?>
     <div class="col-xl-3 col-sm-6">
         <div class="stat-card">
             <div>
@@ -96,6 +105,8 @@
             </div>
         </div>
     </div>
+    <?php endif; ?>
+    <?php if (!empty($canViewProfitKpis)): ?>
     <div class="col-xl-3 col-sm-6">
         <a href="<?= url('/reports/sales/profit?date_preset=this_month') ?>" class="text-decoration-none text-reset d-block h-100" title="View Detailed Month Profit Report">
             <div class="stat-card">
@@ -119,6 +130,7 @@
             </div>
         </a>
     </div>
+    <?php endif; ?>
 </div>
 
 <!-- Charts & Low Stock Row -->

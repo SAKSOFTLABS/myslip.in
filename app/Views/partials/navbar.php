@@ -22,9 +22,13 @@ $gstEnabled = \App\Core\Session::get('gst_enabled', true);
                 <ul class="dropdown-menu shadow">
                     <li><h6 class="dropdown-header">Switch Company</h6></li>
                     <li><a class="dropdown-item" href="<?= url('/company/switch') ?>"><i class="bi bi-arrow-repeat me-2"></i> Select Another Company</a></li>
+                    <?php if (can('settings.create_company')): ?>
                     <li><a class="dropdown-item" href="<?= url('/company/create') ?>"><i class="bi bi-plus-circle me-2"></i> Add New Company</a></li>
+                    <?php endif; ?>
+                    <?php if (can('settings.manage')): ?>
                     <li><hr class="dropdown-divider"></li>
                     <li><a class="dropdown-item" href="<?= url('/settings') ?>"><i class="bi bi-gear me-2"></i> Company Settings</a></li>
+                    <?php endif; ?>
                 </ul>
             </div>
 
@@ -54,11 +58,13 @@ $gstEnabled = \App\Core\Session::get('gst_enabled', true);
 
     <div class="d-flex align-items-center gap-2">
         <!-- Quick Action: New Sale (F2) -->
+        <?php if (can('sales.create')): ?>
         <a href="<?= url('/sales/create') ?>" class="btn btn-sm btn-primary-custom d-flex align-items-center gap-1 shadow-sm">
             <i class="bi bi-plus-lg"></i>
             <span class="d-none d-md-inline">New Sale</span>
             <span class="kbd-shortcut d-none d-lg-inline ms-1">F2</span>
         </a>
+        <?php endif; ?>
 
         <?php if (!\App\Core\Session::isSuperAdmin()): ?>
         <!-- Fullscreen Toggle Button -->
@@ -80,11 +86,25 @@ $gstEnabled = \App\Core\Session::get('gst_enabled', true);
                     <div class="px-3 py-2">
                         <div class="fw-bold"><?= e($userName) ?></div>
                         <div class="text-muted small"><?= e($userEmail) ?></div>
+                        <?php $navRoles = \App\Core\Session::getRoleNames(); if (!empty($navRoles)): ?>
+                        <div class="mt-1 d-flex flex-wrap gap-1">
+                            <?php foreach ($navRoles as $rn): ?>
+                                <span class="badge bg-primary-subtle text-primary border" style="font-size: 0.65rem;"><?= e($rn) ?></span>
+                            <?php endforeach; ?>
+                        </div>
+                        <?php endif; ?>
                     </div>
                 </li>
                 <li><hr class="dropdown-divider"></li>
+                <?php if (can('settings.manage_subscription')): ?>
                 <li><a class="dropdown-item" href="<?= url('/subscription/plans') ?>"><i class="bi bi-award me-2"></i> My Subscription</a></li>
+                <?php endif; ?>
+                <?php if (can('settings.manage')): ?>
                 <li><a class="dropdown-item" href="<?= url('/settings') ?>"><i class="bi bi-gear me-2"></i> Settings</a></li>
+                <?php endif; ?>
+                <?php if (can_any(['users.view', 'users.manage'])): ?>
+                <li><a class="dropdown-item" href="<?= url('/settings/users') ?>"><i class="bi bi-people me-2"></i> Users &amp; Team</a></li>
+                <?php endif; ?>
                 <li><hr class="dropdown-divider"></li>
                 <li><a class="dropdown-item text-danger" href="<?= url('/logout') ?>"><i class="bi bi-box-arrow-right me-2"></i> Sign Out</a></li>
             </ul>

@@ -11,27 +11,39 @@
             <?php endif; ?>
         </div>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap">
         <a href="<?= url('/sales') ?>" class="btn btn-outline-secondary">
             <i class="bi bi-arrow-left me-1"></i> Back to Invoices
         </a>
+        <?php
+        $isPaidOrPartial = ((float)($sale['paid_amount'] ?? 0) > 0 || in_array($sale['payment_status'] ?? '', ['paid', 'partial'], true));
+        $canEditThisSale = can('sales.edit') && (!$isPaidOrPartial || can('sales.edit_paid_invoice'));
+        ?>
+        <?php if ($canEditThisSale): ?>
         <a href="<?= url('/sales/edit/' . $sale['id']) ?>" class="btn btn-outline-primary">
             <i class="bi bi-pencil me-1"></i> Edit Invoice
         </a>
+        <?php endif; ?>
+        <?php if (can('sales.print')): ?>
         <a href="<?= url('/invoices/print/' . $sale['id']) ?>" class="btn btn-dark" target="_blank">
             <i class="bi bi-printer me-1"></i> Print / PDF
         </a>
+        <?php endif; ?>
+        <?php if (can('sales.whatsapp_share')): ?>
         <a href="https://api.whatsapp.com/send?phone=91<?= e(preg_replace('/[^0-9]/', '', (string)($sale['customer_mobile'] ?? ''))) ?>&text=<?= rawurlencode($whatsappMessage ?? ("Hello " . $sale['customer_name'] . ", please find your Invoice " . $sale['invoice_number'] . " for amount " . formatCurrency($sale['grand_total']) . ". Thank you!")) ?>" target="_blank" class="btn btn-success">
             <i class="bi bi-whatsapp me-1"></i> WhatsApp
         </a>
-        <?php if ($sale['status'] === 'active'): ?>
+        <?php endif; ?>
+        <?php if ($sale['status'] === 'active' && can('sales.cancel')): ?>
             <button type="button" class="btn btn-outline-warning text-dark" data-bs-toggle="modal" data-bs-target="#cancelInvoiceModal">
                 <i class="bi bi-x-circle me-1"></i> Cancel Invoice
             </button>
         <?php endif; ?>
+        <?php if (can('sales.delete')): ?>
         <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteInvoiceModal">
             <i class="bi bi-trash me-1"></i> Delete Invoice
         </button>
+        <?php endif; ?>
     </div>
 </div>
 

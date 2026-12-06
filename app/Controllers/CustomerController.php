@@ -32,6 +32,10 @@ class CustomerController extends Controller
             $gstFilter !== '' ? $gstFilter : null,
             $balanceFilter !== '' ? $balanceFilter : null
         );
+        $allowedCustomerIds = \App\Services\PermissionService::getRestrictions()['allowed_customer_ids'] ?? [];
+        if (!empty($allowedCustomerIds)) {
+            $customers = array_values(array_filter($customers, static fn($c) => in_array((int)$c['id'], $allowedCustomerIds, true)));
+        }
         $states = $this->customerModel->getDistinctStates();
 
         $this->view('masters.customers.index', [
@@ -57,25 +61,13 @@ class CustomerController extends Controller
     public function store(): void
     {
         $this->validateCsrf();
-        $companyId = Session::getCompanyId() ?: (int)$this->request->input('company_id');
-        $db = Database::getInstance();
-        if (!$companyId || !$db->fetchOne("SELECT id FROM `companies` WHERE id = :id LIMIT 1", ['id' => $companyId])) {
-            $userId = Session::getUserId();
-            $comp = $db->fetchOne(
-                "SELECT c.* FROM `companies` c JOIN `company_users` cu ON c.id = cu.company_id WHERE cu.user_id = :uid AND cu.status = 'active' ORDER BY c.id ASC LIMIT 1",
-                ['uid' => $userId]
-            ) ?: $db->fetchOne("SELECT * FROM `companies` ORDER BY id ASC LIMIT 1");
-
-            if ($comp) {
-                $fy = $db->fetchOne("SELECT * FROM `financial_years` WHERE `company_id` = :cid AND `is_current` = 1 LIMIT 1", ['cid' => $comp['id']]);
-                Session::setTenant($comp, $fy, 1);
-                $companyId = (int)$comp['id'];
-            } else {
-                $this->flash('danger', 'No active company found. Please create or select a company first.');
-                $this->redirect('/company/create');
-                return;
-            }
+        $companyId = Session::getCompanyId();
+        if (!$companyId) {
+            $this->flash('danger', 'No active company found.');
+            $this->redirect('/company/switch');
+            return;
         }
+        $db = Database::getInstance();
 
         $name = trim($this->request->input('name', ''));
         $contactPerson = trim($this->request->input('contact_person', ''));
@@ -152,24 +144,12 @@ class CustomerController extends Controller
             return;
         }
 
-        $companyId = Session::getCompanyId() ?: (int)$this->request->input('company_id');
-        $db = Database::getInstance();
-        if (!$companyId || !$db->fetchOne("SELECT id FROM `companies` WHERE id = :id LIMIT 1", ['id' => $companyId])) {
-            $userId = Session::getUserId();
-            $comp = $db->fetchOne(
-                "SELECT c.* FROM `companies` c JOIN `company_users` cu ON c.id = cu.company_id WHERE cu.user_id = :uid AND cu.status = 'active' ORDER BY c.id ASC LIMIT 1",
-                ['uid' => $userId]
-            ) ?: $db->fetchOne("SELECT * FROM `companies` ORDER BY id ASC LIMIT 1");
-
-            if ($comp) {
-                $fy = $db->fetchOne("SELECT * FROM `financial_years` WHERE `company_id` = :cid AND `is_current` = 1 LIMIT 1", ['cid' => $comp['id']]);
-                Session::setTenant($comp, $fy, 1);
-                $companyId = (int)$comp['id'];
-            } else {
-                $this->jsonError('No active company found. Please create or select a company first.');
-                return;
-            }
+        $companyId = Session::getCompanyId();
+        if (!$companyId) {
+            $this->jsonError('No active company found. Please select a company first.', [], 403);
+            return;
         }
+        $db = Database::getInstance();
         $name = trim($this->request->input('name', ''));
         $mobile = trim($this->request->input('mobile', ''));
         $state = $this->request->input('state', Session::get('company_state', 'Maharashtra'));
@@ -231,6 +211,9 @@ class CustomerController extends Controller
             $this->flash('danger', 'Customer not found.');
             $this->redirect('/customers');
         }
+        if (!\App\Services\PermissionService::canAccessCustomer($id)) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You are not assigned to access this customer.');
+        }
 
         $this->view('masters.customers.form', [
             'pageTitle' => 'Edit Customer — ' . $customer['name'],
@@ -246,6 +229,9 @@ class CustomerController extends Controller
         if (!$customer) {
             $this->flash('danger', 'Customer not found.');
             $this->redirect('/customers');
+        }
+        if (!\App\Services\PermissionService::canAccessCustomer($id)) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You are not assigned to access this customer.');
         }
 
         $name = trim($this->request->input('name', ''));
@@ -382,29 +368,20 @@ class CustomerController extends Controller
 
     public function ledger(int $id): void
     {
-        $companyId = Session::getCompanyId() ?: (int)$this->request->input('company_id');
-        $db = Database::getInstance();
-        if (!$companyId || !$db->fetchOne("SELECT id FROM `companies` WHERE id = :id LIMIT 1", ['id' => $companyId])) {
-            $userId = Session::getUserId();
-            $comp = $db->fetchOne(
-                "SELECT c.* FROM `companies` c JOIN `company_users` cu ON c.id = cu.company_id WHERE cu.user_id = :uid AND cu.status = 'active' ORDER BY c.id ASC LIMIT 1",
-                ['uid' => $userId]
-            ) ?: $db->fetchOne("SELECT * FROM `companies` ORDER BY id ASC LIMIT 1");
-
-            if ($comp) {
-                $fy = $db->fetchOne("SELECT * FROM `financial_years` WHERE `company_id` = :cid AND `is_current` = 1 LIMIT 1", ['cid' => $comp['id']]);
-                Session::setTenant($comp, $fy, 1);
-                $companyId = (int)$comp['id'];
-            } else {
-                $this->flash('danger', 'No active company found. Please create or select a company first.');
-                $this->redirect('/company/create');
-                return;
-            }
+        $companyId = Session::getCompanyId();
+        if (!$companyId) {
+            $this->flash('danger', 'No active company found.');
+            $this->redirect('/company/switch');
+            return;
         }
+        $db = Database::getInstance();
         $customer = $this->customerModel->find($id);
         if (!$customer) {
             $this->flash('danger', 'Customer not found.');
             $this->redirect('/customers');
+        }
+        if (!\App\Services\PermissionService::canAccessCustomer($id)) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You are not assigned to access this customer.');
         }
 
         $db = Database::getInstance();

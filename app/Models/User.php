@@ -10,11 +10,31 @@ class User extends Model
 
     public function findByEmail(string $email): ?array
     {
-        return $this->db->fetchOne("SELECT * FROM `users` WHERE `email` = :email", ['email' => $email]);
+        return $this->db->fetchOne("SELECT * FROM `users` WHERE LOWER(`email`) = LOWER(:email) LIMIT 1", ['email' => trim($email)]);
+    }
+
+    public function findByUsername(string $username): ?array
+    {
+        return $this->db->fetchOne("SELECT * FROM `users` WHERE LOWER(`username`) = LOWER(:username) LIMIT 1", ['username' => trim($username)]);
+    }
+
+    /**
+     * Locate a user by either email address or username (case-insensitive)
+     */
+    public function findByLoginIdentifier(string $identifier): ?array
+    {
+        $clean = trim($identifier);
+        if ($clean === '') {
+            return null;
+        }
+        return $this->db->fetchOne(
+            "SELECT * FROM `users` WHERE LOWER(`email`) = LOWER(:ident1) OR LOWER(`username`) = LOWER(:ident2) LIMIT 1",
+            ['ident1' => $clean, 'ident2' => $clean]
+        );
     }
 
     public function findByMobile(string $mobile): ?array
     {
-        return $this->db->fetchOne("SELECT * FROM `users` WHERE `mobile` = :mobile", ['mobile' => $mobile]);
+        return $this->db->fetchOne("SELECT * FROM `users` WHERE `mobile` = :mobile LIMIT 1", ['mobile' => $mobile]);
     }
 }

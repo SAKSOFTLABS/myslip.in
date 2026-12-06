@@ -38,6 +38,23 @@ class Sale extends Model
             $params['status'] = $filters['status'];
         }
 
+        if (!empty($filters['created_by'])) {
+            $sql .= " AND s.created_by = :created_by";
+            $params['created_by'] = (int)$filters['created_by'];
+        }
+
+        if (!empty($filters['allowed_customer_ids']) && is_array($filters['allowed_customer_ids'])) {
+            $cPhs = [];
+            foreach (array_values($filters['allowed_customer_ids']) as $i => $cid) {
+                $k = "acust_{$i}";
+                $cPhs[] = ":{$k}";
+                $params[$k] = (int)$cid;
+            }
+            if (!empty($cPhs)) {
+                $sql .= " AND s.customer_id IN (" . implode(',', $cPhs) . ")";
+            }
+        }
+
         if (!empty($filters['search'])) {
             $sql .= " AND (s.invoice_number LIKE :search1 OR s.customer_name LIKE :search2 OR s.customer_mobile LIKE :search3)";
             $like = "%{$filters['search']}%";

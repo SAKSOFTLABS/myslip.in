@@ -9,6 +9,8 @@ use App\Models\User;
 use App\Models\Company;
 use App\Models\AuditLog;
 use App\Services\MailService;
+use App\Services\UserSessionService;
+use App\Services\PermissionService;
 
 class AuthController extends Controller
 {
@@ -32,23 +34,43 @@ class AuthController extends Controller
     {
         $this->validateCsrf();
 
-        $email = trim($this->request->input('email', ''));
+        $identifier = trim($this->request->input('email', ''));
         $password = $this->request->input('password', '');
+        $ip = $this->request->ip();
+        $ua = $this->request->userAgent();
 
-        if (empty($email) || empty($password)) {
-            $this->flash('danger', 'Please enter both email and password.');
+        if (empty($identifier) || empty($password)) {
+            $this->flash('danger', 'Please enter both email/username and password.');
             $this->redirect('/login');
         }
 
-        $user = $this->userModel->findByEmail($email);
+        $user = $this->userModel->findByLoginIdentifier($identifier);
 
         if (!$user || !Security::verifyPassword($password, $user['password_hash'])) {
-            $this->flash('danger', 'Invalid email or password.');
+            UserSessionService::recordLoginAttempt(
+                $user ? (int)$user['id'] : null,
+                null,
+                $identifier,
+                'failed',
+                'Invalid credentials',
+                $ip,
+                $ua
+            );
+            $this->flash('danger', 'Invalid email/username or password.');
             $this->redirect('/login');
         }
 
         if ($user['status'] !== 'active') {
-            $this->flash('danger', 'Your account is suspended. Please contact support.');
+            UserSessionService::recordLoginAttempt(
+                (int)$user['id'],
+                null,
+                $identifier,
+                'blocked',
+                'Account status: ' . $user['status'],
+                $ip,
+                $ua
+            );
+            $this->flash('danger', 'Your account is suspended or deactivated. Please contact your administrator.');
             $this->redirect('/login');
         }
 
@@ -58,9 +80,11 @@ class AuthController extends Controller
 
         // Login Session
         Session::login($user);
-        AuditLog::log('Login', 'Auth', $user['id']);
 
         if ($user['is_super_admin']) {
+            UserSessionService::registerSession((int)$user['id'], null, $ip, $ua);
+            UserSessionService::recordLoginAttempt((int)$user['id'], null, $identifier, 'success', null, $ip, $ua);
+            AuditLog::log('Login', 'Auth', $user['id']);
             $this->flash('success', 'Welcome back, Super Admin!');
             $this->redirect('/sakadmin');
         }
@@ -70,6 +94,22 @@ class AuthController extends Controller
         $companies = $companyModel->getUserCompanies((int)$user['id']);
 
         if (empty($companies)) {
+            // Check if user had an inactive company membership (deactivated team member)
+            $inactiveCount = (int)$db->fetchValue(
+                "SELECT COUNT(*) FROM `company_users` WHERE `user_id` = :uid AND `status` != 'active'",
+                ['uid' => (int)$user['id']]
+            );
+            if ($inactiveCount > 0) {
+                UserSessionService::recordLoginAttempt((int)$user['id'], null, $identifier, 'blocked', 'Company membership inactive', $ip, $ua);
+                Session::destroy();
+                Session::start();
+                $this->flash('danger', 'Your access to the company has been deactivated. Please contact your Company Administrator.');
+                $this->redirect('/login');
+            }
+
+            UserSessionService::registerSession((int)$user['id'], null, $ip, $ua);
+            UserSessionService::recordLoginAttempt((int)$user['id'], null, $identifier, 'success', null, $ip, $ua);
+            AuditLog::log('Login', 'Auth', $user['id']);
             $this->flash('info', 'Welcome to MYSLIP! Let us create your first business company.');
             $this->redirect('/company/create');
         }
@@ -78,6 +118,12 @@ class AuthController extends Controller
         $comp = $companies[0];
         $fy = $db->fetchOne("SELECT * FROM `financial_years` WHERE `company_id` = :comp_id AND `is_current` = 1 LIMIT 1", ['comp_id' => $comp['id']]);
         Session::setTenant($comp, $fy, (int)$comp['role_id']);
+        PermissionService::clearCache((int)$user['id'], (int)$comp['id']);
+        PermissionService::getContext((int)$user['id'], (int)$comp['id'], true);
+
+        UserSessionService::registerSession((int)$user['id'], (int)$comp['id'], $ip, $ua);
+        UserSessionService::recordLoginAttempt((int)$user['id'], (int)$comp['id'], $identifier, 'success', null, $ip, $ua);
+        AuditLog::log('Login', 'Auth', $user['id']);
 
         $this->flash('success', "Logged in successfully as {$user['full_name']}.");
         $this->redirect('/dashboard');
@@ -185,6 +231,8 @@ class AuthController extends Controller
     public function logout(): void
     {
         AuditLog::log('Logout', 'Auth', Session::getUserId());
+        UserSessionService::markCurrentSessionLoggedOut();
+        PermissionService::clearCache();
         Session::destroy();
         $this->redirect('/login');
     }

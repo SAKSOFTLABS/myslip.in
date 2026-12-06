@@ -154,6 +154,29 @@ class Session
         if ($roleId !== null) {
             $_SESSION['role_id'] = (int)$roleId;
         }
+
+        // Invalidate cached RBAC context whenever tenant changes
+        unset($_SESSION['_rbac_cache']);
+    }
+
+    public static function getRoleIds(): array
+    {
+        if (!empty($_SESSION['role_ids']) && is_array($_SESSION['role_ids'])) {
+            return array_map('intval', $_SESSION['role_ids']);
+        }
+        return isset($_SESSION['role_id']) ? [(int)$_SESSION['role_id']] : [];
+    }
+
+    public static function getRoleNames(): array
+    {
+        return (!empty($_SESSION['role_names']) && is_array($_SESSION['role_names']))
+            ? $_SESSION['role_names']
+            : [];
+    }
+
+    public static function clearPermissionCache(): void
+    {
+        unset($_SESSION['_rbac_cache']);
     }
 
     public static function getUserId(): ?int
