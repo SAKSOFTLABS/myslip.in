@@ -19,7 +19,8 @@ class User extends Model
     }
 
     /**
-     * Locate a user by either email address or username (case-insensitive)
+     * Locate a user by either email address or username (case-insensitive).
+     * Gracefully falls back to email-only lookup if the `username` column has not been migrated yet.
      */
     public function findByLoginIdentifier(string $identifier): ?array
     {
@@ -27,10 +28,14 @@ class User extends Model
         if ($clean === '') {
             return null;
         }
-        return $this->db->fetchOne(
-            "SELECT * FROM `users` WHERE LOWER(`email`) = LOWER(:ident1) OR LOWER(`username`) = LOWER(:ident2) LIMIT 1",
-            ['ident1' => $clean, 'ident2' => $clean]
-        );
+        try {
+            return $this->db->fetchOne(
+                "SELECT * FROM `users` WHERE LOWER(`email`) = LOWER(:ident1) OR LOWER(`username`) = LOWER(:ident2) LIMIT 1",
+                ['ident1' => $clean, 'ident2' => $clean]
+            );
+        } catch (\Throwable $e) {
+            return $this->findByEmail($clean);
+        }
     }
 
     public function findByMobile(string $mobile): ?array

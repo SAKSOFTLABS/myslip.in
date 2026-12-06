@@ -48,14 +48,78 @@ class SuperAdminController extends Controller
              ORDER BY c.id DESC LIMIT 10"
         );
 
+        $rbacStatus = $this->getRbacSyncStatus($db);
+
         $this->view('superadmin.dashboard', [
             'pageTitle' => 'Super Admin Portal',
             'totalCompanies' => $totalCompanies,
             'activeCompanies' => $activeCompanies,
             'totalUsers' => $totalUsers,
             'totalRevenue' => $totalRevenue,
-            'recentCompanies' => $recentCompanies
+            'recentCompanies' => $recentCompanies,
+            'rbacStatus' => $rbacStatus
         ], 'superadmin');
+    }
+
+    /**
+     * One-click idempotent RBAC schema migration & permission/role sync (Super Admin only)
+     */
+    public function syncRbacDatabase(): void
+    {
+        $this->validateCsrf();
+
+        try {
+            $logs = \App\Services\RbacMigrationService::run();
+            \App\Services\PermissionService::clearCache();
+            AuditLog::log('RBAC Database Synced', 'SuperAdmin', null, ['summary' => $logs]);
+            $this->flash('success', 'RBAC Database Sync completed successfully! ' . implode(' · ', array_slice($logs, -2)));
+        } catch (\Throwable $e) {
+            error_log('RBAC Sync failed: ' . $e->getMessage());
+            $this->flash('danger', 'RBAC Database Sync failed: ' . $e->getMessage());
+        }
+
+        $this->redirect('/sakadmin');
+    }
+
+    private function getRbacSyncStatus(Database $db): array
+    {
+        try {
+            $tablesNeeded = ['company_user_roles', 'user_permission_overrides', 'user_access_restrictions', 'user_sessions', 'user_login_history'];
+            $existingTables = 0;
+            foreach ($tablesNeeded as $tbl) {
+                $cnt = (int)$db->fetchValue(
+                    "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t",
+                    ['t' => $tbl]
+                );
+                if ($cnt > 0) $existingTables++;
+            }
+            $hasUsernameCol = (int)$db->fetchValue(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'username'"
+            ) > 0;
+            $permCount = (int)$db->fetchValue("SELECT COUNT(*) FROM `permissions`");
+            $roleCount = (int)$db->fetchValue("SELECT COUNT(*) FROM `roles` WHERE `company_id` IS NULL AND `is_system` = 1");
+            $expectedPerms = count(\App\Services\RbacMigrationService::getPermissionCatalog());
+
+            $synced = ($existingTables === count($tablesNeeded)) && $hasUsernameCol && ($permCount >= $expectedPerms) && ($roleCount >= 7);
+
+            return [
+                'synced' => $synced,
+                'tables_ready' => $existingTables,
+                'tables_total' => count($tablesNeeded),
+                'permissions_count' => $permCount,
+                'expected_permissions' => $expectedPerms,
+                'roles_count' => $roleCount,
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'synced' => false,
+                'tables_ready' => 0,
+                'tables_total' => 5,
+                'permissions_count' => 0,
+                'expected_permissions' => 101,
+                'roles_count' => 0,
+            ];
+        }
     }
 
     public function companies(): void

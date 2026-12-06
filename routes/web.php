@@ -302,6 +302,7 @@ $superAdminMiddlewares = [AuthMiddleware::class, SuperAdminMiddleware::class];
 
 Router::get('/sakadmin', 'SuperAdminController@dashboard', $superAdminMiddlewares);
 Router::get('/sakadmin/dashboard', 'SuperAdminController@dashboard', $superAdminMiddlewares);
+Router::post('/sakadmin/rbac/sync', 'SuperAdminController@syncRbacDatabase', $superAdminMiddlewares);
 Router::get('/sakadmin/companies', 'SuperAdminController@companies', $superAdminMiddlewares);
 Router::post('/sakadmin/companies/toggle/{id}', 'SuperAdminController@toggleCompanyStatus', $superAdminMiddlewares);
 Router::post('/sakadmin/companies/delete/{id}', 'SuperAdminController@deleteCompany', $superAdminMiddlewares);
