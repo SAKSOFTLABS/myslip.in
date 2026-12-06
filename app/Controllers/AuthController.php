@@ -114,8 +114,14 @@ class AuthController extends Controller
             $this->redirect('/company/create');
         }
 
-        // Select first active company
+        // Select first active company (fallback to suspended company if none are active so user reaches /subscription/plans)
         $comp = $companies[0];
+        foreach ($companies as $c) {
+            if (($c['status'] ?? 'active') === 'active') {
+                $comp = $c;
+                break;
+            }
+        }
         $fy = $db->fetchOne("SELECT * FROM `financial_years` WHERE `company_id` = :comp_id AND `is_current` = 1 LIMIT 1", ['comp_id' => $comp['id']]);
         Session::setTenant($comp, $fy, (int)$comp['role_id']);
         PermissionService::clearCache((int)$user['id'], (int)$comp['id']);
@@ -124,6 +130,11 @@ class AuthController extends Controller
         UserSessionService::registerSession((int)$user['id'], (int)$comp['id'], $ip, $ua);
         UserSessionService::recordLoginAttempt((int)$user['id'], (int)$comp['id'], $identifier, 'success', null, $ip, $ua);
         AuditLog::log('Login', 'Auth', $user['id']);
+
+        if (($comp['status'] ?? 'active') !== 'active') {
+            $this->flash('danger', 'Your company account is currently suspended. Please review your subscription plan or contact support.');
+            $this->redirect('/subscription/plans');
+        }
 
         $this->flash('success', "Logged in successfully as {$user['full_name']}.");
         $this->redirect('/dashboard');

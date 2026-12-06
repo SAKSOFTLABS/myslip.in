@@ -5,19 +5,46 @@
     </div>
 </div>
 
+<!-- Suspended Company Alert Banner -->
+<?php if (!empty($isCompanySuspended)): ?>
+<div class="alert alert-danger border-danger shadow-sm d-flex align-items-start gap-3 mb-4">
+    <i class="bi bi-exclamation-octagon-fill fs-3 text-danger flex-shrink-0"></i>
+    <div>
+        <h6 class="fw-bold mb-1">Your Company Account is Currently Suspended</h6>
+        <p class="small mb-2">
+            Access to billing, inventory, accounting, and reports is paused until your subscription is renewed or reactivated by our team.
+            You can review our available plans below and contact support to restore full access immediately.
+        </p>
+        <div class="small fw-semibold">
+            <i class="bi bi-envelope-fill me-1"></i> Support: <a href="mailto:support@myslip.in" class="alert-link">support@myslip.in</a>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
 <!-- Active Subscription Status Banner -->
+<?php
+$subStatus = strtolower((string)($subscription['status'] ?? 'trial'));
+$expiryDisplay = $subscription['expiry_date'] ?? $subscription['trial_expiry_date'] ?? date('Y-m-d', strtotime('+30 days'));
+$statusBadgeClass = !empty($isCompanySuspended) || $subStatus === 'suspended' || $subStatus === 'expired'
+    ? 'bg-danger-subtle text-danger'
+    : ($subStatus === 'trial' ? 'bg-warning-subtle text-warning-emphasis' : 'bg-success-subtle text-success');
+$statusBadgeLabel = !empty($isCompanySuspended)
+    ? 'Account Suspended'
+    : ucfirst($subStatus) . ' Subscription';
+?>
 <div class="card-custom mb-4 bg-light border">
     <div class="card-body p-4">
         <div class="row align-items-center">
             <div class="col-md-8">
-                <span class="badge bg-success-subtle text-success text-uppercase px-2 py-1 mb-2">Active Subscription</span>
+                <span class="badge <?= $statusBadgeClass ?> text-uppercase px-2 py-1 mb-2"><?= e($statusBadgeLabel) ?></span>
                 <h4 class="fw-bold mb-1"><?= e($subscription['plan_name'] ?? '30-Day Free Trial') ?> Plan</h4>
                 <div class="text-muted small">
-                    Valid from <strong><?= formatDate($subscription['start_date'] ?? date('Y-m-d')) ?></strong> to <strong><?= formatDate($subscription['end_date'] ?? date('Y-m-d', strtotime('+30 days'))) ?></strong>
+                    Valid from <strong><?= formatDate($subscription['start_date'] ?? date('Y-m-d')) ?></strong> to <strong><?= formatDate($expiryDisplay) ?></strong>
                 </div>
             </div>
             <div class="col-md-4 text-md-end mt-3 mt-md-0">
-                <div class="display-6 fw-bold text-primary mb-0"><?= $daysRemaining ?></div>
+                <div class="display-6 fw-bold <?= (!empty($isCompanySuspended) || $daysRemaining <= 0) ? 'text-danger' : 'text-primary' ?> mb-0"><?= max(0, (int)$daysRemaining) ?></div>
                 <div class="small text-muted">Days Remaining in Cycle</div>
             </div>
         </div>
@@ -53,7 +80,11 @@
                         </ul>
                     </div>
 
-                    <?php if ($isCurrent): ?>
+                    <?php if (!empty($isCompanySuspended)): ?>
+                        <a href="mailto:support@myslip.in?subject=Reactivate%20MYSLIP%20-%20<?= rawurlencode($p['name']) ?>%20Plan" class="btn btn-outline-danger w-100 fw-bold">
+                            <i class="bi bi-headset me-1"></i> Contact Support to Activate
+                        </a>
+                    <?php elseif ($isCurrent): ?>
                         <button class="btn btn-light border w-100 fw-bold" disabled>Current Active Plan</button>
                     <?php else: ?>
                         <form action="<?= url('/subscription/upgrade/' . $p['id']) ?>" method="POST">

@@ -12,7 +12,12 @@
                     <?php foreach ($companies as $comp): ?>
                         <div class="list-group-item list-group-item-action d-flex justify-content-between align-items-center p-3">
                             <div>
-                                <h6 class="fw-bold mb-1"><?= e($comp['company_name']) ?></h6>
+                                <h6 class="fw-bold mb-1">
+                                    <?= e($comp['company_name']) ?>
+                                    <?php if (($comp['status'] ?? 'active') !== 'active'): ?>
+                                        <span class="badge bg-danger-subtle text-danger ms-1">Suspended</span>
+                                    <?php endif; ?>
+                                </h6>
                                 <p class="text-muted small mb-0">
                                     <span class="badge bg-light text-dark border me-2"><?= ucfirst($comp['business_type']) ?></span>
                                     <span class="me-2"><i class="bi bi-geo-alt"></i> <?= e($comp['state']) ?></span>

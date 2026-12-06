@@ -24,6 +24,14 @@ class SubscriptionController extends Controller
     public function index(): void
     {
         $companyId = Session::getCompanyId();
+        $company = Database::getInstance()->fetchOne("SELECT * FROM `companies` WHERE `id` = :id LIMIT 1", ['id' => $companyId]);
+        $isCompanySuspended = ($company && ($company['status'] ?? 'active') !== 'active');
+
+        // For active companies, enforce settings.manage_subscription permission; suspended companies can always view this notice/plans page
+        if (!$isCompanySuspended && !\App\Services\PermissionService::can(null, 'settings.manage_subscription')) {
+            \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to access subscription settings (settings.manage_subscription).');
+        }
+
         $sub = SubscriptionEngine::getCompanySubscription($companyId);
         $plans = $this->planModel->all(['status' => 'active'], 'price ASC');
 
@@ -31,6 +39,8 @@ class SubscriptionController extends Controller
 
         $this->view('subscription.index', [
             'pageTitle' => 'Subscription & SaaS Plans',
+            'company' => $company,
+            'isCompanySuspended' => $isCompanySuspended,
             'subscription' => $sub,
             'plans' => $plans,
             'daysRemaining' => $daysRemaining
@@ -41,6 +51,15 @@ class SubscriptionController extends Controller
     {
         $this->validateCsrf();
         $companyId = Session::getCompanyId();
+
+        // Prevent suspended companies from bypassing Super Admin suspension via self-upgrade without payment verification
+        $company = Database::getInstance()->fetchOne("SELECT `status` FROM `companies` WHERE `id` = :id LIMIT 1", ['id' => $companyId]);
+        if (!Session::isSuperAdmin() && $company && ($company['status'] ?? 'active') !== 'active') {
+            $this->flash('danger', 'Your company account is currently suspended. Please contact support (support@myslip.in) to renew and reactivate your account.');
+            $this->redirect('/subscription/plans');
+            return;
+        }
+
         $plan = $this->planModel->find($planId);
 
         if (!$plan) {

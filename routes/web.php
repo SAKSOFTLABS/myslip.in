@@ -289,11 +289,12 @@ Router::get('/backup', 'BackupController@index', $perm('backup.create'));
 Router::get('/backup/download', 'BackupController@download', $perm('backup.create'));
 Router::post('/backup/restore', 'BackupController@restore', $perm('backup.restore'));
 
-// Subscription & Upgrade (Excluded from SubscriptionMiddleware so expired tenants can still renew)
-$subPerm = [AuthMiddleware::class, TenantMiddleware::class, PermissionMiddleware::require('settings.manage_subscription')];
-Router::get('/subscription', 'SubscriptionController@index', $subPerm);
-Router::get('/subscription/plans', 'SubscriptionController@index', $subPerm);
-Router::post('/subscription/upgrade/{id}', 'SubscriptionController@upgrade', $subPerm);
+// Subscription & Upgrade (Excluded from SubscriptionMiddleware so expired/suspended tenants can still view plans)
+$subViewMw = [AuthMiddleware::class, TenantMiddleware::class];
+$subUpgradeMw = [AuthMiddleware::class, TenantMiddleware::class, PermissionMiddleware::require('settings.manage_subscription')];
+Router::get('/subscription', 'SubscriptionController@index', $subViewMw);
+Router::get('/subscription/plans', 'SubscriptionController@index', $subViewMw);
+Router::post('/subscription/upgrade/{id}', 'SubscriptionController@upgrade', $subUpgradeMw);
 
 // -------------------------------------------------------------
 // 4. SUPER ADMIN PORTAL (/sakadmin) — Strictly Isolated

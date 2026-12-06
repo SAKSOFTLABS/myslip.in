@@ -248,7 +248,7 @@ class CompanyController extends Controller
             $sql = "SELECT c.*, cu.role_id 
                     FROM `companies` c
                     JOIN `company_users` cu ON c.id = cu.company_id
-                    WHERE c.id = :comp_id AND cu.user_id = :user_id AND cu.status = 'active' AND c.status = 'active'
+                    WHERE c.id = :comp_id AND cu.user_id = :user_id AND cu.status = 'active'
                     LIMIT 1";
             $company = $db->fetchOne($sql, ['comp_id' => $companyId, 'user_id' => $userId]);
             $roleId = $company ? (int)$company['role_id'] : null;
@@ -266,6 +266,11 @@ class CompanyController extends Controller
         Session::setTenant($company, $fy, $roleId);
         \App\Services\PermissionService::clearCache((int)$userId, $companyId);
         AuditLog::log('Switched Company', 'Company', $companyId);
+
+        if (!Session::isSuperAdmin() && ($company['status'] ?? 'active') !== 'active') {
+            $this->flash('danger', "Company [{$company['company_name']}] is currently suspended. Please review subscription plans or contact support.");
+            $this->redirect('/subscription/plans');
+        }
 
         $this->flash('success', "Switched to [{$company['company_name']}].");
         $this->redirect('/dashboard');

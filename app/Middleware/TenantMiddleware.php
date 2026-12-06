@@ -45,12 +45,13 @@ class TenantMiddleware
                 $company = $db->fetchOne("SELECT * FROM `companies` ORDER BY `id` ASC LIMIT 1");
                 $roleId = ROLE_COMPANY_ADMIN;
             } else {
+                // Prefer an active company; if user only has suspended company(ies), still bind it so they can reach /subscription/plans
                 $company = $db->fetchOne(
                     "SELECT c.*, cu.role_id
                      FROM `companies` c
                      JOIN `company_users` cu ON c.id = cu.company_id
-                     WHERE cu.user_id = :user_id AND cu.status = 'active' AND c.status = 'active'
-                     ORDER BY c.id ASC LIMIT 1",
+                     WHERE cu.user_id = :user_id AND cu.status = 'active'
+                     ORDER BY (c.status = 'active') DESC, c.id ASC LIMIT 1",
                     ['user_id' => $userId]
                 );
                 $roleId = $company ? (int)$company['role_id'] : null;
@@ -83,17 +84,23 @@ class TenantMiddleware
             $fy = self::resolveAllowedFinancialYear($db, (int)$company['id'], (int)$userId, $isSuperAdmin);
             Session::setTenant($company, $fy, $roleId);
             PermissionService::clearCache((int)$userId, (int)$company['id']);
-        } else {
-            // Ensure active company is not suspended (for non-super-admins)
-            if (!$isSuperAdmin && ($company['status'] ?? 'active') !== 'active') {
-                if ($request->isAjax() || str_starts_with($request->getUri(), '/api/')) {
-                    Response::error('This company account is currently suspended.', [], 403);
+        }
+
+        // Ensure active company is not suspended (for non-super-admins),
+        // EXCEPT allow viewing /subscription and /subscription/plans so suspended tenants can view plans & contact support
+        $uri = $request->getUri();
+        $isSubscriptionViewRoute = ($request->isGet() && ($uri === '/subscription' || $uri === '/subscription/plans'));
+
+        if (!$isSuperAdmin && ($company['status'] ?? 'active') !== 'active') {
+            if (!$isSubscriptionViewRoute) {
+                if ($request->isAjax() || str_starts_with($uri, '/api/')) {
+                    Response::error('This company account is currently suspended. Please review your subscription plan or contact support.', [], 403);
                 }
-                Session::flash('danger', 'This company account is currently suspended. Please contact support.');
-                Response::redirect('/company/switch');
+                Session::flash('danger', 'This company account is currently suspended. Please review your subscription plan or contact support to reactivate.');
+                Response::redirect('/subscription/plans');
                 return;
             }
-
+        } else {
             // Ensure current financial year complies with user's FY access restrictions
             $currentFyId = Session::getFinancialYearId();
             if ($currentFyId && !$isSuperAdmin && !PermissionService::canAccessFinancialYear($currentFyId, (int)$userId, (int)$company['id'])) {
