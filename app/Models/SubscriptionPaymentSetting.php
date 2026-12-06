@@ -44,11 +44,18 @@ class SubscriptionPaymentSetting extends Model
     }
 
     /**
-     * Save or update the global UPI payment configuration
+     * Save or update the global UPI payment configuration.
+     * Auto-creates the UPI subscription tables if the migration has not been run yet.
      */
     public function saveSettings(array $data, ?int $updatedBy = null): void
     {
-        $existing = $this->db->fetchOne("SELECT `id` FROM `subscription_payment_settings` ORDER BY `id` ASC LIMIT 1");
+        try {
+            $existing = $this->db->fetchOne("SELECT `id` FROM `subscription_payment_settings` ORDER BY `id` ASC LIMIT 1");
+        } catch (\Throwable $e) {
+            // Auto-provision UPI subscription tables on first save if migration hasn't been executed yet
+            \App\Services\UpiSubscriptionMigrationService::run();
+            $existing = $this->db->fetchOne("SELECT `id` FROM `subscription_payment_settings` ORDER BY `id` ASC LIMIT 1");
+        }
 
         $params = [
             'upi_enabled' => !empty($data['upi_enabled']) ? 1 : 0,

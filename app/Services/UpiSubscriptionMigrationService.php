@@ -47,9 +47,8 @@ class UpiSubscriptionMigrationService
             $log[] = 'Seeded default subscription_payment_settings row';
         }
 
-        // 2. Subscription Payment Requests table
-        $db->execute(
-            "CREATE TABLE IF NOT EXISTS `subscription_payment_requests` (
+        // 2. Subscription Payment Requests table (with safe fallback if legacy FK column signedness differs on live DB)
+        $sprColumnsSql = "
                 `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
                 `company_id` INT(10) UNSIGNED NOT NULL,
                 `user_id` INT(10) UNSIGNED NOT NULL,
@@ -87,12 +86,21 @@ class UpiSubscriptionMigrationService
                 KEY `idx_spr_status_created` (`status`, `created_at`),
                 KEY `idx_spr_utr` (`utr_number`),
                 KEY `fk_spr_plan` (`plan_id`),
-                KEY `fk_spr_user` (`user_id`),
-                CONSTRAINT `fk_spr_company` FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`) ON DELETE CASCADE,
-                CONSTRAINT `fk_spr_plan` FOREIGN KEY (`plan_id`) REFERENCES `plans` (`id`),
-                CONSTRAINT `fk_spr_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
-        );
+                KEY `fk_spr_user` (`user_id`)";
+
+        try {
+            $db->execute(
+                "CREATE TABLE IF NOT EXISTS `subscription_payment_requests` ({$sprColumnsSql},
+                    CONSTRAINT `fk_spr_company` FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`) ON DELETE CASCADE,
+                    CONSTRAINT `fk_spr_plan` FOREIGN KEY (`plan_id`) REFERENCES `plans` (`id`),
+                    CONSTRAINT `fk_spr_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+            );
+        } catch (\Throwable $fkErr) {
+            $db->execute(
+                "CREATE TABLE IF NOT EXISTS `subscription_payment_requests` ({$sprColumnsSql}) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+            );
+        }
         $log[] = 'Ensured table subscription_payment_requests';
 
         // 3. Ensure non-public proof upload directory exists with .htaccess deny-all safeguard

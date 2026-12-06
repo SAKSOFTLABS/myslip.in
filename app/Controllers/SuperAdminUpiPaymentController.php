@@ -23,23 +23,48 @@ class SuperAdminUpiPaymentController extends Controller
     }
 
     /**
+     * Ensure UPI subscription tables exist (self-healing if deployed without manual migration click)
+     */
+    private function ensureUpiTablesExist(): void
+    {
+        try {
+            $db = Database::getInstance();
+            $cnt = (int)$db->fetchValue(
+                "SELECT COUNT(*) FROM information_schema.TABLES
+                 WHERE TABLE_SCHEMA = DATABASE()
+                   AND TABLE_NAME IN ('subscription_payment_settings', 'subscription_payment_requests')"
+            );
+            if ($cnt < 2) {
+                \App\Services\UpiSubscriptionMigrationService::run();
+            }
+        } catch (\Throwable $e) {
+            // Ignore check error; downstream handler will report clearly
+        }
+    }
+
+    /**
      * Phase 2: Super Admin Subscription Payment Settings -> UPI QR Settings
      */
     public function upiSettings(): void
     {
+        $this->ensureUpiTablesExist();
         $settings = $this->settingModel->getSettings();
         $previewUri = '';
         $previewQrSvg = '';
 
         if (!empty($settings['upi_id']) && UpiPaymentService::validateUpiId((string)$settings['upi_id'])) {
-            $previewUri = UpiPaymentService::buildUpiUri(
-                (string)$settings['upi_id'],
-                (string)($settings['payee_name'] ?: 'MYSLIP.IN'),
-                1999.00,
-                'MYSLIP-PREVIEW-001',
-                'MYSLIP Subscription Preview'
-            );
-            $previewQrSvg = QrCodeService::generateSvg($previewUri, 210);
+            try {
+                $previewUri = UpiPaymentService::buildUpiUri(
+                    (string)$settings['upi_id'],
+                    (string)($settings['payee_name'] ?: 'MYSLIP.IN'),
+                    1999.00,
+                    'MYSLIP-PREVIEW-001',
+                    'MYSLIP Subscription Preview'
+                );
+                $previewQrSvg = QrCodeService::generateSvg($previewUri, 210);
+            } catch (\Throwable $e) {
+                error_log('UPI QR preview warning: ' . $e->getMessage());
+            }
         }
 
         $this->view('superadmin.upi_settings', [
@@ -79,21 +104,32 @@ class SuperAdminUpiPaymentController extends Controller
             $payeeName = 'MYSLIP.IN';
         }
 
-        $this->settingModel->saveSettings([
-            'upi_enabled' => $upiEnabled ? 1 : 0,
-            'upi_id' => $upiId,
-            'payee_name' => $payeeName,
-            'payment_instructions' => $instructions,
-            'support_whatsapp' => $supportWhatsapp,
-        ], Session::getUserId());
+        try {
+            $this->ensureUpiTablesExist();
+            $this->settingModel->saveSettings([
+                'upi_enabled' => $upiEnabled ? 1 : 0,
+                'upi_id' => $upiId,
+                'payee_name' => $payeeName,
+                'payment_instructions' => $instructions,
+                'support_whatsapp' => $supportWhatsapp,
+            ], Session::getUserId());
 
-        AuditLog::log('Super Admin UPI Settings Updated', 'SuperAdmin', null, [
-            'upi_enabled' => $upiEnabled,
-            'upi_id' => $upiId,
-            'payee_name' => $payeeName
-        ]);
+            try {
+                AuditLog::log('Super Admin UPI Settings Updated', 'SuperAdmin', null, [
+                    'upi_enabled' => $upiEnabled,
+                    'upi_id' => $upiId,
+                    'payee_name' => $payeeName
+                ]);
+            } catch (\Throwable $ae) {
+                error_log('UPI Settings AuditLog warning: ' . $ae->getMessage());
+            }
 
-        $this->flash('success', 'Subscription UPI QR payment settings saved successfully.');
+            $this->flash('success', 'Subscription UPI QR payment settings saved successfully.');
+        } catch (\Throwable $e) {
+            error_log('Failed to save UPI settings: ' . $e->getMessage());
+            $this->flash('danger', 'Failed to save UPI settings: ' . $e->getMessage());
+        }
+
         $this->redirect('/sakadmin/subscription-settings/upi');
     }
 
@@ -125,6 +161,7 @@ class SuperAdminUpiPaymentController extends Controller
      */
     public function payments(): void
     {
+        $this->ensureUpiTablesExist();
         $statusFilter = trim((string)$this->request->input('status', ''));
         $search = trim((string)$this->request->input('search', ''));
 

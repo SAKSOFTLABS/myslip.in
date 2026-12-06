@@ -50,7 +50,7 @@ class UpiPaymentService
             'am' => number_format($amount, 2, '.', ''),
             'cu' => 'INR',
             'tr' => trim($paymentReference),
-            'tn' => mb_substr(trim($description), 0, 80),
+            'tn' => function_exists('mb_substr') ? mb_substr(trim($description), 0, 80) : substr(trim($description), 0, 80),
         ];
 
         $parts = [];
