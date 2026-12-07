@@ -18,7 +18,7 @@
 
 <!-- Signing Key Setup Banner (shown prominently if not yet imported, or collapsible if already active) -->
 <?php if (empty($signingKeyReady)): ?>
-<div class="card-custom border-danger mb-4">
+<div class="card-custom border-danger mb-4" id="signingKeySetupCard">
     <div class="card-header bg-danger-subtle text-danger fw-bold">
         <i class="bi bi-shield-exclamation me-2"></i>One-Time Setup: Import ECDSA Signing Private Key
     </div>
@@ -29,7 +29,7 @@
         <form method="POST" action="<?= url('/sakadmin/offline-licenses/signing-key') ?>">
             <?= csrf_field() ?>
             <div class="mb-3">
-                <textarea name="private_key_input" rows="3" class="form-control font-monospace small" required
+                <textarea name="private_key_input" id="privateKeyInputBox" rows="3" class="form-control font-monospace small" required
                           placeholder="Paste Base64 or PEM ECDSA Private Key here..."></textarea>
             </div>
             <button type="submit" class="btn btn-danger btn-sm fw-bold">
@@ -159,28 +159,33 @@
 
             <!-- Duration Presets: 1 Month, 6 Months, 1 Year, Custom Dates -->
             <div class="p-3 bg-light border rounded-3 mb-3">
-                <label class="form-label small fw-bold d-block mb-2">Select License Duration <span class="text-danger">*</span></label>
-                <div class="btn-group flex-wrap mb-3" role="group">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <label class="form-label small fw-bold mb-0">Select License Duration <span class="text-danger">*</span></label>
+                    <span class="badge bg-primary-subtle text-primary border" id="licDurationSummaryBadge">
+                        <?= date('d-m-Y') ?> &rarr; <?= date('d-m-Y', strtotime('+1 year')) ?>
+                    </span>
+                </div>
+                <div class="btn-group flex-wrap mb-3" role="group" id="licDurationBtnGroup">
                     <input type="radio" class="btn-check" name="duration_type" id="dur1m" value="1_month">
-                    <label class="btn btn-outline-primary btn-sm fw-semibold" for="dur1m">1 Month</label>
+                    <label class="btn btn-outline-primary btn-sm fw-semibold" for="dur1m" data-duration="1_month">1 Month</label>
 
                     <input type="radio" class="btn-check" name="duration_type" id="dur6m" value="6_months">
-                    <label class="btn btn-outline-primary btn-sm fw-semibold" for="dur6m">6 Months</label>
+                    <label class="btn btn-outline-primary btn-sm fw-semibold" for="dur6m" data-duration="6_months">6 Months</label>
 
                     <input type="radio" class="btn-check" name="duration_type" id="dur1y" value="1_year" checked>
-                    <label class="btn btn-outline-primary btn-sm fw-semibold" for="dur1y">1 Year</label>
+                    <label class="btn btn-outline-primary btn-sm fw-semibold" for="dur1y" data-duration="1_year">1 Year</label>
 
                     <input type="radio" class="btn-check" name="duration_type" id="durCustom" value="custom">
-                    <label class="btn btn-outline-dark btn-sm fw-semibold" for="durCustom">Custom Dates</label>
+                    <label class="btn btn-outline-dark btn-sm fw-semibold" for="durCustom" data-duration="custom">Custom Dates</label>
                 </div>
 
                 <div class="row g-3 align-items-end">
                     <div class="col-md-4">
                         <label class="form-label small fw-semibold">Start Date</label>
-                        <input type="date" name="start_date" id="licStartDate" class="form-control form-control-sm" value="<?= date('Y-m-d') ?>" required>
+                        <input type="date" name="start_date" id="licStartDate" class="form-control form-control-sm" value="<?= date('Y-m-d') ?>">
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label small fw-semibold">Expiry Date</label>
+                        <label class="form-label small fw-semibold">Expiry Date <span class="text-muted fw-normal" id="licExpiryHint">(Auto-calculated)</span></label>
                         <input type="date" name="expiry_date" id="licExpiryDate" class="form-control form-control-sm" value="<?= date('Y-m-d', strtotime('+1 year')) ?>" readonly>
                     </div>
                     <div class="col-md-4">
@@ -190,8 +195,16 @@
                 </div>
             </div>
 
-            <div class="text-end">
-                <button type="submit" class="btn btn-primary fw-bold px-4" <?= empty($signingKeyReady) ? 'disabled' : '' ?>>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <?php if (empty($signingKeyReady)): ?>
+                        <span class="text-danger small fw-semibold">
+                            <i class="bi bi-exclamation-circle-fill me-1"></i>
+                            Import the ECDSA Signing Private Key in the red setup box above before generating licenses.
+                        </span>
+                    <?php endif; ?>
+                </div>
+                <button type="submit" id="btnGenerateOfflineLicense" class="btn btn-primary fw-bold px-4" data-key-ready="<?= !empty($signingKeyReady) ? '1' : '0' ?>">
                     <i class="bi bi-key-fill me-1"></i> Generate Signed Offline License
                 </button>
             </div>
@@ -285,51 +298,241 @@
 </div>
 
 <script>
-document.addEventListener('DOMContentLoaded', function() {
-    const startInp = document.getElementById('licStartDate');
-    const expInp = document.getElementById('licExpiryDate');
-    const modeSel = document.getElementById('licModeSelect');
-    const maxUsers = document.getElementById('licMaxUsers');
+(function() {
+    function pad2(n) {
+        return String(n).padStart(2, '0');
+    }
 
-    function recalcExpiry() {
-        const checked = document.querySelector('input[name="duration_type"]:checked');
-        const dur = checked ? checked.value : '1_year';
-        if (dur === 'custom') {
-            expInp.readOnly = false;
-            return;
+    function formatYmd(y, m, d) {
+        return y + '-' + pad2(m) + '-' + pad2(d);
+    }
+
+    function formatDmy(ymd) {
+        if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || '';
+        const p = ymd.split('-');
+        return p[2] + '-' + p[1] + '-' + p[0];
+    }
+
+    function todayYmd() {
+        const now = new Date();
+        return formatYmd(now.getFullYear(), now.getMonth() + 1, now.getDate());
+    }
+
+    function parseYmd(ymd) {
+        const m = String(ymd || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (m) {
+            return { y: parseInt(m[1], 10), m: parseInt(m[2], 10), d: parseInt(m[3], 10) };
         }
-        expInp.readOnly = true;
-        const base = startInp.value ? new Date(startInp.value + 'T00:00:00') : new Date();
-        if (dur === '1_month') base.setMonth(base.getMonth() + 1);
-        else if (dur === '6_months') base.setMonth(base.getMonth() + 6);
-        else base.setFullYear(base.getFullYear() + 1);
-        expInp.value = base.toISOString().slice(0, 10);
+        const now = new Date();
+        return { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() };
     }
 
-    document.querySelectorAll('input[name="duration_type"]').forEach(r => r.addEventListener('change', recalcExpiry));
-    startInp.addEventListener('change', recalcExpiry);
-    modeSel.addEventListener('change', () => {
-        maxUsers.value = modeSel.value === 'lan_server' ? 5 : 1;
-    });
+    // Pure local calendar math (no UTC timezone shift, clamps month-end cleanly)
+    function addDurationYmd(startYmd, dur) {
+        const p = parseYmd(startYmd);
+        let y = p.y;
+        let m = p.m;
+        if (dur === '1_month') {
+            m += 1;
+        } else if (dur === '6_months') {
+            m += 6;
+        } else {
+            y += 1;
+        }
+        while (m > 12) {
+            m -= 12;
+            y += 1;
+        }
+        const maxDayInMonth = new Date(y, m, 0).getDate();
+        const d = Math.min(p.d, maxDayInMonth);
+        return formatYmd(y, m, d);
+    }
 
-    const btnCopyNew = document.getElementById('btnCopyNewLic');
-    if (btnCopyNew) {
-        btnCopyNew.addEventListener('click', () => {
-            navigator.clipboard.writeText(document.getElementById('generatedLicenseKeyBox').value).then(() => {
-                btnCopyNew.innerHTML = '<i class="bi bi-check2"></i> Copied!';
-                setTimeout(() => btnCopyNew.innerHTML = '<i class="bi bi-clipboard me-1"></i> Copy License Key', 1800);
+    function diffDays(startYmd, endYmd) {
+        const a = parseYmd(startYmd);
+        const b = parseYmd(endYmd);
+        const t1 = Date.UTC(a.y, a.m - 1, a.d);
+        const t2 = Date.UTC(b.y, b.m - 1, b.d);
+        return Math.max(0, Math.round((t2 - t1) / 86400000));
+    }
+
+    function initOfflineLicenseForm() {
+        const form = document.getElementById('offlineLicenseGenForm');
+        const startInp = document.getElementById('licStartDate');
+        const expInp = document.getElementById('licExpiryDate');
+        const modeSel = document.getElementById('licModeSelect');
+        const maxUsers = document.getElementById('licMaxUsers');
+        const badge = document.getElementById('licDurationSummaryBadge');
+        const expHint = document.getElementById('licExpiryHint');
+        const btnGen = document.getElementById('btnGenerateOfflineLicense');
+
+        if (!form || !startInp || !expInp) return;
+
+        function getInputYmd(inp) {
+            if (inp._flatpickr && inp._flatpickr.selectedDates && inp._flatpickr.selectedDates.length > 0) {
+                const dt = inp._flatpickr.selectedDates[0];
+                return formatYmd(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
+            }
+            return inp.value || todayYmd();
+        }
+
+        function setInputYmd(inp, ymd) {
+            inp.value = ymd;
+            if (inp._flatpickr) {
+                inp._flatpickr.setDate(ymd, false, 'Y-m-d');
+            }
+        }
+
+        function updateSummaryBadge() {
+            if (!badge) return;
+            const s = getInputYmd(startInp);
+            const e = getInputYmd(expInp);
+            const days = diffDays(s, e);
+            badge.textContent = formatDmy(s) + ' \u2192 ' + formatDmy(e) + ' (' + days + ' days)';
+        }
+
+        function setExpiryEditable(isCustom) {
+            expInp.readOnly = !isCustom;
+            if (expHint) {
+                expHint.textContent = isCustom ? '(Pick any custom expiry date)' : '(Auto-calculated)';
+            }
+            if (expInp._flatpickr) {
+                expInp._flatpickr.set('clickOpens', isCustom);
+                if (expInp._flatpickr.altInput) {
+                    expInp._flatpickr.altInput.readOnly = !isCustom;
+                    expInp._flatpickr.altInput.style.backgroundColor = isCustom ? '#ffffff' : '#e9ecef';
+                    expInp._flatpickr.altInput.style.cursor = isCustom ? 'pointer' : 'not-allowed';
+                }
+            }
+        }
+
+        function recalcExpiry(explicitDur, openCustomPicker) {
+            const checked = document.querySelector('input[name="duration_type"]:checked');
+            const dur = explicitDur || (checked ? checked.value : '1_year');
+            const startYmd = getInputYmd(startInp) || todayYmd();
+
+            if (!startInp.value) {
+                setInputYmd(startInp, startYmd);
+            }
+
+            if (dur === 'custom') {
+                setExpiryEditable(true);
+                updateSummaryBadge();
+                if (openCustomPicker && expInp._flatpickr) {
+                    setTimeout(() => {
+                        expInp._flatpickr.open();
+                    }, 30);
+                }
+                return;
+            }
+
+            setExpiryEditable(false);
+            const expiryYmd = addDurationYmd(startYmd, dur);
+            setInputYmd(expInp, expiryYmd);
+            updateSummaryBadge();
+        }
+
+        // Bind both radio change and label click so duration buttons ALWAYS auto-update dates immediately
+        document.querySelectorAll('input[name="duration_type"]').forEach(function(radio) {
+            radio.addEventListener('change', function() {
+                recalcExpiry(radio.value, radio.value === 'custom');
+            });
+        });
+
+        document.querySelectorAll('#licDurationBtnGroup label[data-duration]').forEach(function(lbl) {
+            lbl.addEventListener('click', function() {
+                const dur = lbl.getAttribute('data-duration');
+                const radio = document.getElementById(lbl.getAttribute('for'));
+                if (radio) radio.checked = true;
+                setTimeout(function() {
+                    recalcExpiry(dur, dur === 'custom');
+                }, 0);
+            });
+        });
+
+        startInp.addEventListener('change', function() {
+            recalcExpiry(null, false);
+        });
+        expInp.addEventListener('change', updateSummaryBadge);
+
+        // Hook Flatpickr instances once app.js finishes initializing them
+        function hookFlatpickr() {
+            if (startInp._flatpickr && !startInp._myslipHooked) {
+                startInp._myslipHooked = true;
+                startInp._flatpickr.config.onChange.push(function() {
+                    recalcExpiry(null, false);
+                });
+            }
+            if (expInp._flatpickr && !expInp._myslipHooked) {
+                expInp._myslipHooked = true;
+                expInp._flatpickr.config.onChange.push(function() {
+                    updateSummaryBadge();
+                });
+            }
+            recalcExpiry(null, false);
+        }
+
+        setTimeout(hookFlatpickr, 50);
+        window.addEventListener('load', hookFlatpickr);
+
+        if (modeSel && maxUsers) {
+            modeSel.addEventListener('change', function() {
+                maxUsers.value = modeSel.value === 'lan_server' ? 5 : 1;
+            });
+        }
+
+        // Ensure valid Y-M-D values are synced and give clear guidance if Signing Key isn't imported yet
+        form.addEventListener('submit', function(e) {
+            if (btnGen && btnGen.getAttribute('data-key-ready') !== '1') {
+                e.preventDefault();
+                const setupCard = document.getElementById('signingKeySetupCard');
+                const keyBox = document.getElementById('privateKeyInputBox');
+                if (setupCard) {
+                    setupCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+                if (keyBox) {
+                    setTimeout(() => keyBox.focus(), 300);
+                }
+                if (typeof showToast === 'function') {
+                    showToast('Please paste & save your ECDSA Signing Private Key in the red setup box first.', 'danger');
+                }
+                return;
+            }
+            const s = getInputYmd(startInp);
+            const exp = getInputYmd(expInp);
+            startInp.value = s;
+            expInp.value = exp;
+        });
+
+        const btnCopyNew = document.getElementById('btnCopyNewLic');
+        if (btnCopyNew) {
+            btnCopyNew.addEventListener('click', function() {
+                const box = document.getElementById('generatedLicenseKeyBox');
+                if (!box) return;
+                navigator.clipboard.writeText(box.value).then(function() {
+                    btnCopyNew.innerHTML = '<i class="bi bi-check2"></i> Copied!';
+                    setTimeout(function() {
+                        btnCopyNew.innerHTML = '<i class="bi bi-clipboard me-1"></i> Copy License Key';
+                    }, 1800);
+                });
+            });
+        }
+
+        document.querySelectorAll('.btn-copy-key').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                navigator.clipboard.writeText(this.dataset.key).then(() => {
+                    const orig = this.innerHTML;
+                    this.innerHTML = '<i class="bi bi-check2 text-success"></i>';
+                    setTimeout(() => this.innerHTML = orig, 1500);
+                });
             });
         });
     }
 
-    document.querySelectorAll('.btn-copy-key').forEach(btn => {
-        btn.addEventListener('click', function() {
-            navigator.clipboard.writeText(this.dataset.key).then(() => {
-                const orig = this.innerHTML;
-                this.innerHTML = '<i class="bi bi-check2 text-success"></i>';
-                setTimeout(() => this.innerHTML = orig, 1500);
-            });
-        });
-    });
-});
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initOfflineLicenseForm);
+    } else {
+        initOfflineLicenseForm();
+    }
+})();
 </script>
