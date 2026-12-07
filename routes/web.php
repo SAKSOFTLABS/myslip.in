@@ -332,6 +332,13 @@ Router::get('/sakadmin/subscription-payments', 'SuperAdminUpiPaymentController@p
 Router::get('/sakadmin/subscription-payments/proof/{id}', 'SuperAdminUpiPaymentController@viewProof', $superAdminMiddlewares);
 Router::post('/sakadmin/subscription-payments/approve/{id}', 'SuperAdminUpiPaymentController@approve', $superAdminMiddlewares);
 Router::post('/sakadmin/subscription-payments/reject/{id}', 'SuperAdminUpiPaymentController@reject', $superAdminMiddlewares);
+
+// Super Admin Offline License Generator (Myslip - Electron)
+Router::get('/sakadmin/offline-licenses', 'SuperAdminOfflineLicenseController@index', $superAdminMiddlewares);
+Router::post('/sakadmin/offline-licenses/signing-key', 'SuperAdminOfflineLicenseController@saveSigningKey', $superAdminMiddlewares);
+Router::post('/sakadmin/offline-licenses/generate', 'SuperAdminOfflineLicenseController@generate', $superAdminMiddlewares);
+Router::get('/sakadmin/offline-licenses/download/{id}', 'SuperAdminOfflineLicenseController@download', $superAdminMiddlewares);
+Router::post('/sakadmin/offline-licenses/revoke/{id}', 'SuperAdminOfflineLicenseController@revoke', $superAdminMiddlewares);
 Router::get('/sakadmin/users', 'SuperAdminController@users', $superAdminMiddlewares);
 Router::post('/sakadmin/users/reset-password/{id}', 'SuperAdminController@resetUserPassword', $superAdminMiddlewares);
 Router::get('/sakadmin/logs', 'SuperAdminController@logs', $superAdminMiddlewares);

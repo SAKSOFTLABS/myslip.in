@@ -1,15 +1,19 @@
 {
-  "app": "Myslip - Electron",
-  "version": "1.0.0",
-  "released_at": "2026-12-07",
-  "download_url": "https://myslip.in/updates/Myslip-Electron-Setup-x64-1.0.0.exe",
-  "sha256": "FAA4327827D1403550D9E10BC3F3DF29B570CDF23357B2A5B090AB57D9074E93",
-  "size_bytes": 263518081,
-  "min_supported_version": "1.0.0",
-  "mandatory": false,
-  "release_notes": [
-    "Initial Myslip - Electron Offline Edition release (Standalone, LAN Server & LAN Client)",
-    "Isolated MariaDB on loopback port 13306 (zero XAMPP conflict)",
-    "Built-in Check for Updates with SHA-256 verification and Offline USB update installer"
-  ]
+    "app":  "Myslip - Electron",
+    "update_type":  "patch",
+    "version":  "1.0.0",
+    "released_at":  "2026-12-07",
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.0.zip",
+    "patch_sha256":  "718D60E21C5BFB3B7D8748B3EA7BB964368EC1319EF7E707B4D68A4399D454DE",
+    "patch_size_bytes":  3070167,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.0.zip",
+    "sha256":  "718D60E21C5BFB3B7D8748B3EA7BB964368EC1319EF7E707B4D68A4399D454DE",
+    "size_bytes":  3070167,
+    "min_supported_version":  "1.0.0",
+    "mandatory":  false,
+    "release_notes":  [
+                          "Lightweight in-place ZIP patching (no full setup exe needed for future updates)",
+                          "Hardware-bound ECDSA P-256 Offline License Activation",
+                          "Electron focus fix and preloader disabled for faster offline startup"
+                      ]
 }

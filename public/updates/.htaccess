@@ -10,8 +10,8 @@ Options -Indexes
     ForceType application/json
 </Files>
 
-# Serve Windows Setup installers cleanly as binary downloads
-<FilesMatch "\.exe$">
+# Serve Windows Setup installers & lightweight app patch ZIPs cleanly as binary downloads
+<FilesMatch "\.(exe|zip)$">
     ForceType application/octet-stream
     <IfModule mod_headers.c>
         Header set Content-Disposition "attachment"
