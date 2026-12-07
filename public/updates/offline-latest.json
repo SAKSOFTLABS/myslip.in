@@ -1,19 +1,18 @@
 {
     "app":  "Myslip - Electron",
     "update_type":  "patch",
-    "version":  "1.0.0",
+    "version":  "1.0.1",
     "released_at":  "2026-12-07",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.0.zip",
-    "patch_sha256":  "718D60E21C5BFB3B7D8748B3EA7BB964368EC1319EF7E707B4D68A4399D454DE",
-    "patch_size_bytes":  3070167,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.0.zip",
-    "sha256":  "718D60E21C5BFB3B7D8748B3EA7BB964368EC1319EF7E707B4D68A4399D454DE",
-    "size_bytes":  3070167,
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.1.zip",
+    "patch_sha256":  "9EE4053AD7D27ABEF51E6D2B92789F42432E7BB4FB287E2AC54E9A1BE1E66420",
+    "patch_size_bytes":  3070760,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.1.zip",
+    "sha256":  "9EE4053AD7D27ABEF51E6D2B92789F42432E7BB4FB287E2AC54E9A1BE1E66420",
+    "size_bytes":  3070760,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Lightweight in-place ZIP patching (no full setup exe needed for future updates)",
-                          "Hardware-bound ECDSA P-256 Offline License Activation",
-                          "Electron focus fix and preloader disabled for faster offline startup"
+                          "v1.0.1: Clean BOM-free app config and hardened in-place patch update check",
+                          "Auto-incremented patch versioning for instant Check for Updates delivery"
                       ]
 }
