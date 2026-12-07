@@ -31,8 +31,16 @@
                 </button>
             </form>
         <?php else: ?>
-            <a href="<?= e($whatsappUrl) ?>" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-success fw-bold" style="background-color: #25D366; border-color: #25D366;">
-                <i class="bi bi-whatsapp me-1"></i> Contact on WhatsApp for Activation
+            <?php if (!empty($razorpayAvailable) && (float)($template['price'] ?? 0) > 0): ?>
+                <button type="button"
+                        class="btn btn-sm btn-primary fw-bold btn-razorpay-design shadow-sm"
+                        data-template-id="<?= (int)$template['id'] ?>"
+                        data-template-name="<?= e($template['name']) ?>">
+                    <i class="bi bi-lightning-charge-fill me-1"></i> Buy &amp; Unlock Now (₹<?= number_format((float)$template['price']) ?>)
+                </button>
+            <?php endif; ?>
+            <a href="<?= e($whatsappUrl) ?>" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-<?= (!empty($razorpayAvailable) && (float)($template['price'] ?? 0) > 0) ? 'outline-success' : 'success fw-bold' ?>" <?= (empty($razorpayAvailable) || (float)($template['price'] ?? 0) <= 0) ? 'style="background-color: #25D366; border-color: #25D366;"' : '' ?>>
+                <i class="bi bi-whatsapp me-1"></i> <?= (!empty($razorpayAvailable) && (float)($template['price'] ?? 0) > 0) ? 'WhatsApp Support' : 'Contact on WhatsApp for Activation' ?>
             </a>
         <?php endif; ?>
     </div>
@@ -76,3 +84,114 @@
         <i class="bi bi-arrow-left me-1"></i> Return to Bill Designs Gallery
     </a>
 </div>
+
+<?php if (!empty($razorpayAvailable) && !$isActive && !$hasAccess && (float)($template['price'] ?? 0) > 0): ?>
+<div id="rzpPreviewOverlay" class="position-fixed top-0 start-0 w-100 h-100 d-none align-items-center justify-content-center no-print" style="background: rgba(15, 23, 42, 0.72); z-index: 9999;">
+    <div class="bg-white rounded-4 p-4 text-center shadow-lg" style="max-width: 360px;">
+        <div class="spinner-border text-primary mb-3" style="width: 3rem; height: 3rem;" role="status"></div>
+        <h6 class="fw-bold mb-1">Unlocking &amp; Activating Bill Design...</h6>
+        <p class="text-muted small mb-0">Please wait while we verify your Razorpay payment.</p>
+    </div>
+</div>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const csrfToken = '<?= e(\App\Core\Security::generateCsrfToken()) ?>';
+    const overlay = document.getElementById('rzpPreviewOverlay');
+
+    function setOverlay(show) {
+        if (!overlay) return;
+        overlay.classList.toggle('d-none', !show);
+        overlay.classList.toggle('d-flex', show);
+    }
+
+    document.querySelectorAll('.btn-razorpay-design').forEach(btn => {
+        btn.addEventListener('click', async function() {
+            if (typeof Razorpay === 'undefined') {
+                alert('Razorpay checkout script failed to load. Please refresh and try again.');
+                return;
+            }
+            const templateId = this.dataset.templateId;
+            const origHtml = this.innerHTML;
+            this.disabled = true;
+            this.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Creating Order...';
+
+            try {
+                const res = await fetch('<?= url('/razorpay/order/bill-design/') ?>' + encodeURIComponent(templateId), {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'X-CSRF-TOKEN': csrfToken
+                    },
+                    body: JSON.stringify({ _token: csrfToken })
+                });
+                const json = await res.json();
+                if (!json.success || !json.data || !json.data.order_id) {
+                    throw new Error(json.message || 'Unable to create Razorpay order.');
+                }
+
+                const d = json.data;
+                const rzp = new Razorpay({
+                    key: d.key_id,
+                    amount: d.amount_paise,
+                    currency: d.currency || 'INR',
+                    name: d.name || 'MYSLIP.IN',
+                    description: d.description || 'Bill Design Purchase',
+                    order_id: d.order_id,
+                    prefill: d.prefill || {},
+                    notes: d.notes || {},
+                    theme: { color: '#2563eb' },
+                    handler: async function(response) {
+                        setOverlay(true);
+                        try {
+                            const vRes = await fetch('<?= url('/razorpay/verify') ?>', {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'X-Requested-With': 'XMLHttpRequest',
+                                    'X-CSRF-TOKEN': csrfToken
+                                },
+                                body: JSON.stringify({
+                                    _token: csrfToken,
+                                    razorpay_order_id: response.razorpay_order_id,
+                                    razorpay_payment_id: response.razorpay_payment_id,
+                                    razorpay_signature: response.razorpay_signature
+                                })
+                            });
+                            const vJson = await vRes.json();
+                            if (!vJson.success) {
+                                throw new Error(vJson.message || 'Payment verification failed.');
+                            }
+                            window.location.href = (vJson.data && vJson.data.redirect_url) ? vJson.data.redirect_url : '<?= url('/settings/bill-designs') ?>';
+                        } catch (vErr) {
+                            setOverlay(false);
+                            alert(vErr.message || 'Verification failed. Contact support with Payment ID: ' + (response.razorpay_payment_id || ''));
+                        }
+                    },
+                    modal: {
+                        ondismiss: function() {
+                            btn.disabled = false;
+                            btn.innerHTML = origHtml;
+                        }
+                    }
+                });
+
+                rzp.on('payment.failed', function(failResp) {
+                    const desc = (failResp && failResp.error && failResp.error.description) ? failResp.error.description : 'Payment failed or cancelled.';
+                    alert('Razorpay Payment Failed: ' + desc);
+                    btn.disabled = false;
+                    btn.innerHTML = origHtml;
+                });
+
+                rzp.open();
+            } catch (err) {
+                alert(err.message || 'Could not start Razorpay checkout.');
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+        });
+    });
+});
+</script>
+<?php endif; ?>

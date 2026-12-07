@@ -9,6 +9,7 @@ use App\Models\CompanyBillTemplateAccess;
 use App\Models\BillDesignSetting;
 use App\Models\Company;
 use App\Models\InvoiceSetting;
+use App\Models\SubscriptionPaymentSetting;
 use App\Services\BillTemplateEngine;
 
 class BillDesignController extends Controller
@@ -75,6 +76,7 @@ class BillDesignController extends Controller
         unset($tpl);
 
         $whatsappSettings = $this->billDesignSettingModel->getSettings();
+        $razorpayAvailable = (new SubscriptionPaymentSetting())->isRazorpayAvailable();
 
         $this->view('bill_designs.gallery', [
             'pageTitle' => 'Bill Design Gallery',
@@ -84,7 +86,8 @@ class BillDesignController extends Controller
             'filters' => $filters,
             'sort' => $sort,
             'company' => $company,
-            'whatsappSettings' => $whatsappSettings
+            'whatsappSettings' => $whatsappSettings,
+            'razorpayAvailable' => $razorpayAvailable
         ]);
     }
 
@@ -124,6 +127,7 @@ class BillDesignController extends Controller
         }
 
         $templateView = BillTemplateEngine::getViewPath($template['template_key']);
+        $razorpayAvailable = (new SubscriptionPaymentSetting())->isRazorpayAvailable();
 
         $this->view('bill_designs.preview', [
             'pageTitle' => 'Preview Design — ' . $template['name'],
@@ -134,7 +138,8 @@ class BillDesignController extends Controller
             'sampleSale' => $sampleSale,
             'company' => $company,
             'settings' => $settings,
-            'templateView' => $templateView
+            'templateView' => $templateView,
+            'razorpayAvailable' => $razorpayAvailable
         ]);
     }
 

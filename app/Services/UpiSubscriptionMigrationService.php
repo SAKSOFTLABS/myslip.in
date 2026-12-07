@@ -103,6 +103,28 @@ class UpiSubscriptionMigrationService
         }
         $log[] = 'Ensured table subscription_payment_requests';
 
+        // 2b. Ensure Razorpay columns on `subscription_payment_settings` and `payment_gateway_transactions`
+        self::addColIfMissing($db, 'subscription_payment_settings', 'razorpay_enabled', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER `support_whatsapp`', $log);
+        self::addColIfMissing($db, 'subscription_payment_settings', 'razorpay_mode', "ENUM('live','test') NOT NULL DEFAULT 'live' AFTER `razorpay_enabled`", $log);
+        self::addColIfMissing($db, 'subscription_payment_settings', 'razorpay_key_id', "VARCHAR(120) NOT NULL DEFAULT '' AFTER `razorpay_mode`", $log);
+        self::addColIfMissing($db, 'subscription_payment_settings', 'razorpay_key_secret', "VARCHAR(255) NOT NULL DEFAULT '' AFTER `razorpay_key_id`", $log);
+        self::addColIfMissing($db, 'subscription_payment_settings', 'razorpay_webhook_secret', "VARCHAR(255) DEFAULT NULL AFTER `razorpay_key_secret`", $log);
+
+        // Allow plan_id to be NULL in payment_gateway_transactions (for bill_design purchases)
+        try {
+            $db->execute("ALTER TABLE `payment_gateway_transactions` MODIFY COLUMN `plan_id` INT(10) UNSIGNED NULL DEFAULT NULL");
+        } catch (\Throwable $e) {
+            // Ignore if already nullable
+        }
+        self::addColIfMissing($db, 'payment_gateway_transactions', 'payment_type', "ENUM('subscription','bill_design') NOT NULL DEFAULT 'subscription' AFTER `user_id`", $log);
+        self::addColIfMissing($db, 'payment_gateway_transactions', 'bill_template_id', "INT(10) UNSIGNED NULL DEFAULT NULL AFTER `plan_id`", $log);
+        self::addColIfMissing($db, 'payment_gateway_transactions', 'item_name', "VARCHAR(150) NULL DEFAULT NULL AFTER `bill_template_id`", $log);
+        self::addColIfMissing($db, 'payment_gateway_transactions', 'fulfilled_at', "DATETIME NULL DEFAULT NULL AFTER `status`", $log);
+        self::addColIfMissing($db, 'payment_gateway_transactions', 'activated_subscription_id', "INT(10) UNSIGNED NULL DEFAULT NULL AFTER `fulfilled_at`", $log);
+        self::addIdxIfMissing($db, 'payment_gateway_transactions', 'uk_pg_order_id', 'UNIQUE KEY `uk_pg_order_id` (`order_id`)', $log);
+        self::addIdxIfMissing($db, 'payment_gateway_transactions', 'uk_pg_payment_id', 'UNIQUE KEY `uk_pg_payment_id` (`payment_id`)', $log);
+        self::addIdxIfMissing($db, 'payment_gateway_transactions', 'idx_pg_type_status', 'KEY `idx_pg_type_status` (`payment_type`, `status`)', $log);
+
         // 3. Ensure non-public proof upload directory exists with .htaccess deny-all safeguard
         $proofDir = dirname(__DIR__, 2) . '/storage/uploads/subscription_proofs';
         if (!is_dir($proofDir)) {
@@ -115,5 +137,35 @@ class UpiSubscriptionMigrationService
         $log[] = 'Verified private proof storage directory outside public webroot';
 
         return $log;
+    }
+
+    private static function addColIfMissing(Database $db, string $table, string $column, string $definition, array &$log): void
+    {
+        $exists = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :tbl AND COLUMN_NAME = :col",
+            ['tbl' => $table, 'col' => $column]
+        );
+        if ($exists === 0) {
+            $db->execute("ALTER TABLE `{$table}` ADD COLUMN `{$column}` {$definition}");
+            $log[] = "Added column {$table}.{$column}";
+        }
+    }
+
+    private static function addIdxIfMissing(Database $db, string $table, string $indexName, string $definition, array &$log): void
+    {
+        $exists = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM information_schema.STATISTICS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :tbl AND INDEX_NAME = :idx",
+            ['tbl' => $table, 'idx' => $indexName]
+        );
+        if ($exists === 0) {
+            try {
+                $db->execute("ALTER TABLE `{$table}` ADD {$definition}");
+                $log[] = "Added index {$table}.{$indexName}";
+            } catch (\Throwable $e) {
+                // Ignore if index already exists under different name
+            }
+        }
     }
 }

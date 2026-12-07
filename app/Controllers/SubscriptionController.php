@@ -47,6 +47,8 @@ class SubscriptionController extends Controller
 
         $upiSettings = $this->upiSettingModel->getSettings();
         $upiAvailable = $this->upiSettingModel->isUpiAvailable();
+        $razorpayAvailable = $this->upiSettingModel->isRazorpayAvailable();
+        $razorpayConfig = $this->upiSettingModel->getRazorpayConfig();
         $paymentHistory = $this->paymentRequestModel->getCombinedPaymentHistoryForCompany($companyId);
 
         $this->view('subscription.index', [
@@ -58,6 +60,8 @@ class SubscriptionController extends Controller
             'daysRemaining' => $daysRemaining,
             'upiAvailable' => $upiAvailable,
             'upiSettings' => $upiSettings,
+            'razorpayAvailable' => $razorpayAvailable,
+            'razorpayMode' => $razorpayConfig['mode'] ?? 'live',
             'paymentHistory' => $paymentHistory,
         ]);
     }

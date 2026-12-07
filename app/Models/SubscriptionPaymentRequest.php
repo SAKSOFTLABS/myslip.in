@@ -127,16 +127,18 @@ class SubscriptionPaymentRequest extends Model
                     }
                 }
 
+                $isRazorpay = str_starts_with(strtolower((string)($s['payment_method'] ?? '')), 'razorpay');
+
                 $combined[] = [
                     'id' => $subId,
-                    'source' => 'manual_subscription',
+                    'source' => $isRazorpay ? 'razorpay' : 'manual_subscription',
                     'company_id' => $companyId,
                     'plan_id' => (int)$s['plan_id'],
                     'plan_name' => $s['plan_name'],
                     'duration_days' => $days,
                     'start_date' => $s['start_date'],
                     'expiry_date' => $s['expiry_date'],
-                    'payment_reference' => 'SUB-' . str_pad((string)$subId, 5, '0', STR_PAD_LEFT),
+                    'payment_reference' => $isRazorpay ? ($s['gateway_tx_id'] ?: ('RZP-' . str_pad((string)$subId, 5, '0', STR_PAD_LEFT))) : ('SUB-' . str_pad((string)$subId, 5, '0', STR_PAD_LEFT)),
                     'amount' => (float)$s['amount_paid'],
                     'utr_number' => $s['gateway_tx_id'] ?: null,
                     'payment_method_label' => !empty($s['payment_method']) ? $s['payment_method'] : 'Assigned by Super Admin',
@@ -144,7 +146,7 @@ class SubscriptionPaymentRequest extends Model
                     'proof_file_path' => null,
                     'status' => 'APPROVED',
                     'subscription_status' => $s['status'],
-                    'admin_remarks' => $s['notes'] ?: 'Package assigned by Super Admin',
+                    'admin_remarks' => $s['notes'] ?: ($isRazorpay ? 'Instant Razorpay Activation' : 'Package assigned by Super Admin'),
                     'rejection_reason' => null,
                     'submitted_at' => $s['created_at'],
                     'created_at' => $s['created_at'],

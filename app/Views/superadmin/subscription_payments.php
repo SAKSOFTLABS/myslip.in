@@ -1,13 +1,171 @@
+<?php
+$activeTab = $activeTab ?? 'upi';
+$rzpCounts = $rzpCounts ?? ['all' => 0, 'success' => 0, 'pending' => 0, 'subscription' => 0, 'bill_design' => 0, 'total_revenue' => 0];
+$razorpayTransactions = $razorpayTransactions ?? [];
+$rzpType = $rzpType ?? '';
+$rzpStatus = $rzpStatus ?? '';
+?>
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
     <div>
-        <h4 class="fw-bold mb-1"><i class="bi bi-patch-check-fill text-primary me-2"></i>UPI Subscription Payment Verifications</h4>
-        <p class="text-muted small mb-0">Verify UTR receipts against your bank/UPI account before approving and activating company subscriptions.</p>
+        <h4 class="fw-bold mb-1"><i class="bi bi-patch-check-fill text-primary me-2"></i>Online &amp; UPI Payments Management</h4>
+        <p class="text-muted small mb-0">Track automatic Razorpay payments (Subscriptions &amp; Bill Designs) and verify manual UPI QR receipts.</p>
     </div>
     <a href="<?= url('/sakadmin/subscription-settings/upi') ?>" class="btn btn-outline-secondary btn-sm">
-        <i class="bi bi-qr-code me-1"></i> UPI QR Settings
+        <i class="bi bi-credit-card-2-front me-1"></i> Payment &amp; UPI Settings
     </a>
 </div>
 
+<!-- Top Navigation Tabs -->
+<ul class="nav nav-tabs mb-4">
+    <li class="nav-item">
+        <a class="nav-link fw-semibold <?= $activeTab === 'upi' ? 'active' : '' ?>" href="<?= url('/sakadmin/subscription-payments?tab=upi') ?>">
+            <i class="bi bi-qr-code-scan me-1"></i> Manual UPI QR Verifications
+            <?php if ((int)$counts['PENDING_VERIFICATION'] > 0): ?>
+                <span class="badge bg-danger ms-1"><?= (int)$counts['PENDING_VERIFICATION'] ?></span>
+            <?php endif; ?>
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link fw-semibold <?= $activeTab === 'razorpay' ? 'active' : '' ?>" href="<?= url('/sakadmin/subscription-payments?tab=razorpay') ?>">
+            <i class="bi bi-lightning-charge-fill text-primary me-1"></i> Razorpay Online Payments
+            <span class="badge bg-success-subtle text-success border border-success-subtle ms-1"><?= (int)$rzpCounts['success'] ?> Paid</span>
+        </a>
+    </li>
+</ul>
+
+<?php if ($activeTab === 'razorpay'): ?>
+<!-- RAZORPAY ONLINE PAYMENTS TAB -->
+<div class="row g-3 mb-4">
+    <div class="col-md-3 col-6">
+        <div class="card-custom p-3">
+            <div class="text-muted small">Verified Razorpay Revenue</div>
+            <div class="fs-4 fw-bold text-success">₹<?= number_format((float)$rzpCounts['total_revenue'], 2) ?></div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="card-custom p-3">
+            <div class="text-muted small">Paid Subscriptions</div>
+            <div class="fs-4 fw-bold text-primary"><?= (int)$rzpCounts['subscription'] ?></div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="card-custom p-3">
+            <div class="text-muted small">Paid Bill Designs</div>
+            <div class="fs-4 fw-bold text-info"><?= (int)$rzpCounts['bill_design'] ?></div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="card-custom p-3">
+            <div class="text-muted small">Unpaid / Pending Orders</div>
+            <div class="fs-4 fw-bold text-secondary"><?= (int)$rzpCounts['pending'] ?></div>
+        </div>
+    </div>
+</div>
+
+<div class="card-custom mb-4">
+    <div class="card-body py-3">
+        <form action="<?= url('/sakadmin/subscription-payments') ?>" method="GET" class="row g-2 align-items-center">
+            <input type="hidden" name="tab" value="razorpay">
+            <div class="col-md-3">
+                <select name="rzp_type" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <option value="">All Payment Types</option>
+                    <option value="subscription" <?= $rzpType === 'subscription' ? 'selected' : '' ?>>Subscriptions / Renewals</option>
+                    <option value="bill_design" <?= $rzpType === 'bill_design' ? 'selected' : '' ?>>Bill Design Purchases</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <select name="rzp_status" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <option value="">All Statuses</option>
+                    <option value="success" <?= $rzpStatus === 'success' ? 'selected' : '' ?>>Paid &amp; Activated</option>
+                    <option value="pending" <?= $rzpStatus === 'pending' ? 'selected' : '' ?>>Pending / Abandoned</option>
+                    <option value="failed" <?= $rzpStatus === 'failed' ? 'selected' : '' ?>>Failed</option>
+                </select>
+            </div>
+            <div class="col-md-6">
+                <div class="input-group input-group-sm">
+                    <input type="text" name="search" class="form-control" value="<?= e($search) ?>" placeholder="Search company, order_id, payment_id, item...">
+                    <button class="btn btn-primary" type="submit"><i class="bi bi-search"></i> Search</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card-custom">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th class="ps-3">Company</th>
+                        <th>Type &amp; Purchased Item</th>
+                        <th class="text-end">Amount</th>
+                        <th>Razorpay Order &amp; Payment ID</th>
+                        <th>Method &amp; Source</th>
+                        <th class="text-center">Status</th>
+                        <th class="pe-3">Date &amp; Time (IST)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (empty($razorpayTransactions)): ?>
+                        <tr>
+                            <td colspan="7" class="text-center py-5 text-muted">
+                                <i class="bi bi-lightning-charge fs-2 d-block mb-2 opacity-50"></i>
+                                No Razorpay online transactions recorded yet.
+                            </td>
+                        </tr>
+                    <?php else: foreach ($razorpayTransactions as $tx):
+                        $payload = json_decode((string)($tx['payload_json'] ?? '{}'), true) ?: [];
+                        $ptype = $tx['payment_type'] ?? 'subscription';
+                        $st = strtolower((string)$tx['status']);
+                        $stBadge = match ($st) {
+                            'success' => 'bg-success-subtle text-success border border-success-subtle',
+                            'pending' => 'bg-warning-subtle text-warning-emphasis border border-warning',
+                            default => 'bg-danger-subtle text-danger border border-danger-subtle',
+                        };
+                    ?>
+                    <tr>
+                        <td class="ps-3">
+                            <div class="fw-bold text-dark"><?= e($tx['company_name'] ?: ('Company #' . $tx['company_id'])) ?></div>
+                            <div class="text-muted" style="font-size: 0.72rem;">By: <?= e($tx['user_name'] ?: '-') ?> (ID #<?= (int)$tx['company_id'] ?>)</div>
+                        </td>
+                        <td>
+                            <?php if ($ptype === 'bill_design'): ?>
+                                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle mb-1">Bill Design</span>
+                            <?php else: ?>
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle mb-1">Subscription</span>
+                            <?php endif; ?>
+                            <div class="fw-semibold text-dark"><?= e($tx['item_name'] ?: ($tx['plan_name'] ?: ($tx['template_name'] ?: '—'))) ?></div>
+                        </td>
+                        <td class="text-end fw-bold text-dark fs-6">₹<?= number_format((float)$tx['amount'], 2) ?></td>
+                        <td>
+                            <div><span class="text-muted">Order:</span> <code><?= e($tx['order_id'] ?: '—') ?></code></div>
+                            <?php if (!empty($tx['payment_id'])): ?>
+                                <div class="mt-1"><span class="text-muted">Payment:</span> <code class="text-success fw-semibold"><?= e($tx['payment_id']) ?></code></div>
+                            <?php endif; ?>
+                        </td>
+                        <td>
+                            <div class="fw-semibold"><?= e($payload['razorpay_method'] ?? 'Online') ?></div>
+                            <?php if (!empty($payload['verification_source'])): ?>
+                                <div class="text-muted" style="font-size: 0.72rem;">Verified via <?= e(ucfirst($payload['verification_source'])) ?></div>
+                            <?php endif; ?>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge <?= $stBadge ?> px-2 py-1"><?= e(strtoupper($st === 'success' ? 'PAID & ACTIVATED' : $st)) ?></span>
+                        </td>
+                        <td class="pe-3">
+                            <div><?= date('d M Y, h:i A', strtotime($tx['fulfilled_at'] ?: $tx['created_at'])) ?></div>
+                        </td>
+                    </tr>
+                    <?php endforeach; endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<?php else: ?>
+<!-- MANUAL UPI QR VERIFICATIONS TAB -->
 <!-- Filter Tabs & Search -->
 <div class="card-custom mb-4">
     <div class="card-body py-3">
@@ -318,3 +476,4 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 </script>
+<?php endif; ?>

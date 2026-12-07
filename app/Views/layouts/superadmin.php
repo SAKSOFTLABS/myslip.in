@@ -208,10 +208,10 @@ $isLogsActive = str_contains($currentUri, '/sakadmin/logs') || str_contains($cur
                     </a>
                 </li>
                 <li class="menu-item <?= $isUpiPaymentsActive ? 'active' : '' ?>">
-                    <a href="<?= url('/sakadmin/subscription-payments') ?>" class="menu-link d-flex align-items-center justify-content-between" data-bs-toggle="tooltip" data-bs-placement="right" title="UPI Payment Verifications">
+                    <a href="<?= url('/sakadmin/subscription-payments') ?>" class="menu-link d-flex align-items-center justify-content-between" data-bs-toggle="tooltip" data-bs-placement="right" title="Payments & UPI Verifications">
                         <span class="d-flex align-items-center">
                             <i class="bi bi-patch-check-fill text-warning menu-icon"></i>
-                            <span class="menu-title">Payment Verifications</span>
+                            <span class="menu-title">Payments &amp; Verifications</span>
                         </span>
                         <?php if ($pendingUpiPaymentsCount > 0): ?>
                             <span class="badge bg-danger rounded-pill ms-2"><?= (int)$pendingUpiPaymentsCount ?></span>
@@ -219,9 +219,9 @@ $isLogsActive = str_contains($currentUri, '/sakadmin/logs') || str_contains($cur
                     </a>
                 </li>
                 <li class="menu-item <?= $isUpiSettingsActive ? 'active' : '' ?>">
-                    <a href="<?= url('/sakadmin/subscription-settings/upi') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="UPI QR Payment Settings">
-                        <i class="bi bi-qr-code-scan text-info menu-icon"></i>
-                        <span class="menu-title">UPI QR Settings</span>
+                    <a href="<?= url('/sakadmin/subscription-settings/upi') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="Razorpay & UPI Payment Settings">
+                        <i class="bi bi-credit-card-2-front-fill text-info menu-icon"></i>
+                        <span class="menu-title">Payment &amp; UPI Settings</span>
                     </a>
                 </li>
                 <li class="menu-item <?= $isBillDesignsActive ? 'active' : '' ?>">

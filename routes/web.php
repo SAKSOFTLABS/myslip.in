@@ -26,6 +26,9 @@ Router::get('/download/exe', 'LandingController@downloadApp');
 Router::get('/download/setup', 'LandingController@downloadApp');
 Router::get('/download/zip', 'LandingController@downloadZip');
 
+// Public Signed Payment Gateway Webhooks (HMAC-SHA256 Verified — No Session Auth)
+Router::post('/api/webhooks/razorpay', 'RazorpayController@webhook');
+
 // -------------------------------------------------------------
 // 2. TENANT ONBOARDING & COMPANY SWITCHING (Requires Login)
 // -------------------------------------------------------------
@@ -299,6 +302,11 @@ Router::post('/subscription/upi-submit', 'SubscriptionController@submitUpiPaymen
 Router::get('/subscription/payments/proof/{id}', 'SubscriptionController@viewOwnProof', $subViewMw);
 Router::post('/subscription/upgrade/{id}', 'SubscriptionController@upgrade', $subUpgradeMw);
 
+// Razorpay Online Checkout & Verification (Subscriptions, Renewals & Paid Bill Designs)
+Router::post('/razorpay/order/subscription/{id}', 'RazorpayController@createSubscriptionOrder', $subViewMw);
+Router::post('/razorpay/order/bill-design/{id}', 'RazorpayController@createBillDesignOrder', $perm('settings.manage_bill_designs'));
+Router::post('/razorpay/verify', 'RazorpayController@verifyPayment', $subViewMw);
+
 // -------------------------------------------------------------
 // 4. SUPER ADMIN PORTAL (/sakadmin) — Strictly Isolated
 // -------------------------------------------------------------
@@ -314,9 +322,11 @@ Router::post('/sakadmin/companies/subscription/{id}', 'SuperAdminController@upda
 Router::get('/sakadmin/plans', 'SuperAdminController@plans', $superAdminMiddlewares);
 Router::post('/sakadmin/plans/update/{id}', 'SuperAdminController@updatePlan', $superAdminMiddlewares);
 
-// Super Admin Dynamic UPI QR Subscription Settings & Payment Verification
+// Super Admin Razorpay & Dynamic UPI QR Subscription Settings & Payment Verification
 Router::get('/sakadmin/subscription-settings/upi', 'SuperAdminUpiPaymentController@upiSettings', $superAdminMiddlewares);
 Router::post('/sakadmin/subscription-settings/upi', 'SuperAdminUpiPaymentController@saveUpiSettings', $superAdminMiddlewares);
+Router::post('/sakadmin/subscription-settings/razorpay', 'SuperAdminUpiPaymentController@saveRazorpaySettings', $superAdminMiddlewares);
+Router::post('/sakadmin/subscription-settings/razorpay/test', 'SuperAdminUpiPaymentController@testRazorpayConnection', $superAdminMiddlewares);
 Router::get('/sakadmin/subscription-settings/upi/preview', 'SuperAdminUpiPaymentController@previewQr', $superAdminMiddlewares);
 Router::get('/sakadmin/subscription-payments', 'SuperAdminUpiPaymentController@payments', $superAdminMiddlewares);
 Router::get('/sakadmin/subscription-payments/proof/{id}', 'SuperAdminUpiPaymentController@viewProof', $superAdminMiddlewares);

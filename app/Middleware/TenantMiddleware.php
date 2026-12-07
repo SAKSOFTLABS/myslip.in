@@ -87,11 +87,11 @@ class TenantMiddleware
         }
 
         // Ensure active company is not suspended (for non-super-admins),
-        // EXCEPT allow subscription plans & UPI QR checkout/submission so suspended tenants can view plans & submit renewal payment
+        // EXCEPT allow subscription plans, UPI QR & Razorpay subscription checkout/verification so suspended tenants can reactivate
         $uri = $request->getUri();
         $isSubscriptionAllowedRoute = (
             ($request->isGet() && ($uri === '/subscription' || $uri === '/subscription/plans' || str_starts_with($uri, '/subscription/upi-checkout/') || str_starts_with($uri, '/subscription/payments/proof/')))
-            || ($request->isPost() && $uri === '/subscription/upi-submit')
+            || ($request->isPost() && ($uri === '/subscription/upi-submit' || str_starts_with($uri, '/razorpay/order/subscription/') || $uri === '/razorpay/verify'))
         );
 
         if (!$isSuperAdmin && ($company['status'] ?? 'active') !== 'active') {

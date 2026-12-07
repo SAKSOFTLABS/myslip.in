@@ -1,11 +1,119 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
     <div>
-        <h4 class="fw-bold mb-1"><i class="bi bi-qr-code-scan text-primary me-2"></i>Subscription Payment Settings &mdash; UPI QR</h4>
-        <p class="text-muted small mb-0">Configure your dynamic UPI QR receiver details for company subscription upgrades. Changes apply automatically to all future checkout QRs.</p>
+        <h4 class="fw-bold mb-1"><i class="bi bi-credit-card-2-front-fill text-primary me-2"></i>Payment Gateway &amp; UPI QR Settings</h4>
+        <p class="text-muted small mb-0">Configure Razorpay for instant auto-activation (Subscriptions, Renewals &amp; Paid Bill Designs) and manual Dynamic UPI QR payments.</p>
     </div>
-    <a href="<?= url('/sakadmin/subscription-payments') ?>" class="btn btn-outline-primary btn-sm">
-        <i class="bi bi-patch-check me-1"></i> Payment Verifications Queue
-    </a>
+    <div class="d-flex gap-2">
+        <a href="<?= url('/sakadmin/subscription-payments?tab=razorpay') ?>" class="btn btn-outline-success btn-sm">
+            <i class="bi bi-lightning-charge-fill me-1"></i> Razorpay Ledger
+        </a>
+        <a href="<?= url('/sakadmin/subscription-payments') ?>" class="btn btn-outline-primary btn-sm">
+            <i class="bi bi-patch-check me-1"></i> UPI Verifications Queue
+        </a>
+    </div>
+</div>
+
+<!-- RAZORPAY PAYMENT GATEWAY SETTINGS (LIVE / TEST) -->
+<?php
+$rzpEnabled = !empty($settings['razorpay_enabled']);
+$rzpMode = ($razorpayConfig['mode'] ?? ($settings['razorpay_mode'] ?? 'live')) === 'test' ? 'test' : 'live';
+$rzpKeyId = (string)($settings['razorpay_key_id'] ?? '');
+?>
+<div class="card-custom mb-4 border-primary-subtle">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="fw-bold d-flex align-items-center gap-2">
+            <i class="bi bi-lightning-charge-fill text-primary"></i>
+            <span>Razorpay Payment Gateway &mdash; Instant Auto-Activation</span>
+            <?php if ($rzpEnabled && $rzpKeyId !== '' && !empty($hasRazorpaySecret)): ?>
+                <span class="badge <?= $rzpMode === 'live' ? 'bg-success' : 'bg-warning text-dark' ?>">
+                    <?= strtoupper($rzpMode) ?> ACTIVE
+                </span>
+            <?php else: ?>
+                <span class="badge bg-secondary">DISABLED</span>
+            <?php endif; ?>
+        </div>
+        <div class="small text-muted">
+            Supports: <strong>Subscription Upgrades</strong> &bull; <strong>Plan Renewals</strong> &bull; <strong>Paid Bill Designs</strong>
+        </div>
+    </div>
+    <div class="card-body">
+        <form action="<?= url('/sakadmin/subscription-settings/razorpay') ?>" method="POST" id="razorpaySettingsForm">
+            <?= csrf_field() ?>
+
+            <div class="p-3 rounded-3 border bg-light mb-4 d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="fw-bold text-dark">Enable Razorpay Online Checkout</div>
+                    <div class="small text-muted">Allow companies to pay via UPI, Cards, NetBanking &amp; Wallets with instant cryptographic verification and automatic plan/design activation.</div>
+                </div>
+                <div class="form-check form-switch fs-4 m-0">
+                    <input class="form-check-input" type="checkbox" role="switch" name="razorpay_enabled" value="1" id="razorpayEnabledSwitch"
+                           <?= $rzpEnabled ? 'checked' : '' ?>>
+                </div>
+            </div>
+
+            <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold small">Razorpay Key ID <span class="text-danger">*</span></label>
+                    <input type="text" name="razorpay_key_id" id="rzpKeyIdInput" class="form-control font-monospace"
+                           value="<?= e($rzpKeyId) ?>"
+                           placeholder="rzp_live_xxxxxxxxxxxxxx"
+                           maxlength="120" autocomplete="off">
+                    <div class="form-text">Mode is auto-detected from prefix (<code>rzp_live_</code> or <code>rzp_test_</code>).</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold small d-flex justify-content-between">
+                        <span>Razorpay Key Secret <span class="text-danger">*</span></span>
+                        <?php if (!empty($hasRazorpaySecret)): ?>
+                            <span class="badge bg-success-subtle text-success border border-success-subtle">Saved securely</span>
+                        <?php endif; ?>
+                    </label>
+                    <input type="password" name="razorpay_key_secret" id="rzpKeySecretInput" class="form-control font-monospace"
+                           value=""
+                           placeholder="<?= !empty($hasRazorpaySecret) ? '•••••••••••••••••••• (leave blank to keep existing)' : 'Enter Razorpay Key Secret' ?>"
+                           maxlength="190" autocomplete="new-password">
+                    <div class="form-text">Never exposed to browsers or source code. Leave blank when editing other fields to keep the saved secret.</div>
+                </div>
+            </div>
+
+            <div class="row g-3 mb-4">
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold small d-flex justify-content-between">
+                        <span>Webhook Secret <span class="text-muted fw-normal">(Recommended for Fail-Safe Auto-Activation)</span></span>
+                        <?php if (!empty($hasWebhookSecret)): ?>
+                            <span class="badge bg-success-subtle text-success border border-success-subtle">Configured</span>
+                        <?php endif; ?>
+                    </label>
+                    <input type="password" name="razorpay_webhook_secret" id="rzpWebhookSecretInput" class="form-control font-monospace"
+                           value=""
+                           placeholder="<?= !empty($hasWebhookSecret) ? '•••••••••••••••• (leave blank to keep existing)' : 'Optional secret set in Razorpay Dashboard -> Webhooks' ?>"
+                           maxlength="190" autocomplete="new-password">
+                    <div class="form-text">Protects against browser close/network drop after UPI debit.</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold small">Webhook Endpoint URL (Paste in Razorpay Dashboard)</label>
+                    <div class="input-group">
+                        <input type="text" id="rzpWebhookUrlInput" class="form-control form-control-sm font-monospace bg-light"
+                               value="<?= e($webhookUrl ?? '') ?>" readonly>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="btnCopyWebhookUrl">
+                            <i class="bi bi-clipboard"></i> Copy
+                        </button>
+                    </div>
+                    <div class="form-text">Subscribe to events: <code>payment.captured</code> and <code>order.paid</code>.</div>
+                </div>
+            </div>
+
+            <div id="rzpTestAlert" class="alert small py-2 d-none mb-3"></div>
+
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2 border-top">
+                <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" id="btnTestRazorpay">
+                    <i class="bi bi-plug-fill me-1"></i> Test Razorpay API Connection
+                </button>
+                <button type="submit" class="btn btn-primary fw-semibold px-4 shadow-sm">
+                    <i class="bi bi-shield-check me-1"></i> Save Razorpay Settings
+                </button>
+            </div>
+        </form>
+    </div>
 </div>
 
 <div class="row g-4">
@@ -182,5 +290,62 @@ document.addEventListener('DOMContentLoaded', function() {
     upiInput.addEventListener('input', schedulePreview);
     payeeInput.addEventListener('input', schedulePreview);
     document.getElementById('btnRefreshPreview').addEventListener('click', loadPreview);
+
+    // Copy Razorpay Webhook URL
+    const btnCopyWh = document.getElementById('btnCopyWebhookUrl');
+    if (btnCopyWh) {
+        btnCopyWh.addEventListener('click', function() {
+            const inp = document.getElementById('rzpWebhookUrlInput');
+            if (!inp) return;
+            navigator.clipboard.writeText(inp.value).then(() => {
+                const orig = btnCopyWh.innerHTML;
+                btnCopyWh.innerHTML = '<i class="bi bi-check2 text-success"></i> Copied';
+                setTimeout(() => btnCopyWh.innerHTML = orig, 1800);
+            });
+        });
+    }
+
+    // Test Razorpay API Connection (Read-Only)
+    const btnTestRzp = document.getElementById('btnTestRazorpay');
+    const rzpAlert = document.getElementById('rzpTestAlert');
+    if (btnTestRzp && rzpAlert) {
+        btnTestRzp.addEventListener('click', function() {
+            const origHtml = btnTestRzp.innerHTML;
+            btnTestRzp.disabled = true;
+            btnTestRzp.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Testing...';
+            rzpAlert.classList.add('d-none');
+
+            const fd = new FormData();
+            fd.append('_token', '<?= e(\App\Core\Security::generateCsrfToken()) ?>');
+            fd.append('razorpay_key_id', (document.getElementById('rzpKeyIdInput')?.value || '').trim());
+            fd.append('razorpay_key_secret', (document.getElementById('rzpKeySecretInput')?.value || '').trim());
+
+            fetch('<?= url('/sakadmin/subscription-settings/razorpay/test') ?>', {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                body: fd
+            })
+            .then(r => r.json())
+            .then(res => {
+                rzpAlert.classList.remove('d-none', 'alert-success', 'alert-danger');
+                if (res.success) {
+                    rzpAlert.classList.add('alert-success');
+                    rzpAlert.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> ' + (res.message || 'Connected to Razorpay API!');
+                } else {
+                    rzpAlert.classList.add('alert-danger');
+                    rzpAlert.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> ' + (res.message || 'Connection failed.');
+                }
+            })
+            .catch(() => {
+                rzpAlert.classList.remove('d-none', 'alert-success');
+                rzpAlert.classList.add('alert-danger');
+                rzpAlert.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> Network error while testing Razorpay connection.';
+            })
+            .finally(() => {
+                btnTestRzp.disabled = false;
+                btnTestRzp.innerHTML = origHtml;
+            });
+        });
+    }
 });
 </script>
