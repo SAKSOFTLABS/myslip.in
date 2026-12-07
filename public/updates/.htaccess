@@ -1,0 +1,20 @@
+# MYSLIP.IN — Offline Edition Update Hosting Endpoint (/updates/)
+Options -Indexes
+
+# Disable caching on the JSON manifest so Myslip - Electron always checks the newest release immediately
+<Files "offline-latest.json">
+    <IfModule mod_headers.c>
+        Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+        Header set Pragma "no-cache"
+    </IfModule>
+    ForceType application/json
+</Files>
+
+# Serve Windows Setup installers cleanly as binary downloads
+<FilesMatch "\.exe$">
+    ForceType application/octet-stream
+    <IfModule mod_headers.c>
+        Header set Content-Disposition "attachment"
+        Header set X-Content-Type-Options "nosniff"
+    </IfModule>
+</FilesMatch>

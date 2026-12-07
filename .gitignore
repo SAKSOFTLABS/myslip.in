@@ -25,6 +25,10 @@
 /public/uploads/logos/*
 !/public/uploads/logos/.gitkeep
 
+# Large Offline Edition Update Installers (upload directly via Serverbyt FTP/File Manager into public/updates/)
+/public/updates/*.exe
+/public/updates/*.zip
+
 # Operating System Files
 .DS_Store
 .DS_Store?

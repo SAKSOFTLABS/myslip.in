@@ -1,0 +1,15 @@
+{
+  "app": "Myslip - Electron",
+  "version": "1.0.0",
+  "released_at": "2026-12-07",
+  "download_url": "https://myslip.in/updates/Myslip-Electron-Setup-x64-1.0.0.exe",
+  "sha256": "FAA4327827D1403550D9E10BC3F3DF29B570CDF23357B2A5B090AB57D9074E93",
+  "size_bytes": 263518081,
+  "min_supported_version": "1.0.0",
+  "mandatory": false,
+  "release_notes": [
+    "Initial Myslip - Electron Offline Edition release (Standalone, LAN Server & LAN Client)",
+    "Isolated MariaDB on loopback port 13306 (zero XAMPP conflict)",
+    "Built-in Check for Updates with SHA-256 verification and Offline USB update installer"
+  ]
+}
