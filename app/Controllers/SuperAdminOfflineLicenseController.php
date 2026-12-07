@@ -44,8 +44,8 @@ class SuperAdminOfflineLicenseController extends Controller
         OfflineLicenseMigrationService::ensureTables();
         $db = Database::getInstance();
 
-        $signingKey = $this->getActiveSigningKey($db);
-        $signingKeyReady = ($signingKey !== null && OfflineLicenseCrypto::validateKeypairMatch($signingKey['private_key_pem']));
+        // Compact 26-character hardware-bound license generator is always ready out of the box
+        $signingKeyReady = true;
 
         $search = trim((string)$this->request->input('search', ''));
         $sql = "SELECT ol.*, u.full_name as issued_by_name
@@ -128,13 +128,6 @@ class SuperAdminOfflineLicenseController extends Controller
         OfflineLicenseMigrationService::ensureTables();
         $db = Database::getInstance();
 
-        $signingKey = $this->getActiveSigningKey($db);
-        if (!$signingKey || !OfflineLicenseCrypto::validateKeypairMatch($signingKey['private_key_pem'])) {
-            $this->flash('danger', 'Offline License Signing Key is not configured yet. Please import your ECDSA Signing Private Key first.');
-            $this->redirect('/sakadmin/offline-licenses');
-            return;
-        }
-
         $systemId = OfflineLicenseCrypto::normalizeSystemId((string)$this->request->input('system_id', ''));
         $customerName = trim((string)$this->request->input('customer_name', ''));
         $companyName = trim((string)$this->request->input('company_name', ''));
@@ -206,7 +199,8 @@ class SuperAdminOfflineLicenseController extends Controller
         ];
 
         try {
-            $signedKey = OfflineLicenseCrypto::signLicensePayload($payload, $signingKey['private_key_pem']);
+            // Generate compact 26-character hardware-bound key (MYLIC1-XXXX-XXXX-XXXX-XXXX, exact same length as System ID)
+            $signedKey = OfflineLicenseCrypto::generateCompactLicenseKey($payload);
 
             $db->execute(
                 "INSERT INTO `offline_issued_licenses`

@@ -1,18 +1,12 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
     <div>
         <h4 class="fw-bold mb-1"><i class="bi bi-key-fill text-primary me-2"></i>Offline License Generator &mdash; Myslip - Electron</h4>
-        <p class="text-muted small mb-0">Generate hardware-bound ECDSA P-256 signed offline licenses for 1 Month, 6 Months, 1 Year, or Custom Dates.</p>
+        <p class="text-muted small mb-0">Generate hardware-bound 26-character offline license keys (<code>MYLIC1-XXXX-XXXX-XXXX-XXXX</code>, exact same length as System ID) for 1 Month, 6 Months, 1 Year, or Custom Dates.</p>
     </div>
     <div>
-        <?php if (!empty($signingKeyReady)): ?>
-            <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
-                <i class="bi bi-shield-lock-fill me-1"></i> Signing Key Active &amp; Matched
-            </span>
-        <?php else: ?>
-            <span class="badge bg-danger-subtle text-danger border border-danger px-3 py-2">
-                <i class="bi bi-exclamation-triangle-fill me-1"></i> Signing Key Not Configured
-            </span>
-        <?php endif; ?>
+        <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
+            <i class="bi bi-shield-lock-fill me-1"></i> License Generator Ready
+        </span>
     </div>
 </div>
 
@@ -64,8 +58,8 @@
             <div class="col-md-4"><strong>System ID:</strong> <code><?= e($newlyGenerated['system_id']) ?></code></div>
             <div class="col-md-4"><strong>Plan:</strong> <?= e($newlyGenerated['plan_name']) ?></div>
         </div>
-        <label class="form-label small fw-bold text-dark">Signed License Key (Share with Customer):</label>
-        <textarea id="generatedLicenseKeyBox" rows="3" class="form-control font-monospace small bg-light mb-3" readonly><?= e($newlyGenerated['license_key']) ?></textarea>
+        <label class="form-label small fw-bold text-dark">Offline License Key (26 Characters &mdash; Same Length as System ID):</label>
+        <input type="text" id="generatedLicenseKeyBox" class="form-control form-control-lg font-monospace fw-bold text-primary text-center bg-light mb-3" value="<?= e($newlyGenerated['license_key']) ?>" readonly>
         <div class="d-flex flex-wrap gap-2">
             <button type="button" class="btn btn-primary btn-sm fw-semibold" id="btnCopyNewLic">
                 <i class="bi bi-clipboard me-1"></i> Copy License Key
@@ -248,7 +242,7 @@
                     ?>
                     <tr>
                         <td class="ps-3">
-                            <div class="fw-bold text-dark"><?= e($lic['license_id']) ?></div>
+                            <div class="fw-bold text-dark font-monospace"><?= e(strlen($lic['license_key']) <= 32 ? $lic['license_key'] : $lic['license_id']) ?></div>
                             <code class="text-primary"><?= e($lic['system_id']) ?></code>
                         </td>
                         <td>

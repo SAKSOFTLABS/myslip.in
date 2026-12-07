@@ -1,18 +1,19 @@
 {
     "app":  "Myslip - Electron",
     "update_type":  "patch",
-    "version":  "1.0.1",
+    "version":  "1.0.2",
     "released_at":  "2026-12-07",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.1.zip",
-    "patch_sha256":  "9EE4053AD7D27ABEF51E6D2B92789F42432E7BB4FB287E2AC54E9A1BE1E66420",
-    "patch_size_bytes":  3070760,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.1.zip",
-    "sha256":  "9EE4053AD7D27ABEF51E6D2B92789F42432E7BB4FB287E2AC54E9A1BE1E66420",
-    "size_bytes":  3070760,
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.2.zip",
+    "patch_sha256":  "19990187089CD077C80250261E1C121BB5670170960EF6F5D6276E1C7B386A66",
+    "patch_size_bytes":  3074657,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.2.zip",
+    "sha256":  "19990187089CD077C80250261E1C121BB5670170960EF6F5D6276E1C7B386A66",
+    "size_bytes":  3074657,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "v1.0.1: Clean BOM-free app config and hardened in-place patch update check",
-                          "Auto-incremented patch versioning for instant Check for Updates delivery"
+                          "v1.0.2: Compact 26-character Offline License Keys (MYLIC1-XXXX-XXXX-XXXX-XXXX, exact same length as System ID)",
+                          "Hardware-bound 100% offline verification for 1 Month, 6 Months, 1 Year, and Custom Dates",
+                          "Clean single-line license activation input"
                       ]
 }
