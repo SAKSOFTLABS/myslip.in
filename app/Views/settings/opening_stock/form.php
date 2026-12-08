@@ -271,62 +271,89 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // Quick product form submission
-    document.getElementById('quickProductForm').addEventListener('submit', function(e) {
+    document.getElementById('quickProductForm').addEventListener('submit', async function(e) {
         e.preventDefault();
         const alertBox = document.getElementById('quickProductAlert');
         const submitBtn = document.getElementById('saveQuickProductBtn');
+        const originalBtnHtml = submitBtn.innerHTML;
         alertBox.classList.add('d-none');
         submitBtn.disabled = true;
+        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Saving...';
 
-        const formData = new FormData(this);
+        try {
+            const formData = new FormData(this);
+            const response = await fetch('<?= url('/items/quick-store') ?>', {
+                method: 'POST',
+                body: formData,
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json'
+                }
+            });
 
-        fetch('<?= url('/api/items/quick-store') ?>', {
-            method: 'POST',
-            body: formData,
-            headers: {
-                'X-Requested-With': 'XMLHttpRequest'
-            }
-        })
-        .then(res => res.json())
-        .then(data => {
-            submitBtn.disabled = false;
-            if (data.success && data.item) {
+            const data = await response.json();
+            const created = data && (data.data || data.item);
+
+            if (response.ok && data && data.success && created) {
                 const newItem = {
-                    id: data.item.id,
-                    name: data.item.name,
-                    code: data.item.code || '',
-                    barcode: data.item.barcode || '',
-                    purchase_rate: parseFloat(data.item.purchase_rate || 0),
-                    unit_name: data.item.unit_name || 'PCS',
-                    current_stock: 0
+                    id: created.id,
+                    name: created.name,
+                    code: created.code || '',
+                    barcode: created.barcode || '',
+                    purchase_rate: parseFloat(created.purchase_rate || 0),
+                    unit_name: created.unit_name || 'PCS',
+                    current_stock: parseFloat(created.current_stock || 0)
                 };
-                catalogItems.push(newItem);
+                catalogItems.unshift(newItem);
 
-                // Add row for the newly created product
-                addOpeningStockRow({
-                    itemId: newItem.id,
-                    name: newItem.name,
-                    code: newItem.code,
-                    barcode: newItem.barcode,
-                    currentStock: 0,
-                    addQty: 1,
-                    unit: newItem.unit_name,
-                    rate: newItem.purchase_rate
-                });
+                // Reuse the first blank row if one exists, otherwise append a new row
+                let filledExistingRow = false;
+                const rows = document.querySelectorAll('#openingStockItemsBody tr');
+                for (let i = 0; i < rows.length; i++) {
+                    const idInput = rows[i].querySelector('.row-item-id');
+                    if (idInput && !idInput.value) {
+                        const rowNum = parseInt(rows[i].id.replace('stockRow_', ''), 10);
+                        if (!isNaN(rowNum)) {
+                            selectRowItem(rowNum, newItem.id);
+                            filledExistingRow = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!filledExistingRow) {
+                    addOpeningStockRow({
+                        itemId: newItem.id,
+                        name: newItem.name,
+                        code: newItem.code,
+                        barcode: newItem.barcode,
+                        currentStock: newItem.current_stock,
+                        addQty: 1,
+                        unit: newItem.unit_name,
+                        rate: newItem.purchase_rate
+                    });
+                }
 
                 // Reset and close modal
-                document.getElementById('quickProductForm').reset();
-                bootstrap.Modal.getInstance(document.getElementById('quickProductModal')).hide();
+                this.reset();
+                const modalEl = document.getElementById('quickProductModal');
+                const modalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
+                modalInstance.hide();
+
+                if (typeof showToast === 'function') {
+                    showToast(data.message || ('Product [' + newItem.name + '] added and selected.'), 'success');
+                }
             } else {
-                alertBox.textContent = data.message || 'Failed to save product.';
+                alertBox.textContent = (data && data.message) ? data.message : 'Failed to save product.';
                 alertBox.classList.remove('d-none');
             }
-        })
-        .catch(err => {
-            submitBtn.disabled = false;
+        } catch (err) {
             alertBox.textContent = 'Server communication error.';
             alertBox.classList.remove('d-none');
-        });
+        } finally {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = originalBtnHtml;
+        }
     });
 });
 
