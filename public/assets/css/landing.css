@@ -1,57 +1,206 @@
-/* MYSLIP.IN — SaaS Landing Page Styles */
+/* MYSLIP.IN — Reworked Cloud & Offline Edition Landing Page Styles */
+html {
+    scroll-behavior: smooth;
+}
+
+body {
+    font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    color: #0f172a;
+    background-color: #ffffff;
+}
+
+.landing-navbar {
+    background: rgba(9, 14, 28, 0.94) !important;
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.hover-white:hover {
+    color: #ffffff !important;
+}
+
+/* ==================== HERO ==================== */
 .landing-hero {
-    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+    background:
+        radial-gradient(circle at 15% 20%, rgba(56, 189, 248, 0.16), transparent 45%),
+        radial-gradient(circle at 85% 15%, rgba(99, 102, 241, 0.18), transparent 45%),
+        linear-gradient(135deg, #070d1d 0%, #0f172a 48%, #1e3a8a 100%);
     color: #ffffff;
-    padding: 80px 0 100px;
+    padding: 72px 0 88px;
     position: relative;
     overflow: hidden;
 }
 
 .landing-hero h1 {
-    font-size: 3rem;
+    font-size: clamp(2.15rem, 3.8vw, 3.15rem);
     font-weight: 800;
-    line-height: 1.2;
-    margin-bottom: 20px;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    margin-bottom: 18px;
 }
 
-.landing-hero p {
-    font-size: 1.2rem;
+.landing-hero .hero-lead {
+    font-size: 1.1rem;
     color: #cbd5e1;
-    margin-bottom: 30px;
+    line-height: 1.6;
+    margin-bottom: 26px;
 }
 
-.feature-box {
+.hero-edition-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 22px;
+}
+
+.hero-edition-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border-radius: 12px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.hero-edition-pill:hover {
+    transform: translateY(-2px);
+}
+
+.hero-pill-cloud {
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #bae6fd;
+}
+
+.hero-pill-offline {
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    color: #fde68a;
+}
+
+.hero-stat-strip {
+    background: #ffffff;
+    border-bottom: 1px solid #e2e8f0;
+    padding: 20px 0;
+}
+
+.hero-stat-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    justify-content: center;
+}
+
+.hero-stat-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.2rem;
+    flex-shrink: 0;
+}
+
+/* ==================== SECTION HEADERS ==================== */
+.section-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 6px 14px;
+    border-radius: 999px;
+    margin-bottom: 12px;
+}
+
+.section-heading {
+    font-size: clamp(1.7rem, 2.8vw, 2.35rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: #0f172a;
+}
+
+/* ==================== MODULE CARDS ==================== */
+.module-card {
     background: #ffffff;
     border: 1px solid #e2e8f0;
-    border-radius: 12px;
-    padding: 30px 24px;
-    transition: all 0.3s ease;
+    border-radius: 16px;
+    padding: 26px 24px;
     height: 100%;
+    transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+    display: flex;
+    flex-direction: column;
 }
 
-.feature-box:hover {
-    transform: translateY(-5px);
-    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.08);
+.module-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 14px 30px -8px rgba(15, 23, 42, 0.1);
     border-color: #93c5fd;
 }
 
-.feature-icon-wrapper {
-    width: 56px;
-    height: 56px;
-    border-radius: 12px;
-    display: flex;
+.module-icon-badge {
+    width: 52px;
+    height: 52px;
+    border-radius: 13px;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 1.6rem;
-    margin-bottom: 20px;
-    background: #eff6ff;
-    color: #1d4ed8;
+    font-size: 1.45rem;
+    margin-bottom: 16px;
 }
 
-/* Pricing Cards — Equal Height & Blue-Based Theming */
+.module-bullet-list {
+    list-style: none;
+    padding: 0;
+    margin: 12px 0 0;
+    flex-grow: 1;
+}
+
+.module-bullet-list li {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 0.86rem;
+    color: #334155;
+    margin-bottom: 8px;
+    line-height: 1.4;
+}
+
+.module-bullet-list li:last-child {
+    margin-bottom: 0;
+}
+
+.module-bullet-list i {
+    color: #059669;
+    margin-top: 2px;
+    flex-shrink: 0;
+}
+
+/* ==================== CLOUD EDITION SECTION ==================== */
+.cloud-section {
+    background: linear-gradient(180deg, #f8fbff 0%, #eff6ff 100%);
+    border-top: 1px solid #dbeafe;
+    border-bottom: 1px solid #dbeafe;
+}
+
+.cloud-highlight-bar {
+    background: #ffffff;
+    border: 1px solid #bfdbfe;
+    border-radius: 16px;
+    padding: 20px 24px;
+    box-shadow: 0 6px 20px rgba(37, 99, 235, 0.06);
+}
+
+/* Cloud Pricing Cards */
 .pricing-card {
     border-radius: 18px;
-    padding: 34px 24px 26px;
+    padding: 32px 24px 26px;
     position: relative;
     transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
     display: flex;
@@ -65,47 +214,26 @@
     transform: translateY(-5px);
 }
 
-/* Card 1: 30-Day Free Trial (Fresh Ice/Sky Blue) */
 .pricing-card.plan-theme-trial {
-    background: linear-gradient(180deg, #f0f7ff 0%, #e0effe 100%);
-    border: 1px solid #bae0fd;
-}
-.pricing-card.plan-theme-trial:hover {
-    border-color: #60a5fa;
-    box-shadow: 0 14px 28px rgba(96, 165, 250, 0.2);
+    background: linear-gradient(180deg, #ffffff 0%, #f0f9ff 100%);
+    border: 1px solid #bae6fd;
 }
 
-/* Card 2: Starter Business (Clean Light Azure Blue) */
 .pricing-card.plan-theme-starter {
-    background: linear-gradient(180deg, #ecfeff 0%, #dbeafe 100%);
+    background: linear-gradient(180deg, #ffffff 0%, #ecfeff 100%);
     border: 1px solid #a5f3fc;
 }
-.pricing-card.plan-theme-starter:hover {
-    border-color: #38bdf8;
-    box-shadow: 0 14px 28px rgba(14, 165, 233, 0.2);
-}
 
-/* Card 3: Standard Growth - Most Popular (Radiant Cobalt/Royal Blue) */
 .pricing-card.plan-theme-standard,
 .pricing-card.popular {
-    background: linear-gradient(180deg, #e0f2fe 0%, #cbe5fe 100%);
+    background: linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%);
     border: 2px solid #2563eb;
-    box-shadow: 0 10px 28px rgba(37, 99, 235, 0.16);
-}
-.pricing-card.plan-theme-standard:hover,
-.pricing-card.popular:hover {
-    border-color: #1d4ed8;
-    box-shadow: 0 16px 32px rgba(37, 99, 235, 0.24);
+    box-shadow: 0 12px 30px rgba(37, 99, 235, 0.16);
 }
 
-/* Card 4: Premium Enterprise (Deep Periwinkle / Indigo Blue) */
 .pricing-card.plan-theme-premium {
-    background: linear-gradient(180deg, #eef2ff 0%, #dbe4fe 100%);
+    background: linear-gradient(180deg, #ffffff 0%, #eef2ff 100%);
     border: 1px solid #c7d2fe;
-}
-.pricing-card.plan-theme-premium:hover {
-    border-color: #6366f1;
-    box-shadow: 0 14px 28px rgba(99, 102, 241, 0.2);
 }
 
 .popular-badge {
@@ -126,31 +254,23 @@
     z-index: 2;
 }
 
-.pricing-header {
-    margin-bottom: 8px;
-}
-
 .pricing-title {
-    font-size: 1.25rem;
+    font-size: 1.2rem;
     font-weight: 700;
     color: #0f172a;
-    margin-bottom: 8px;
-    min-height: 28px;
-    display: flex;
-    align-items: center;
+    margin-bottom: 6px;
 }
 
 .pricing-price {
-    font-size: 2.15rem;
+    font-size: 2.1rem;
     font-weight: 800;
     color: #0f172a;
     margin: 8px 0;
     line-height: 1.15;
-    min-height: 52px;
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 5px;
 }
 
 .pricing-price .price-period {
@@ -160,10 +280,9 @@
 }
 
 .pricing-desc {
-    font-size: 0.85rem;
+    font-size: 0.84rem;
     color: #64748b;
-    min-height: 38px;
-    line-height: 1.35;
+    min-height: 36px;
     margin-bottom: 0;
 }
 
@@ -199,36 +318,139 @@
 
 .pricing-footer {
     margin-top: auto;
-    padding-top: 14px;
+    padding-top: 10px;
 }
 
 .pricing-footer .btn {
     border-radius: 10px;
     font-weight: 700;
-    letter-spacing: -0.2px;
     padding: 10px 16px;
-    transition: all 0.2s ease;
 }
 
-.pricing-footer .btn-outline-dark {
-    background: #ffffff;
-    border-color: #cbd5e1;
-    color: #1e293b;
+/* ==================== OFFLINE EDITION SECTION ==================== */
+.offline-section {
+    background:
+        radial-gradient(circle at 12% 15%, rgba(16, 185, 129, 0.12), transparent 40%),
+        radial-gradient(circle at 88% 20%, rgba(245, 158, 11, 0.12), transparent 42%),
+        linear-gradient(180deg, #0b1222 0%, #111c34 100%);
+    color: #f8fafc;
+    position: relative;
 }
 
-.pricing-footer .btn-outline-dark:hover {
-    background: #0f172a;
-    border-color: #0f172a;
+.offline-feature-chip {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 14px;
+    padding: 16px 18px;
+    height: 100%;
+}
+
+.offline-price-card {
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 20px;
+    padding: 32px 28px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.offline-price-card:hover {
+    transform: translateY(-4px);
+    border-color: rgba(56, 189, 248, 0.55);
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35);
+}
+
+.offline-price-card.offline-featured {
+    background: linear-gradient(180deg, rgba(16, 36, 66, 0.96) 0%, rgba(12, 24, 46, 0.98) 100%);
+    border: 2px solid #f59e0b;
+    box-shadow: 0 20px 44px rgba(245, 158, 11, 0.14);
+}
+
+.offline-badge-top {
+    position: absolute;
+    top: -13px;
+    right: 24px;
+    background: linear-gradient(90deg, #f59e0b, #ea580c);
     color: #ffffff;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 5px 14px;
+    border-radius: 999px;
+    box-shadow: 0 4px 12px rgba(245, 158, 11, 0.35);
 }
 
-.pricing-footer .btn-primary {
-    background: #1d4ed8;
-    border-color: #1d4ed8;
-    box-shadow: 0 4px 14px rgba(29, 78, 216, 0.35);
+.offline-price-amount {
+    font-size: 2.5rem;
+    font-weight: 800;
+    color: #ffffff;
+    line-height: 1.1;
 }
 
-.pricing-footer .btn-primary:hover {
-    background: #1e40af;
-    border-color: #1e40af;
+.offline-subprice-box {
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.32);
+    border-radius: 12px;
+    padding: 12px 14px;
+}
+
+.offline-calc-box {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 14px;
+    padding: 14px 16px;
+}
+
+.offline-feature-list {
+    list-style: none;
+    padding: 16px 0;
+    margin: 16px 0;
+    border-top: 1px dashed rgba(255, 255, 255, 0.14);
+    border-bottom: 1px dashed rgba(255, 255, 255, 0.14);
+    flex-grow: 1;
+}
+
+.offline-feature-list li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 0.88rem;
+    color: #e2e8f0;
+    margin-bottom: 10px;
+    line-height: 1.4;
+}
+
+.offline-feature-list li:last-child {
+    margin-bottom: 0;
+}
+
+.offline-feature-list i {
+    color: #34d399;
+    margin-top: 2px;
+    flex-shrink: 0;
+}
+
+/* ==================== COMPARISON TABLE ==================== */
+.compare-table-wrap {
+    border-radius: 18px;
+    overflow: hidden;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+
+.compare-table thead th {
+    padding: 16px 18px;
+    font-weight: 700;
+    font-size: 0.92rem;
+    border-bottom: 2px solid #e2e8f0;
+}
+
+.compare-table tbody td {
+    padding: 13px 18px;
+    font-size: 0.88rem;
+    vertical-align: middle;
 }

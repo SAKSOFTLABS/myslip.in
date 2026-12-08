@@ -20,11 +20,16 @@ Router::post('/forgot-password', 'AuthController@forgotPassword');
 Router::get('/reset-password', 'AuthController@showResetPassword');
 Router::post('/reset-password', 'AuthController@resetPassword');
 Router::get('/invoices/view/{id}', 'InvoicePrintController@publicView');
+Router::get('/downloads', 'LandingController@downloads');
 Router::get('/download', 'LandingController@downloadApp');
 Router::get('/download/app', 'LandingController@downloadApp');
 Router::get('/download/exe', 'LandingController@downloadApp');
 Router::get('/download/setup', 'LandingController@downloadApp');
+Router::get('/download/cloud', 'LandingController@downloadApp');
+Router::get('/download/cloud-zip', 'LandingController@downloadZip');
 Router::get('/download/zip', 'LandingController@downloadZip');
+Router::get('/download/offline', 'LandingController@downloadOfflineSetup');
+Router::get('/download/offline-patch', 'LandingController@downloadOfflinePatch');
 
 // Public Signed Payment Gateway Webhooks (HMAC-SHA256 Verified — No Session Auth)
 Router::post('/api/webhooks/razorpay', 'RazorpayController@webhook');

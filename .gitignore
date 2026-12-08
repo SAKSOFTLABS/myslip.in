@@ -28,6 +28,7 @@
 # Large Offline Edition full Setup EXEs (250 MB — upload via FTP).
 # Lightweight app patch ZIPs (~2 MB) in public/updates/ ARE tracked so GitHub Actions deploys them automatically!
 /public/updates/*.exe
+/public/downloads/Myslip-Electron-*.exe
 
 # Operating System Files
 .DS_Store

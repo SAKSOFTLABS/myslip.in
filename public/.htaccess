@@ -1,4 +1,6 @@
 <IfModule mod_rewrite.c>
+    Options -Indexes
+    DirectorySlash Off
     RewriteEngine On
 
     # Note: On a live domain pointing to this folder, no RewriteBase is required.
@@ -8,6 +10,9 @@
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # Always route /downloads to the Download Center UI (physical public/downloads folder holds installer binaries)
+    RewriteRule ^downloads/?$ index.php [QSA,L]
 
     # Redirect Trailing Slashes If Not A Folder...
     RewriteCond %{REQUEST_FILENAME} !-d
