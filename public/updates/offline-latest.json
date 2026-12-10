@@ -1,17 +1,17 @@
 {
     "app":  "Myslip - Electron",
     "update_type":  "patch",
-    "version":  "1.0.4",
+    "version":  "1.0.5",
     "released_at":  "2026-12-10",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.4.zip",
-    "patch_sha256":  "171F9A6A4DCA01BDAEFB038ECA4371DDE31C43039A795673CAD6C031BA05FD6F",
-    "patch_size_bytes":  3075337,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.4.zip",
-    "sha256":  "171F9A6A4DCA01BDAEFB038ECA4371DDE31C43039A795673CAD6C031BA05FD6F",
-    "size_bytes":  3075337,
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.5.zip",
+    "patch_sha256":  "53557620C0A0763F096A28F41198177F75B5B7BD82DDB6C92F01382832D7FB47",
+    "patch_size_bytes":  3074852,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.5.zip",
+    "sha256":  "53557620C0A0763F096A28F41198177F75B5B7BD82DDB6C92F01382832D7FB47",
+    "size_bytes":  3074852,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "v1.0.4: Fixed new 30-day free trial companies being treated as suspended (companies now start as active tenants)"
+                          "v1.0.5: Removed duplicate floating top-right toast popup; keeps single clean dismissible banner alert"
                       ]
 }
