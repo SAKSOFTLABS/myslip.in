@@ -28,6 +28,9 @@ class SuperAdminController extends Controller
     {
         $db = Database::getInstance();
 
+        // Normalize any legacy trial-status companies to active (trial state is tracked on subscriptions.status)
+        $db->execute("UPDATE `companies` SET `status` = 'active' WHERE `status` = 'trial'");
+
         $totalCompanies = (int)$db->fetchValue("SELECT COUNT(*) FROM `companies`");
         $activeCompanies = (int)$db->fetchValue("SELECT COUNT(*) FROM `companies` WHERE `status` = 'active'");
         $totalUsers = (int)$db->fetchValue("SELECT COUNT(*) FROM `users`");
@@ -263,7 +266,7 @@ class SuperAdminController extends Controller
         $company = $this->companyModel->find($id);
 
         if ($company) {
-            $newStatus = ($company['status'] === 'active') ? 'suspended' : 'active';
+            $newStatus = in_array($company['status'], ['active', 'trial'], true) ? 'suspended' : 'active';
             $this->companyModel->update($id, ['status' => $newStatus]);
             AuditLog::log("Company Status Changed to {$newStatus}", 'SuperAdmin', $id);
             $this->flash('success', "Company [{$company['company_name']}] is now {$newStatus}.");

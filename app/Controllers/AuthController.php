@@ -114,13 +114,17 @@ class AuthController extends Controller
             $this->redirect('/company/create');
         }
 
-        // Select first active company (fallback to suspended company if none are active so user reaches /subscription/plans)
+        // Select first active/trial company (fallback to suspended company if none are active so user reaches /subscription/plans)
         $comp = $companies[0];
         foreach ($companies as $c) {
-            if (($c['status'] ?? 'active') === 'active') {
+            if (in_array($c['status'] ?? 'active', ['active', 'trial'], true)) {
                 $comp = $c;
                 break;
             }
+        }
+        if (($comp['status'] ?? '') === 'trial') {
+            $db->execute("UPDATE `companies` SET `status` = 'active' WHERE `id` = :id", ['id' => (int)$comp['id']]);
+            $comp['status'] = 'active';
         }
         $fy = $db->fetchOne("SELECT * FROM `financial_years` WHERE `company_id` = :comp_id AND `is_current` = 1 LIMIT 1", ['comp_id' => $comp['id']]);
         Session::setTenant($comp, $fy, (int)$comp['role_id']);
@@ -131,7 +135,7 @@ class AuthController extends Controller
         UserSessionService::recordLoginAttempt((int)$user['id'], (int)$comp['id'], $identifier, 'success', null, $ip, $ua);
         AuditLog::log('Login', 'Auth', $user['id']);
 
-        if (($comp['status'] ?? 'active') !== 'active') {
+        if (!in_array($comp['status'] ?? 'active', ['active', 'trial'], true)) {
             $this->flash('danger', 'Your company account is currently suspended. Please review your subscription plan or contact support.');
             $this->redirect('/subscription/plans');
         }

@@ -45,13 +45,13 @@ class TenantMiddleware
                 $company = $db->fetchOne("SELECT * FROM `companies` ORDER BY `id` ASC LIMIT 1");
                 $roleId = ROLE_COMPANY_ADMIN;
             } else {
-                // Prefer an active company; if user only has suspended company(ies), still bind it so they can reach /subscription/plans
+                // Prefer an active/trial company; if user only has suspended company(ies), still bind it so they can reach /subscription/plans
                 $company = $db->fetchOne(
                     "SELECT c.*, cu.role_id
                      FROM `companies` c
                      JOIN `company_users` cu ON c.id = cu.company_id
                      WHERE cu.user_id = :user_id AND cu.status = 'active'
-                     ORDER BY (c.status = 'active') DESC, c.id ASC LIMIT 1",
+                     ORDER BY (c.status IN ('active', 'trial')) DESC, c.id ASC LIMIT 1",
                     ['user_id' => $userId]
                 );
                 $roleId = $company ? (int)$company['role_id'] : null;
@@ -94,7 +94,14 @@ class TenantMiddleware
             || ($request->isPost() && ($uri === '/subscription/upi-submit' || str_starts_with($uri, '/razorpay/order/subscription/') || $uri === '/razorpay/verify'))
         );
 
-        if (!$isSuperAdmin && ($company['status'] ?? 'active') !== 'active') {
+        // Auto-heal legacy companies stuck with companies.status = 'trial' -> 'active' (trial state belongs on subscriptions.status)
+        if (($company['status'] ?? '') === 'trial') {
+            $db->execute("UPDATE `companies` SET `status` = 'active' WHERE `id` = :id", ['id' => (int)$company['id']]);
+            $company['status'] = 'active';
+            Session::set('company_status', 'active');
+        }
+
+        if (!$isSuperAdmin && !in_array($company['status'] ?? 'active', ['active', 'trial'], true)) {
             if (!$isSubscriptionAllowedRoute) {
                 if ($request->isAjax() || str_starts_with($uri, '/api/')) {
                     Response::error('This company account is currently suspended. Please review your subscription plan or contact support.', [], 403);

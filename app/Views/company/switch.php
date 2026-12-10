@@ -14,7 +14,7 @@
                             <div>
                                 <h6 class="fw-bold mb-1">
                                     <?= e($comp['company_name']) ?>
-                                    <?php if (($comp['status'] ?? 'active') !== 'active'): ?>
+                                    <?php if (!in_array($comp['status'] ?? 'active', ['active', 'trial'], true)): ?>
                                         <span class="badge bg-danger-subtle text-danger ms-1">Suspended</span>
                                     <?php endif; ?>
                                 </h6>

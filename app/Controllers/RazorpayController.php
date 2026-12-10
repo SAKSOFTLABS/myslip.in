@@ -50,7 +50,7 @@ class RazorpayController extends Controller
         }
 
         $company = Database::getInstance()->fetchOne("SELECT `status` FROM `companies` WHERE `id` = :id LIMIT 1", ['id' => $companyId]);
-        $isCompanySuspended = ($company && ($company['status'] ?? 'active') !== 'active');
+        $isCompanySuspended = ($company && !in_array($company['status'] ?? 'active', ['active', 'trial'], true));
 
         // Active companies require settings.manage_subscription; suspended companies may pay to reactivate
         if (!$isCompanySuspended && !PermissionService::can(null, 'settings.manage_subscription')) {

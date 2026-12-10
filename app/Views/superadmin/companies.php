@@ -74,8 +74,9 @@
                                 <td class="text-end fw-bold"><?= number_format($c['total_sales_count']) ?></td>
                                 <td class="text-end fw-bold text-success"><?= formatCurrency($c['total_sales_val']) ?></td>
                                 <td class="text-center">
-                                    <span class="badge bg-<?= $c['status'] === 'active' ? 'success' : 'danger' ?>-subtle text-<?= $c['status'] === 'active' ? 'success' : 'danger' ?>">
-                                        <?= ucfirst($c['status']) ?>
+                                    <?php $isTenantActive = in_array($c['status'] ?? 'active', ['active', 'trial'], true); ?>
+                                    <span class="badge bg-<?= $isTenantActive ? 'success' : 'danger' ?>-subtle text-<?= $isTenantActive ? 'success' : 'danger' ?>">
+                                        <?= $isTenantActive ? 'Active' : ucfirst((string)$c['status']) ?>
                                     </span>
                                 </td>
                                 <td class="text-center">
@@ -103,8 +104,8 @@
                                         </a>
                                         <form action="<?= url('/sakadmin/companies/toggle/' . $c['id']) ?>" method="POST" class="d-inline">
                                             <?= csrf_field() ?>
-                                            <button type="submit" class="btn btn-sm btn-outline-<?= $c['status'] === 'active' ? 'warning' : 'success' ?>" title="<?= $c['status'] === 'active' ? 'Suspend Tenant' : 'Activate Tenant' ?>" onclick="return confirm('Change tenant status?')">
-                                                <i class="bi bi-<?= $c['status'] === 'active' ? 'pause-circle' : 'play-circle' ?>"></i>
+                                            <button type="submit" class="btn btn-sm btn-outline-<?= $isTenantActive ? 'warning' : 'success' ?>" title="<?= $isTenantActive ? 'Suspend Tenant' : 'Activate Tenant' ?>" onclick="return confirm('Change tenant status?')">
+                                                <i class="bi bi-<?= $isTenantActive ? 'pause-circle' : 'play-circle' ?>"></i>
                                             </button>
                                         </form>
                                         <button type="button" 

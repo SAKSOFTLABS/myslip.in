@@ -1,17 +1,17 @@
 {
     "app":  "Myslip - Electron",
     "update_type":  "patch",
-    "version":  "1.0.3",
-    "released_at":  "2026-12-08",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.3.zip",
-    "patch_sha256":  "8E0871A86475A1F1A32F294ACCA82EC51C07750F77DDB8EE7EB87C7107CF4821",
-    "patch_size_bytes":  3075082,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.3.zip",
-    "sha256":  "8E0871A86475A1F1A32F294ACCA82EC51C07750F77DDB8EE7EB87C7107CF4821",
-    "size_bytes":  3075082,
+    "version":  "1.0.4",
+    "released_at":  "2026-12-10",
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.4.zip",
+    "patch_sha256":  "171F9A6A4DCA01BDAEFB038ECA4371DDE31C43039A795673CAD6C031BA05FD6F",
+    "patch_size_bytes":  3075337,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.4.zip",
+    "sha256":  "171F9A6A4DCA01BDAEFB038ECA4371DDE31C43039A795673CAD6C031BA05FD6F",
+    "size_bytes":  3075337,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "v1.0.3: Fixed \u0027+ Add Product\u0027 shortcut in Opening Stock Entry (fixed endpoint URL \u0026 JSON response parsing)"
+                          "v1.0.4: Fixed new 30-day free trial companies being treated as suspended (companies now start as active tenants)"
                       ]
 }

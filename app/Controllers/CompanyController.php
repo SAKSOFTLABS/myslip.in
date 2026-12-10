@@ -100,11 +100,11 @@ class CompanyController extends Controller
             $state, $stateCode, $pinCode, $mobile, $alternateMobile, $email, $website, $gstEnabled, $gstin,
             $pan, $cin, $bankName, $bankAccountNo, $bankIfsc, $bankBranch, $upiId, $invoicePrefix
         ) {
-            // 1. Insert Company
+            // 1. Insert Company as an ACTIVE tenant (30-day free trial is tracked in subscriptions.status = 'trial')
             $sql = "INSERT INTO `companies` 
                     (`owner_user_id`, `company_name`, `business_name`, `business_type`, `address_line1`, `address_line2`, `city`, `district`, `state`, `state_code`, `pin_code`, `country`, `mobile`, `alternate_mobile`, `email`, `website`, `gst_enabled`, `gstin`, `pan`, `cin`, `bank_name`, `bank_account_no`, `bank_ifsc`, `bank_branch`, `upi_id`, `invoice_prefix`, `status`) 
                     VALUES 
-                    (:owner, :cname, :bname, :btype, :addr1, :addr2, :city, :dist, :state, :scode, :pincode, 'India', :mobile, :altmobile, :email, :website, :gstenable, :gstin, :pan, :cin, :bname_b, :acc_no, :ifsc, :branch, :upi, :prefix, 'trial')";
+                    (:owner, :cname, :bname, :btype, :addr1, :addr2, :city, :dist, :state, :scode, :pincode, 'India', :mobile, :altmobile, :email, :website, :gstenable, :gstin, :pan, :cin, :bname_b, :acc_no, :ifsc, :branch, :upi, :prefix, 'active')";
             
             $db->execute($sql, [
                 'owner' => $userId,
@@ -267,7 +267,7 @@ class CompanyController extends Controller
         \App\Services\PermissionService::clearCache((int)$userId, $companyId);
         AuditLog::log('Switched Company', 'Company', $companyId);
 
-        if (!Session::isSuperAdmin() && ($company['status'] ?? 'active') !== 'active') {
+        if (!Session::isSuperAdmin() && !in_array($company['status'] ?? 'active', ['active', 'trial'], true)) {
             $this->flash('danger', "Company [{$company['company_name']}] is currently suspended. Please review subscription plans or contact support.");
             $this->redirect('/subscription/plans');
         }

@@ -34,7 +34,7 @@ class SubscriptionController extends Controller
     {
         $companyId = Session::getCompanyId();
         $company = Database::getInstance()->fetchOne("SELECT * FROM `companies` WHERE `id` = :id LIMIT 1", ['id' => $companyId]);
-        $isCompanySuspended = ($company && ($company['status'] ?? 'active') !== 'active');
+        $isCompanySuspended = ($company && !in_array($company['status'] ?? 'active', ['active', 'trial'], true));
 
         // For active companies, enforce settings.manage_subscription permission; suspended companies can always view plans/notice
         if (!$isCompanySuspended && !PermissionService::can(null, 'settings.manage_subscription')) {
@@ -75,7 +75,7 @@ class SubscriptionController extends Controller
         $userId = Session::getUserId();
 
         $company = Database::getInstance()->fetchOne("SELECT * FROM `companies` WHERE `id` = :id LIMIT 1", ['id' => $companyId]);
-        $isCompanySuspended = ($company && ($company['status'] ?? 'active') !== 'active');
+        $isCompanySuspended = ($company && !in_array($company['status'] ?? 'active', ['active', 'trial'], true));
 
         if (!$isCompanySuspended && !PermissionService::can(null, 'settings.manage_subscription')) {
             PermissionMiddleware::deny($this->request, 'You do not have permission to manage company subscriptions.');
@@ -114,7 +114,7 @@ class SubscriptionController extends Controller
         $userId = Session::getUserId();
 
         $company = Database::getInstance()->fetchOne("SELECT `status` FROM `companies` WHERE `id` = :id LIMIT 1", ['id' => $companyId]);
-        $isCompanySuspended = ($company && ($company['status'] ?? 'active') !== 'active');
+        $isCompanySuspended = ($company && !in_array($company['status'] ?? 'active', ['active', 'trial'], true));
 
         if (!$isCompanySuspended && !PermissionService::can(null, 'settings.manage_subscription')) {
             PermissionMiddleware::deny($this->request, 'You do not have permission to submit subscription payments.');
@@ -179,7 +179,7 @@ class SubscriptionController extends Controller
 
         // Prevent suspended companies from bypassing Super Admin suspension via direct self-upgrade
         $company = Database::getInstance()->fetchOne("SELECT `status` FROM `companies` WHERE `id` = :id LIMIT 1", ['id' => $companyId]);
-        if (!Session::isSuperAdmin() && $company && ($company['status'] ?? 'active') !== 'active') {
+        if (!Session::isSuperAdmin() && $company && !in_array($company['status'] ?? 'active', ['active', 'trial'], true)) {
             $this->flash('danger', 'Your company account is currently suspended. Please pay via UPI QR or contact support to reactivate your account.');
             $this->redirect('/subscription/plans');
             return;

@@ -36,7 +36,18 @@ class SubscriptionEngine
             ]
         );
 
-        return $db->lastInsertId();
+        $subId = (int)$db->lastInsertId();
+
+        // Keep tenant company account active during the 30-day free trial
+        $db->execute("UPDATE `companies` SET `status` = 'active' WHERE `id` = :id", ['id' => $companyId]);
+
+        if (\App\Core\Session::getCompanyId() === $companyId) {
+            \App\Core\Session::set('is_subscription_expired', false);
+            \App\Core\Session::set('subscription_expiry_date', $expiryDate);
+            \App\Core\Session::set('company_status', 'active');
+        }
+
+        return $subId;
     }
 
     /**
