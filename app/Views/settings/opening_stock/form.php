@@ -59,6 +59,7 @@ $existingItemsJson = !empty($entry['items']) ? json_encode($entry['items']) : '[
                         </span>
                         <input type="text" 
                                id="barcodeScannerInput" 
+                               data-enter-skip="true"
                                class="form-control" 
                                placeholder="Scan barcode & press Enter..." 
                                onkeydown="if(event.key==='Enter'){event.preventDefault(); handleBarcodeScan(this.value); this.value='';}">
@@ -68,7 +69,7 @@ $existingItemsJson = !empty($entry['items']) ? json_encode($entry['items']) : '[
                     <button type="button" class="btn btn-sm btn-outline-success fw-bold" data-bs-toggle="modal" data-bs-target="#quickProductModal" title="Quick Add New Product">
                         <i class="bi bi-box-seam me-1"></i> + Add Product
                     </button>
-                    <button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="addOpeningStockRow()">
+                    <button type="button" class="btn btn-sm btn-outline-primary fw-bold" data-grid-add-row="true" onclick="addOpeningStockRow()">
                         <i class="bi bi-plus-circle me-1"></i> Add Item Line
                     </button>
                 </div>
@@ -112,7 +113,7 @@ $existingItemsJson = !empty($entry['items']) ? json_encode($entry['items']) : '[
             <div class="card-custom h-100">
                 <div class="card-body">
                     <label class="form-label fw-semibold small">Stock Adjustment Notes / Audit Reason</label>
-                    <textarea name="notes" class="form-control" rows="5" placeholder="Reason for opening stock entry (e.g. FY 2026-2027 opening inventory setup, warehouse count matching, or initial master stock upload)..."><?= e($isEdit ? ($entry['notes'] ?? '') : '') ?></textarea>
+                    <textarea name="notes" data-grid-narration="true" class="form-control" rows="5" placeholder="Reason for opening stock entry (e.g. FY 2026-2027 opening inventory setup, warehouse count matching, or initial master stock upload)..."><?= e($isEdit ? ($entry['notes'] ?? '') : '') ?></textarea>
                     <div class="form-text small text-muted mt-2">
                         <i class="bi bi-info-circle me-1"></i> Saving will automatically update each item's stock (<strong>Existing Stock + Opening Stock Value</strong>) and sync the inventory ledger.
                     </div>
@@ -152,7 +153,7 @@ $existingItemsJson = !empty($entry['items']) ? json_encode($entry['items']) : '[
                         <a href="<?= url('/settings/opening-stock') ?>" class="btn btn-outline-secondary">
                             <i class="bi bi-x-circle me-1"></i> Cancel
                         </a>
-                        <button type="button" class="btn btn-primary fw-bold px-4 shadow-sm" onclick="submitOpeningStockForm()">
+                        <button type="button" data-enter-save="true" class="btn btn-primary fw-bold px-4 shadow-sm" onclick="submitOpeningStockForm()">
                             <i class="bi bi-check-circle-fill me-1"></i> <?= $isEdit ? 'Update & Re-calculate Stock' : 'Save & Update Stock' ?>
                         </button>
                     </div>
@@ -245,6 +246,7 @@ $existingItemsJson = !empty($entry['items']) ? json_encode($entry['items']) : '[
 let catalogItems = <?= json_encode($items ?? []) ?>;
 const existingEntryItems = <?= $existingItemsJson ?>;
 let rowIndexCounter = 0;
+const openingStockHighlightedIdx = {};
 
 document.addEventListener('DOMContentLoaded', function() {
     if (existingEntryItems && existingEntryItems.length > 0) {
@@ -270,9 +272,50 @@ document.addEventListener('DOMContentLoaded', function() {
         addOpeningStockRow();
     }
 
+    const quickProdModalEl = document.getElementById('quickProductModal');
+    if (quickProdModalEl) {
+        quickProdModalEl.addEventListener('shown.bs.modal', function() {
+            this.dataset.quickOpening = '';
+            const nameInput = document.getElementById('quickProductName');
+            if (nameInput) {
+                const prefill = (this.dataset.pendingPrefill || '').trim();
+                if (prefill) nameInput.value = prefill;
+                nameInput.focus();
+                if (nameInput.value) {
+                    const len = nameInput.value.length;
+                    try { nameInput.setSelectionRange(len, len); } catch (err) {}
+                }
+            }
+        });
+        quickProdModalEl.addEventListener('hidden.bs.modal', function() {
+            const targetRowIdx = parseInt(this.dataset.targetRowIndex || '0', 10);
+            const justCreatedIdx = parseInt(this.dataset.justCreatedRowIndex || '0', 10);
+            this.dataset.quickOpening = '';
+            this.dataset.pendingPrefill = '';
+            this.dataset.targetRowIndex = '';
+            this.dataset.justCreatedRowIndex = '';
+            if (justCreatedIdx > 0) {
+                const qtyEl = document.querySelector(`#stockRow_${justCreatedIdx} .row-add-qty`);
+                if (qtyEl) {
+                    qtyEl.focus();
+                    try { qtyEl.select(); } catch (err) {}
+                }
+            } else if (targetRowIdx > 0) {
+                const row = document.getElementById(`stockRow_${targetRowIdx}`);
+                const idEl = row ? row.querySelector('.row-item-id') : null;
+                const nameEl = row ? row.querySelector('.row-item-name') : null;
+                if (nameEl && (!idEl || !idEl.value)) {
+                    nameEl.focus();
+                }
+            }
+        });
+    }
+
     // Quick product form submission
     document.getElementById('quickProductForm').addEventListener('submit', async function(e) {
         e.preventDefault();
+        if (this.dataset.submitting === '1') return;
+        this.dataset.submitting = '1';
         const alertBox = document.getElementById('quickProductAlert');
         const submitBtn = document.getElementById('saveQuickProductBtn');
         const originalBtnHtml = submitBtn.innerHTML;
@@ -306,17 +349,27 @@ document.addEventListener('DOMContentLoaded', function() {
                 };
                 catalogItems.unshift(newItem);
 
-                // Reuse the first blank row if one exists, otherwise append a new row
+                // Prefer the exact row that triggered Enter-to-Create; else reuse first blank row
                 let filledExistingRow = false;
-                const rows = document.querySelectorAll('#openingStockItemsBody tr');
-                for (let i = 0; i < rows.length; i++) {
-                    const idInput = rows[i].querySelector('.row-item-id');
-                    if (idInput && !idInput.value) {
-                        const rowNum = parseInt(rows[i].id.replace('stockRow_', ''), 10);
-                        if (!isNaN(rowNum)) {
-                            selectRowItem(rowNum, newItem.id);
-                            filledExistingRow = true;
-                            break;
+                let selectedRowNum = 0;
+                const modalElForTarget = document.getElementById('quickProductModal');
+                const requestedRowIdx = modalElForTarget ? parseInt(modalElForTarget.dataset.targetRowIndex || '0', 10) : 0;
+                if (requestedRowIdx > 0 && document.getElementById('stockRow_' + requestedRowIdx)) {
+                    selectRowItem(requestedRowIdx, newItem.id);
+                    selectedRowNum = requestedRowIdx;
+                    filledExistingRow = true;
+                } else {
+                    const rows = document.querySelectorAll('#openingStockItemsBody tr');
+                    for (let i = 0; i < rows.length; i++) {
+                        const idInput = rows[i].querySelector('.row-item-id');
+                        if (idInput && !idInput.value) {
+                            const rowNum = parseInt(rows[i].id.replace('stockRow_', ''), 10);
+                            if (!isNaN(rowNum)) {
+                                selectRowItem(rowNum, newItem.id);
+                                selectedRowNum = rowNum;
+                                filledExistingRow = true;
+                                break;
+                            }
                         }
                     }
                 }
@@ -332,11 +385,16 @@ document.addEventListener('DOMContentLoaded', function() {
                         unit: newItem.unit_name,
                         rate: newItem.purchase_rate
                     });
+                    selectedRowNum = rowIndexCounter;
                 }
 
                 // Reset and close modal
                 this.reset();
                 const modalEl = document.getElementById('quickProductModal');
+                if (modalEl) {
+                    modalEl.dataset.justCreatedRowIndex = String(selectedRowNum);
+                    modalEl.dataset.pendingPrefill = '';
+                }
                 const modalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
                 modalInstance.hide();
 
@@ -351,6 +409,7 @@ document.addEventListener('DOMContentLoaded', function() {
             alertBox.textContent = 'Server communication error.';
             alertBox.classList.remove('d-none');
         } finally {
+            this.dataset.submitting = '';
             submitBtn.disabled = false;
             submitBtn.innerHTML = originalBtnHtml;
         }
@@ -392,7 +451,8 @@ function addOpeningStockRow(presetData = null) {
                            value="${itemName ? itemName + (itemCode ? ' [' + itemCode + ']' : '') : ''}" 
                            autocomplete="off"
                            oninput="handleItemSearch(this, ${rowIndexCounter})"
-                           onfocus="handleItemSearch(this, ${rowIndexCounter})">
+                           onfocus="handleItemSearch(this, ${rowIndexCounter})"
+                           onkeydown="navigateOpeningStockDropdown(event, ${rowIndexCounter})">
                     ${itemId ? `<button type="button" class="btn btn-outline-secondary" onclick="clearRowItem(${rowIndexCounter})" title="Change Item"><i class="bi bi-x"></i></button>` : ''}
                 </div>
                 <div class="dropdown-menu w-100 shadow item-autocomplete-dropdown p-0" id="dropdown_${rowIndexCounter}" style="max-height: 250px; overflow-y: auto;"></div>
@@ -493,7 +553,19 @@ function renumberRows() {
 
 function handleItemSearch(input, rowIndex) {
     const dropdown = document.getElementById('dropdown_' + rowIndex);
-    const query = input.value.trim().toLowerCase();
+    const row = dropdown ? dropdown.closest('tr') : null;
+    const idInput = row ? row.querySelector('.row-item-id') : null;
+    if (idInput && idInput.value && input.value.trim() === '') {
+        idInput.value = '';
+    }
+    const rawTrimmed = input.value.trim();
+    const query = rawTrimmed.toLowerCase();
+    openingStockHighlightedIdx[rowIndex] = -1;
+    const hasExact = rawTrimmed ? catalogItems.some(it =>
+        (it.name && it.name.trim().toLowerCase() === query) ||
+        (it.code && it.code.trim().toLowerCase() === query) ||
+        (it.barcode && it.barcode.trim().toLowerCase() === query)
+    ) : false;
 
     const matches = catalogItems.filter(item => {
         const nameMatch = (item.name || '').toLowerCase().includes(query);
@@ -504,22 +576,27 @@ function handleItemSearch(input, rowIndex) {
 
     if (matches.length === 0) {
         dropdown.innerHTML = `
-            <div class="p-2 text-muted small text-center">
-                No matching product found. 
-                <a href="javascript:void(0)" class="text-success fw-bold d-block mt-1" onclick="openQuickModalWithName('${query}')">
-                    <i class="bi bi-plus-circle me-1"></i> Add "${query}" as New Product
-                </a>
+            <div class="p-3 text-muted small text-center">
+                <div class="mb-2">No matching product found for <strong>"${escapeHtml(rawTrimmed)}"</strong></div>
+                <button type="button" class="btn btn-sm btn-outline-success fw-semibold os-quick-create-btn">
+                    <i class="bi bi-plus-circle-fill me-1"></i> Add "${escapeHtml(rawTrimmed)}" as New Product <kbd class="ms-1 bg-success text-white">Enter</kbd>
+                </button>
             </div>
         `;
+        dropdown.querySelector('.os-quick-create-btn')?.addEventListener('mousedown', function(e) {
+            e.preventDefault();
+            dropdown.classList.remove('show');
+            openQuickModalWithName(rawTrimmed, rowIndex);
+        });
         dropdown.classList.add('show');
         return;
     }
 
     let html = '';
-    matches.forEach(item => {
+    matches.forEach((item, idx) => {
         const currentStock = parseFloat(item.current_stock || 0);
         html += `
-            <a href="javascript:void(0)" class="dropdown-item py-2 px-3 border-bottom" onclick="selectRowItem(${rowIndex}, ${item.id})">
+            <a href="javascript:void(0)" class="dropdown-item py-2 px-3 border-bottom" data-item-id="${item.id}" data-idx="${idx}" onmousedown="event.preventDefault(); selectRowItem(${rowIndex}, ${item.id})">
                 <div class="d-flex justify-content-between align-items-center">
                     <div>
                         <strong class="text-dark">${escapeHtml(item.name)}</strong>
@@ -534,8 +611,128 @@ function handleItemSearch(input, rowIndex) {
         `;
     });
 
+    if (rawTrimmed && !hasExact && (!idInput || !idInput.value)) {
+        html += `
+            <div class="border-top bg-light px-3 py-2 d-flex justify-content-between align-items-center small os-quick-create-btn" style="cursor:pointer;">
+                <span class="text-success fw-semibold"><i class="bi bi-plus-circle-fill me-1"></i> Add "${escapeHtml(rawTrimmed)}" as New Product</span>
+                <span class="badge bg-success-subtle text-success">Press Enter</span>
+            </div>
+        `;
+    }
+
     dropdown.innerHTML = html;
     dropdown.classList.add('show');
+
+    dropdown.querySelector('.os-quick-create-btn')?.addEventListener('mousedown', function(e) {
+        e.preventDefault();
+        dropdown.classList.remove('show');
+        openQuickModalWithName(rawTrimmed, rowIndex);
+    });
+}
+
+function navigateOpeningStockDropdown(event, rowIndex) {
+    const dropdown = document.getElementById('dropdown_' + rowIndex);
+    const row = dropdown ? dropdown.closest('tr') : event.target.closest('tr');
+    const nameInput = row ? row.querySelector('.row-item-name') : event.target;
+    const idInput = row ? row.querySelector('.row-item-id') : null;
+    const isDropdownOpen = !!(dropdown && dropdown.classList.contains('show'));
+    const options = isDropdownOpen ? dropdown.querySelectorAll('.dropdown-item[data-item-id]') : [];
+    let idx = openingStockHighlightedIdx[rowIndex] ?? -1;
+
+    if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        if (!isDropdownOpen) {
+            handleItemSearch(nameInput, rowIndex);
+            const freshOpts = dropdown.querySelectorAll('.dropdown-item[data-item-id]');
+            if (freshOpts.length) {
+                openingStockHighlightedIdx[rowIndex] = 0;
+                freshOpts[0].classList.add('active');
+                try { freshOpts[0].scrollIntoView({ block: 'nearest' }); } catch (err) {}
+            }
+            return;
+        }
+        if (options.length) {
+            idx = Math.min(idx + 1, options.length - 1);
+            openingStockHighlightedIdx[rowIndex] = idx;
+            options.forEach((el, i) => {
+                el.classList.toggle('active', i === idx);
+                if (i === idx) { try { el.scrollIntoView({ block: 'nearest' }); } catch (err) {} }
+            });
+        }
+        return;
+    }
+
+    if (event.key === 'ArrowUp') {
+        if (!isDropdownOpen || !options.length) return;
+        event.preventDefault();
+        idx = Math.max(idx - 1, 0);
+        openingStockHighlightedIdx[rowIndex] = idx;
+        options.forEach((el, i) => {
+            el.classList.toggle('active', i === idx);
+            if (i === idx) { try { el.scrollIntoView({ block: 'nearest' }); } catch (err) {} }
+        });
+        return;
+    }
+
+    if (event.key === 'Escape') {
+        if (dropdown) {
+            dropdown.classList.remove('show');
+        }
+        openingStockHighlightedIdx[rowIndex] = -1;
+        return;
+    }
+
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        event.stopPropagation();
+
+        // 1. Highlighted autocomplete option -> select it
+        if (isDropdownOpen && idx >= 0 && options[idx]) {
+            const itemId = parseInt(options[idx].getAttribute('data-item-id'), 10);
+            selectRowItem(rowIndex, itemId);
+            return;
+        }
+
+        const rawQuery = String(nameInput?.value || '').trim();
+        const hasSelectedId = !!(idInput && String(idInput.value || '').trim());
+
+        // 2. Empty Item Description -> close dropdown & jump directly to Narration textarea
+        if (!hasSelectedId && !rawQuery) {
+            if (dropdown) dropdown.classList.remove('show');
+            openingStockHighlightedIdx[rowIndex] = -1;
+            if (typeof window.focusGridNarration === 'function') {
+                window.focusGridNarration(nameInput);
+            }
+            return;
+        }
+
+        // 3. Item already selected -> close dropdown & move to next editable field (Qty)
+        if (hasSelectedId) {
+            if (dropdown) dropdown.classList.remove('show');
+            openingStockHighlightedIdx[rowIndex] = -1;
+            if (typeof window.focusNextFormField === 'function') {
+                window.focusNextFormField(nameInput);
+            }
+            return;
+        }
+
+        // 4. Exact match by name/code/barcode -> select existing item (avoids duplicates)
+        const qLower = rawQuery.toLowerCase();
+        const exact = catalogItems.find(it =>
+            (it.name && it.name.trim().toLowerCase() === qLower) ||
+            (it.code && it.code.trim().toLowerCase() === qLower) ||
+            (it.barcode && it.barcode.trim().toLowerCase() === qLower)
+        );
+        if (exact) {
+            selectRowItem(rowIndex, exact.id);
+            return;
+        }
+
+        // 5. No exact match -> open Add New Product modal prefilled with typed name
+        if (dropdown) dropdown.classList.remove('show');
+        openingStockHighlightedIdx[rowIndex] = -1;
+        openQuickModalWithName(rawQuery, rowIndex);
+    }
 }
 
 function selectRowItem(rowIndex, itemId) {
@@ -665,9 +862,28 @@ function handleBarcodeScan(barcode) {
     }
 }
 
-function openQuickModalWithName(name) {
-    document.getElementById('quickProductName').value = name;
-    new bootstrap.Modal(document.getElementById('quickProductModal')).show();
+function openQuickModalWithName(name, rowIndex = 0) {
+    const trimmed = String(name || '').trim();
+    const modalEl = document.getElementById('quickProductModal');
+    if (!modalEl) return;
+    if (modalEl.classList.contains('show') || modalEl.dataset.quickOpening === '1') return;
+
+    modalEl.dataset.quickOpening = '1';
+    modalEl.dataset.pendingPrefill = trimmed;
+    modalEl.dataset.targetRowIndex = rowIndex ? String(rowIndex) : '';
+    modalEl.dataset.justCreatedRowIndex = '';
+
+    const formEl = document.getElementById('quickProductForm');
+    if (formEl) formEl.reset();
+    const alertEl = document.getElementById('quickProductAlert');
+    if (alertEl) {
+        alertEl.classList.add('d-none');
+        alertEl.textContent = '';
+    }
+    const nameInput = document.getElementById('quickProductName');
+    if (nameInput) nameInput.value = trimmed;
+
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
 }
 
 function submitOpeningStockForm() {

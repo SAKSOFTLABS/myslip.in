@@ -169,6 +169,16 @@ class ItemController extends Controller
             return;
         }
 
+        // Tenant-scoped server-side duplicate item protection (case-insensitive, trimmed)
+        $existingItem = $db->fetchOne(
+            "SELECT `id`, `name` FROM `items` WHERE `company_id` = :comp_id AND `is_deleted` = 0 AND LOWER(TRIM(`name`)) = LOWER(:name) LIMIT 1",
+            ['comp_id' => $companyId, 'name' => $name]
+        );
+        if ($existingItem) {
+            $this->jsonError("Product \"{$existingItem['name']}\" already exists. Please select it from the item search list.");
+            return;
+        }
+
         // Default to first active unit if not provided
         if (!$unitId) {
             $defaultUnit = $db->fetchOne("SELECT id FROM `units` WHERE `status` = 'active' ORDER BY `id` ASC LIMIT 1");

@@ -649,6 +649,12 @@ $showSettingsMenu = can_any(['settings.manage', 'items.adjust_stock', 'settings.
                             <span class="submenu-title">Company Set Up</span>
                         </a>
                     </li>
+                    <li class="submenu-item <?= str_starts_with($path, '/settings/global') ? 'active' : '' ?>">
+                        <a href="<?= url('/settings/global') ?>" class="submenu-link">
+                            <i class="bi bi-sliders2 submenu-icon text-primary"></i>
+                            <span class="submenu-title">Global Settings</span>
+                        </a>
+                    </li>
                     <?php endif; ?>
                     <?php if (can_any(['users.view', 'users.manage'])): ?>
                     <li class="submenu-item <?= str_starts_with($path, '/settings/users') ? 'active' : '' ?>">

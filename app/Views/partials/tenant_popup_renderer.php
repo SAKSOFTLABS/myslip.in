@@ -534,8 +534,15 @@ window.buildMyslipPopupCardHtml = function(popup, isPreview) {
         }
     });
 
-    // Expose hook so seamless in-app sidebar navigation can re-check targeted pages
+    // Expose hooks for seamless navigation and global Esc priority handling
     window.myslipCheckTenantPopup = checkTenantPopup;
+    window.myslipCloseTenantPopup = function() {
+        if (root && root.classList.contains('show')) {
+            closePopup(true);
+            return true;
+        }
+        return false;
+    };
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', checkTenantPopup);

@@ -15,6 +15,7 @@ use App\Services\GstEngine;
 use App\Services\StockEngine;
 use App\Services\AccountingEngine;
 use App\Services\NumberingEngine;
+use App\Services\GlobalSettingsService;
 use Exception;
 
 class PurchaseController extends Controller
@@ -87,7 +88,10 @@ class PurchaseController extends Controller
             'units' => $units,
             'groups' => $groups,
             'nextPurchaseNumber' => $nextPurchaseNumber,
-            'states' => INDIAN_STATES
+            'states' => INDIAN_STATES,
+            'enableItemDiscount' => GlobalSettingsService::isPurchaseItemDiscountEnabled((int)$companyId),
+            'enableItemDiscountPercent' => GlobalSettingsService::isPurchaseItemDiscountPercentEnabled((int)$companyId),
+            'taxInclusive' => GlobalSettingsService::isPurchaseTaxInclusive((int)$companyId)
         ]);
     }
 
@@ -122,16 +126,22 @@ class PurchaseController extends Controller
         $vendorStateCode = $vendor['state_code'] ?: '27';
         $isInterstate = GstEngine::isInterstate($companyStateCode, $vendorStateCode);
 
+        $taxInclusive = $gstEnabled && GlobalSettingsService::isPurchaseTaxInclusive((int)$companyId);
+        $hasTaxInclusiveCol = GlobalSettingsService::ensureTransactionTaxInclusiveColumn('purchases');
         $db = Database::getInstance();
 
         try {
             $purchaseId = $db->transaction(function(Database $db) use (
                 $companyId, $fyId, $userId, $gstEnabled, $vendorId, $vendor, $supplierInvoiceNo,
-                $purchaseDate, $dueDate, $paymentMode, $notes, $isInterstate, $rawItems, $vendorStateCode
+                $purchaseDate, $dueDate, $paymentMode, $notes, $isInterstate, $rawItems, $vendorStateCode,
+                $taxInclusive, $hasTaxInclusiveCol
             ) {
                 $purchaseNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'purchase');
 
+                $allowItemDiscount = GlobalSettingsService::isPurchaseItemDiscountEnabled((int)$companyId);
+                $allowItemDiscountPct = GlobalSettingsService::isPurchaseItemDiscountPercentEnabled((int)$companyId);
                 $grossTotal = 0.00;
+                $itemDiscountTotal = 0.00;
                 $taxableTotal = 0.00;
                 $cgstTotal = 0.00;
                 $sgstTotal = 0.00;
@@ -142,7 +152,24 @@ class PurchaseController extends Controller
                     $itemId = (int)($raw['item_id'] ?? 0);
                     $qty = (float)($raw['quantity'] ?? 0);
                     $rate = (float)($raw['rate'] ?? 0);
-                    $discPct = (float)($raw['discount_percent'] ?? 0);
+                    $rawMode = strtolower(trim((string)($raw['discount_mode'] ?? 'percent')));
+                    if (!$allowItemDiscount && !$allowItemDiscountPct) {
+                        $discPct = 0.0;
+                        $discAmt = 0.0;
+                        $discMode = 'percent';
+                    } elseif ($allowItemDiscount && !$allowItemDiscountPct) {
+                        $discPct = 0.0;
+                        $discAmt = max(0.0, (float)($raw['discount_amount'] ?? 0));
+                        $discMode = 'amount';
+                    } elseif (!$allowItemDiscount && $allowItemDiscountPct) {
+                        $discPct = max(0.0, (float)($raw['discount_percent'] ?? 0));
+                        $discAmt = 0.0;
+                        $discMode = 'percent';
+                    } else {
+                        $discPct = max(0.0, (float)($raw['discount_percent'] ?? 0));
+                        $discAmt = max(0.0, (float)($raw['discount_amount'] ?? 0));
+                        $discMode = ($rawMode === 'amount') ? 'amount' : 'percent';
+                    }
                     $gstRate = (float)($raw['gst_rate'] ?? 0);
 
                     if ($itemId <= 0 || $qty <= 0) continue;
@@ -152,9 +179,10 @@ class PurchaseController extends Controller
                     $hsnSac = $itemRecord ? $itemRecord['hsn_sac'] : null;
                     $unitName = $raw['unit_name'] ?? 'PCS';
 
-                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, 0.00, $gstRate, $isInterstate, $gstEnabled);
+                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, $discAmt, $gstRate, $isInterstate, $gstEnabled, $discMode, $taxInclusive);
 
                     $grossTotal += $computed['gross_amount'];
+                    $itemDiscountTotal += $computed['discount_amount'];
                     $taxableTotal += $computed['taxable_amount'];
                     $cgstTotal += $computed['cgst_amount'];
                     $sgstTotal += $computed['sgst_amount'];
@@ -167,7 +195,7 @@ class PurchaseController extends Controller
                         'quantity' => $qty,
                         'unit_name' => $unitName,
                         'rate' => $rate,
-                        'discount_percent' => $discPct,
+                        'discount_percent' => $computed['discount_percent'],
                         'discount_amount' => $computed['discount_amount'],
                         'taxable_amount' => $computed['taxable_amount'],
                         'gst_rate' => $computed['gst_rate'],
@@ -200,12 +228,19 @@ class PurchaseController extends Controller
                 $paymentStatus = ($balanceAmount == 0) ? 'paid' : (($paidAmount > 0) ? 'partial' : 'unpaid');
 
                 // 1. Insert Purchase
-                $sqlPur = "INSERT INTO `purchases` 
-                    (`company_id`, `financial_year_id`, `purchase_number`, `supplier_invoice_number`, `purchase_date`, `due_date`, `vendor_id`, `vendor_name`, `vendor_gstin`, `vendor_state`, `vendor_state_code`, `is_interstate`, `payment_mode`, `gross_amount`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `round_off`, `grand_total`, `paid_amount`, `balance_amount`, `payment_status`, `notes`, `status`, `created_by`) 
-                    VALUES 
-                    (:comp_id, :fy_id, :pnum, :sinv, :pdate, :due, :vid, :vname, :vgst, :vstate, :vcode, :is_inter, :pmode, :gross, :taxable, :cgst, :sgst, :igst, :tax_amt, :round_off, :grand, :paid, :balance, :pstatus, :notes, 'active', :created_by)";
+                if ($hasTaxInclusiveCol) {
+                    $sqlPur = "INSERT INTO `purchases` 
+                        (`company_id`, `financial_year_id`, `purchase_number`, `supplier_invoice_number`, `purchase_date`, `due_date`, `vendor_id`, `vendor_name`, `vendor_gstin`, `vendor_state`, `vendor_state_code`, `is_interstate`, `tax_inclusive`, `payment_mode`, `gross_amount`, `discount_amount`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `round_off`, `grand_total`, `paid_amount`, `balance_amount`, `payment_status`, `notes`, `status`, `created_by`) 
+                        VALUES 
+                        (:comp_id, :fy_id, :pnum, :sinv, :pdate, :due, :vid, :vname, :vgst, :vstate, :vcode, :is_inter, :tax_incl, :pmode, :gross, :disc_amt, :taxable, :cgst, :sgst, :igst, :tax_amt, :round_off, :grand, :paid, :balance, :pstatus, :notes, 'active', :created_by)";
+                } else {
+                    $sqlPur = "INSERT INTO `purchases` 
+                        (`company_id`, `financial_year_id`, `purchase_number`, `supplier_invoice_number`, `purchase_date`, `due_date`, `vendor_id`, `vendor_name`, `vendor_gstin`, `vendor_state`, `vendor_state_code`, `is_interstate`, `payment_mode`, `gross_amount`, `discount_amount`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `round_off`, `grand_total`, `paid_amount`, `balance_amount`, `payment_status`, `notes`, `status`, `created_by`) 
+                        VALUES 
+                        (:comp_id, :fy_id, :pnum, :sinv, :pdate, :due, :vid, :vname, :vgst, :vstate, :vcode, :is_inter, :pmode, :gross, :disc_amt, :taxable, :cgst, :sgst, :igst, :tax_amt, :round_off, :grand, :paid, :balance, :pstatus, :notes, 'active', :created_by)";
+                }
 
-                $db->execute($sqlPur, [
+                $purParams = [
                     'comp_id' => $companyId,
                     'fy_id' => $fyId,
                     'pnum' => $purchaseNumber,
@@ -220,6 +255,7 @@ class PurchaseController extends Controller
                     'is_inter' => $isInterstate ? 1 : 0,
                     'pmode' => $paymentMode,
                     'gross' => $grossTotal,
+                    'disc_amt' => round($itemDiscountTotal, 2),
                     'taxable' => $taxableTotal,
                     'cgst' => $cgstTotal,
                     'sgst' => $sgstTotal,
@@ -232,7 +268,11 @@ class PurchaseController extends Controller
                     'pstatus' => $paymentStatus,
                     'notes' => $notes,
                     'created_by' => $userId
-                ]);
+                ];
+                if ($hasTaxInclusiveCol) {
+                    $purParams['tax_incl'] = $taxInclusive ? 1 : 0;
+                }
+                $db->execute($sqlPur, $purParams);
 
                 $purchaseId = $db->lastInsertId();
 
@@ -248,7 +288,10 @@ class PurchaseController extends Controller
                     $stmtItem->execute(array_merge(['company_id' => $companyId, 'purchase_id' => $purchaseId], $pItem));
                     $purchaseItemId = $db->lastInsertId();
 
-                    // Record Inward Stock Movement
+                    // Record Inward Stock Movement (net unit cost excludes Input GST ITC)
+                    $effectiveUnitCost = $pItem['quantity'] > 0
+                        ? round($pItem['taxable_amount'] / $pItem['quantity'], 2)
+                        : $pItem['rate'];
                     StockEngine::recordMovement(
                         $companyId,
                         $fyId,
@@ -259,7 +302,7 @@ class PurchaseController extends Controller
                         $purchaseDate,
                         $pItem['quantity'],
                         0.000,
-                        $pItem['rate'],
+                        $effectiveUnitCost,
                         $pItem['taxable_amount'],
                         "Purchase Bill {$purchaseNumber}"
                     );
@@ -422,7 +465,10 @@ class PurchaseController extends Controller
             'units' => $units,
             'groups' => $groups,
             'nextPurchaseNumber' => $purchase['purchase_number'],
-            'states' => INDIAN_STATES
+            'states' => INDIAN_STATES,
+            'enableItemDiscount' => GlobalSettingsService::isPurchaseItemDiscountEnabled((int)$companyId),
+            'enableItemDiscountPercent' => GlobalSettingsService::isPurchaseItemDiscountPercentEnabled((int)$companyId),
+            'taxInclusive' => !empty($purchase['tax_inclusive'])
         ]);
     }
 
@@ -469,16 +515,22 @@ class PurchaseController extends Controller
         $vendorStateCode = $vendor['state_code'] ?: '27';
         $isInterstate = GstEngine::isInterstate($companyStateCode, $vendorStateCode);
 
+        // Preserve original purchase bill's tax_inclusive pricing basis when editing historical bills
+        $taxInclusive = $gstEnabled && !empty($purchase['tax_inclusive']);
         $db = Database::getInstance();
 
         try {
             $db->transaction(function(Database $db) use (
                 $companyId, $fyId, $userId, $gstEnabled, $id, $purchase, $vendorId, $vendor, $supplierInvoiceNo,
-                $purchaseDate, $dueDate, $paymentMode, $notes, $isInterstate, $rawItems, $vendorStateCode
+                $purchaseDate, $dueDate, $paymentMode, $notes, $isInterstate, $rawItems, $vendorStateCode,
+                $taxInclusive
             ) {
                 $purchaseNumber = $purchase['purchase_number'];
 
+                $allowItemDiscount = GlobalSettingsService::isPurchaseItemDiscountEnabled((int)$companyId);
+                $allowItemDiscountPct = GlobalSettingsService::isPurchaseItemDiscountPercentEnabled((int)$companyId);
                 $grossTotal = 0.00;
+                $itemDiscountTotal = 0.00;
                 $taxableTotal = 0.00;
                 $cgstTotal = 0.00;
                 $sgstTotal = 0.00;
@@ -489,7 +541,24 @@ class PurchaseController extends Controller
                     $itemId = (int)($raw['item_id'] ?? 0);
                     $qty = (float)($raw['quantity'] ?? 0);
                     $rate = (float)($raw['rate'] ?? 0);
-                    $discPct = (float)($raw['discount_percent'] ?? 0);
+                    $rawMode = strtolower(trim((string)($raw['discount_mode'] ?? 'percent')));
+                    if (!$allowItemDiscount && !$allowItemDiscountPct) {
+                        $discPct = 0.0;
+                        $discAmt = 0.0;
+                        $discMode = 'percent';
+                    } elseif ($allowItemDiscount && !$allowItemDiscountPct) {
+                        $discPct = 0.0;
+                        $discAmt = max(0.0, (float)($raw['discount_amount'] ?? 0));
+                        $discMode = 'amount';
+                    } elseif (!$allowItemDiscount && $allowItemDiscountPct) {
+                        $discPct = max(0.0, (float)($raw['discount_percent'] ?? 0));
+                        $discAmt = 0.0;
+                        $discMode = 'percent';
+                    } else {
+                        $discPct = max(0.0, (float)($raw['discount_percent'] ?? 0));
+                        $discAmt = max(0.0, (float)($raw['discount_amount'] ?? 0));
+                        $discMode = ($rawMode === 'amount') ? 'amount' : 'percent';
+                    }
                     $gstRate = (float)($raw['gst_rate'] ?? 0);
 
                     if ($itemId <= 0 || $qty <= 0) continue;
@@ -499,9 +568,10 @@ class PurchaseController extends Controller
                     $hsnSac = $itemRecord ? $itemRecord['hsn_sac'] : null;
                     $unitName = $raw['unit_name'] ?? 'PCS';
 
-                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, 0.00, $gstRate, $isInterstate, $gstEnabled);
+                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, $discAmt, $gstRate, $isInterstate, $gstEnabled, $discMode, $taxInclusive);
 
                     $grossTotal += $computed['gross_amount'];
+                    $itemDiscountTotal += $computed['discount_amount'];
                     $taxableTotal += $computed['taxable_amount'];
                     $cgstTotal += $computed['cgst_amount'];
                     $sgstTotal += $computed['sgst_amount'];
@@ -514,7 +584,7 @@ class PurchaseController extends Controller
                         'quantity' => $qty,
                         'unit_name' => $unitName,
                         'rate' => $rate,
-                        'discount_percent' => $discPct,
+                        'discount_percent' => $computed['discount_percent'],
                         'discount_amount' => $computed['discount_amount'],
                         'taxable_amount' => $computed['taxable_amount'],
                         'gst_rate' => $computed['gst_rate'],
@@ -576,6 +646,7 @@ class PurchaseController extends Controller
                     `is_interstate` = :is_inter,
                     `payment_mode` = :pmode,
                     `gross_amount` = :gross,
+                    `discount_amount` = :disc_amt,
                     `taxable_amount` = :taxable,
                     `cgst_amount` = :cgst,
                     `sgst_amount` = :sgst,
@@ -607,6 +678,7 @@ class PurchaseController extends Controller
                     'is_inter' => $isInterstate ? 1 : 0,
                     'pmode' => $paymentMode,
                     'gross' => $grossTotal,
+                    'disc_amt' => round($itemDiscountTotal, 2),
                     'taxable' => $taxableTotal,
                     'cgst' => $cgstTotal,
                     'sgst' => $sgstTotal,
@@ -632,6 +704,9 @@ class PurchaseController extends Controller
                     $stmtItem->execute(array_merge(['company_id' => $companyId, 'purchase_id' => $id], $pItem));
                     $purchaseItemId = $db->lastInsertId();
 
+                    $effectiveUnitCost = $pItem['quantity'] > 0
+                        ? round($pItem['taxable_amount'] / $pItem['quantity'], 2)
+                        : $pItem['rate'];
                     StockEngine::recordMovement(
                         $companyId,
                         $fyId,
@@ -642,7 +717,7 @@ class PurchaseController extends Controller
                         $purchaseDate,
                         $pItem['quantity'],
                         0.000,
-                        $pItem['rate'],
+                        $effectiveUnitCost,
                         $pItem['taxable_amount'],
                         "Purchase Bill {$purchaseNumber} (Updated)"
                     );

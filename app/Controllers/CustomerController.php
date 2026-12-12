@@ -162,6 +162,15 @@ class CustomerController extends Controller
             return;
         }
 
+        $existing = $db->fetchOne(
+            "SELECT id, name FROM `customers` WHERE `company_id` = :comp_id AND LOWER(TRIM(`name`)) = LOWER(:name) AND `is_deleted` = 0 LIMIT 1",
+            ['comp_id' => $companyId, 'name' => $name]
+        );
+        if ($existing) {
+            $this->jsonError("A customer named [{$existing['name']}] already exists. Please select it from the search suggestions.");
+            return;
+        }
+
         $stateCode = '27';
         if (!empty($gstin) && strlen($gstin) >= 2) {
             $stateCode = substr($gstin, 0, 2);

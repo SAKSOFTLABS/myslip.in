@@ -1,17 +1,17 @@
 {
     "app":  "Myslip - Electron",
     "update_type":  "patch",
-    "version":  "1.0.5",
-    "released_at":  "2026-12-10",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.5.zip",
-    "patch_sha256":  "53557620C0A0763F096A28F41198177F75B5B7BD82DDB6C92F01382832D7FB47",
-    "patch_size_bytes":  3074852,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.5.zip",
-    "sha256":  "53557620C0A0763F096A28F41198177F75B5B7BD82DDB6C92F01382832D7FB47",
-    "size_bytes":  3074852,
+    "version":  "1.0.13",
+    "released_at":  "2026-12-13",
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.13.zip",
+    "patch_sha256":  "00F2047DB6951FC113215C42B4EDCA7E64CCD9FBE94DF35A5DE82DCC5987C7C3",
+    "patch_size_bytes":  3098749,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.13.zip",
+    "sha256":  "00F2047DB6951FC113215C42B4EDCA7E64CCD9FBE94DF35A5DE82DCC5987C7C3",
+    "size_bytes":  3098749,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "v1.0.5: Removed duplicate floating top-right toast popup; keeps single clean dismissible banner alert"
+                          "Global Settings: Independent Tax Inclusive Pricing for Sales and Purchase (with historical invoice preservation)"
                       ]
 }

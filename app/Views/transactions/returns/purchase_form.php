@@ -1,6 +1,7 @@
 <?php
 $gstEnabled = \App\Core\Session::get('gst_enabled', true);
 $companyStateCode = \App\Core\Session::get('company_state_code', '27');
+$taxInclusiveActive = $gstEnabled && (isset($taxInclusive) ? (bool)$taxInclusive : \App\Services\GlobalSettingsService::isPurchaseTaxInclusive((int)\App\Core\Session::getCompanyId()));
 ?>
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
@@ -56,7 +57,7 @@ $companyStateCode = \App\Core\Session::get('company_state_code', '27');
     <div class="card-custom mb-3">
         <div class="card-header d-flex justify-content-between align-items-center">
             <span class="fw-bold">Items Returned to Vendor</span>
-            <button type="button" class="btn btn-sm btn-outline-primary" onclick="addBillingRow()">
+            <button type="button" class="btn btn-sm btn-outline-primary" data-grid-add-row="true" onclick="addBillingRow(null, { focusItem: true })">
                 <i class="bi bi-plus-lg me-1"></i> Add Item Line
             </button>
         </div>
@@ -92,7 +93,7 @@ $companyStateCode = \App\Core\Session::get('company_state_code', '27');
             <span class="text-muted">Total Debit Note Amount:</span>
             <span class="fs-4 fw-bold text-success ms-2">₹ <span id="displayGrandTotal">0.00</span></span>
         </div>
-        <button type="submit" class="btn btn-primary fw-bold px-4 shadow-sm">
+        <button type="submit" data-enter-save="true" class="btn btn-primary fw-bold px-4 shadow-sm">
             <i class="bi bi-check2-circle me-1"></i> Save Purchase Return
         </button>
     </div>
@@ -105,6 +106,7 @@ window.GST_ENABLED = <?= $gstEnabled ? 'true' : 'false' ?>;
 window.COMPANY_STATE_CODE = <?= json_encode($companyStateCode) ?>;
 window.IS_INTERSTATE = false;
 window.IS_PURCHASE = true;
+window.TAX_INCLUSIVE = <?= $taxInclusiveActive ? 'true' : 'false' ?>;
 
 (function() {
     const vendorSel = document.getElementById('prVendorSelect');

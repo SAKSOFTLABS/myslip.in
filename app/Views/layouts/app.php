@@ -185,8 +185,11 @@
                 });
             }
 
-            // 5. Update browser history
+            // 5. Update browser history & internal Esc navigation stack
             window.history.pushState({ url: url }, '', url);
+            if (typeof window.myslipOnPageNavigated === 'function') {
+                window.myslipOnPageNavigated(url);
+            }
 
             // 6. Scroll to top
             window.scrollTo(0, 0);
@@ -219,6 +222,9 @@
             window.location.href = url;
         });
     }
+
+    // Expose seamless navigation helper for global Esc back navigation
+    window.myslipNavigateSeamless = navigateSeamless;
 
     // Listen to browser Back/Forward navigation
     window.addEventListener('popstate', function() {

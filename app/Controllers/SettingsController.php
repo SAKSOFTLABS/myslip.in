@@ -12,6 +12,7 @@ use App\Models\Unit;
 use App\Models\ItemGroup;
 use App\Models\AuditLog;
 use App\Models\OpeningStockEntry;
+use App\Services\GlobalSettingsService;
 use App\Services\StockEngine;
 use App\Services\WhatsAppTemplateEngine;
 
@@ -32,6 +33,60 @@ class SettingsController extends Controller
     public function index(): void
     {
         $this->company();
+    }
+
+    /**
+     * Centralized Global Settings page (/settings/global)
+     */
+    public function globalSettings(): void
+    {
+        $companyId = (int)(Session::getCompanyId() ?? 0);
+        $settings = GlobalSettingsService::getAll($companyId, true);
+
+        $this->view('settings.global', [
+            'pageTitle' => 'Global Settings',
+            'globalSettings' => $settings,
+            'settingsSchema' => GlobalSettingsService::getSchema(),
+        ]);
+    }
+
+    /**
+     * Persist Global Settings strictly scoped to active company
+     */
+    public function updateGlobalSettings(): void
+    {
+        $this->validateCsrf();
+        $companyId = (int)(Session::getCompanyId() ?? 0);
+        if ($companyId <= 0) {
+            $this->flash('danger', 'No active company selected.');
+            $this->redirect('/settings/global');
+            return;
+        }
+
+        $payload = [];
+        foreach (GlobalSettingsService::DEFAULTS as $key => $defaultVal) {
+            if (is_bool($defaultVal)) {
+                $payload[$key] = $this->request->input($key) ? true : false;
+            } else {
+                $payload[$key] = $this->request->input($key, $defaultVal);
+            }
+        }
+
+        try {
+            $saved = GlobalSettingsService::saveSettings($companyId, $payload);
+
+            $auditData = [];
+            foreach ($saved as $k => $v) {
+                $auditData[$k] = is_bool($v) ? ($v ? 1 : 0) : $v;
+            }
+            AuditLog::log('Global Settings Updated', 'Settings', $companyId, $auditData);
+
+            $this->flash('success', 'Global Settings saved successfully.');
+        } catch (\Throwable $e) {
+            $this->flash('danger', 'Failed to save Global Settings: ' . $e->getMessage());
+        }
+
+        $this->redirect('/settings/global');
     }
 
     public function company(): void

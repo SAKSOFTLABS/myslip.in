@@ -284,7 +284,14 @@ document.addEventListener('DOMContentLoaded', function() {
         clearBtnId: 'btnClearAccount',
         dataList: window.AVAILABLE_ACCOUNTS,
         onSelect: onAccountSelected,
-        onClear: onAccountCleared
+        onClear: onAccountCleared,
+        quickCreate: {
+            modalId: 'quickAccountModal',
+            formId: 'quickAccountForm',
+            nameInputId: 'quickAccountName',
+            alertId: 'quickAccountAlert',
+            label: 'Account'
+        }
     });
 
     // Hydrate existing account in Edit Mode
@@ -328,39 +335,8 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    const formInputs = [
-        'accountSearchInput',
-        'receiptDate',
-        'depositAccountId',
-        'chequeNo',
-        'utrNo',
-        'voucherNotes',
-        'voucherAmountInput'
-    ];
-
-    formInputs.forEach((id, index) => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        el.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') {
-                const dropdown = document.getElementById('accountDropdownList');
-                if (id === 'accountSearchInput' && dropdown && !dropdown.classList.contains('d-none')) {
-                    return;
-                }
-                e.preventDefault();
-                const nextId = formInputs[index + 1];
-                if (nextId) {
-                    const nextEl = document.getElementById(nextId);
-                    if (nextEl) {
-                        nextEl.focus();
-                        if (typeof nextEl.select === 'function') nextEl.select();
-                    }
-                } else {
-                    document.getElementById('btnSubmitReceipt')?.click();
-                }
-            }
-        });
-    });
+    // Global Enter-key field navigation is handled centrally by initGlobalEnterNavigation() in app.js
+    // (advances through visible fields including Flatpickr date inputs and focuses Save button on final field).
 
     // F8 or Ctrl+Enter to save receipt (only when Quick Account modal is closed)
     document.addEventListener('keydown', function(e) {

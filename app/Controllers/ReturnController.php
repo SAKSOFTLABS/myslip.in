@@ -14,6 +14,7 @@ use App\Services\GstEngine;
 use App\Services\StockEngine;
 use App\Services\AccountingEngine;
 use App\Services\NumberingEngine;
+use App\Services\GlobalSettingsService;
 use Exception;
 
 class ReturnController extends Controller
@@ -142,7 +143,8 @@ class ReturnController extends Controller
         $this->view('transactions.returns.sales_form', [
             'pageTitle' => 'New Sales Return (Credit Note)',
             'customers' => $customers,
-            'items' => $items
+            'items' => $items,
+            'taxInclusive' => GlobalSettingsService::isSalesTaxInclusive((int)$companyId)
         ]);
     }
 
@@ -184,6 +186,7 @@ class ReturnController extends Controller
                 $reason, $isInterstate, $rawItems
             ) {
                 $returnNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'sales_return');
+                $salesTaxInclusive = $gstEnabled && GlobalSettingsService::isSalesTaxInclusive((int)$companyId);
 
                 $taxableTotal = 0.00;
                 $cgstTotal = 0.00;
@@ -206,7 +209,7 @@ class ReturnController extends Controller
                     $itemName = $itemRecord ? $itemRecord['name'] : 'Item';
                     $hsnSac = $itemRecord ? $itemRecord['hsn_sac'] : null;
 
-                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, 0.00, $gstRate, $isInterstate, $gstEnabled);
+                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, 0.00, $gstRate, $isInterstate, $gstEnabled, 'percent', $salesTaxInclusive);
 
                     $taxableTotal += $computed['taxable_amount'];
                     $cgstTotal += $computed['cgst_amount'];
@@ -354,6 +357,7 @@ class ReturnController extends Controller
             'vendors' => $vendors,
             'items' => $items,
             'purchases' => $purchases,
+            'taxInclusive' => GlobalSettingsService::isPurchaseTaxInclusive((int)$companyId)
         ]);
     }
 
@@ -399,6 +403,7 @@ class ReturnController extends Controller
                 $returnDate, $reason, $isInterstate, $rawItems
             ) {
                 $returnNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'purchase_return');
+                $purchaseTaxInclusive = $gstEnabled && GlobalSettingsService::isPurchaseTaxInclusive((int)$companyId);
 
                 $taxableTotal = 0.00;
                 $cgstTotal = 0.00;
@@ -421,7 +426,7 @@ class ReturnController extends Controller
                     $itemName = $itemRecord ? $itemRecord['name'] : 'Item';
                     $hsnSac = $itemRecord ? $itemRecord['hsn_sac'] : null;
 
-                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, 0.00, $gstRate, $isInterstate, $gstEnabled);
+                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, 0.00, $gstRate, $isInterstate, $gstEnabled, 'percent', $purchaseTaxInclusive);
 
                     $taxableTotal += $computed['taxable_amount'];
                     $cgstTotal += $computed['cgst_amount'];

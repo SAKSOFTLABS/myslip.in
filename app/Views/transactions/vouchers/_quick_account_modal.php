@@ -107,32 +107,47 @@ document.addEventListener('DOMContentLoaded', function() {
     if (!modalEl || !formEl) return;
 
     modalEl.addEventListener('shown.bs.modal', function() {
+        this.dataset.quickOpening = '';
         const alertEl = document.getElementById('quickAccountAlert');
         if (alertEl) {
             alertEl.classList.add('d-none');
             alertEl.textContent = '';
         }
 
-        // Pre-fill account name if user typed something unmatched in the voucher search box
+        // Pre-fill account name from Enter-to-create or unmatched search input text
         const nameInput = document.getElementById('quickAccountName');
         const hiddenAcc = document.getElementById('accountSelect');
         const searchInput = document.getElementById('accountSearchInput');
         if (nameInput) {
-            if (!nameInput.value.trim() && hiddenAcc && !hiddenAcc.value && searchInput && searchInput.value.trim()) {
+            const pendingPrefill = (this.dataset.pendingPrefill || '').trim();
+            if (pendingPrefill) {
+                nameInput.value = pendingPrefill;
+            } else if (!nameInput.value.trim() && hiddenAcc && !hiddenAcc.value && searchInput && searchInput.value.trim()) {
                 nameInput.value = searchInput.value.trim();
             }
             nameInput.focus();
-            nameInput.select();
+            if (nameInput.value) {
+                const len = nameInput.value.length;
+                nameInput.setSelectionRange(len, len);
+            }
         }
     });
 
     modalEl.addEventListener('hidden.bs.modal', function() {
+        const returnFocusId = this.dataset.returnFocusId || 'accountSearchInput';
+        this.dataset.quickOpening = '';
+        this.dataset.pendingPrefill = '';
+        this.dataset.returnFocusId = '';
         formEl.reset();
         toggleQuickBankFields();
         const alertEl = document.getElementById('quickAccountAlert');
         if (alertEl) {
             alertEl.classList.add('d-none');
             alertEl.textContent = '';
+        }
+        const hiddenAcc = document.getElementById('accountSelect');
+        if (hiddenAcc && !hiddenAcc.value) {
+            document.getElementById(returnFocusId)?.focus();
         }
     });
 

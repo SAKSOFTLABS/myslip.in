@@ -16,7 +16,59 @@ function escapeHtml(str) {
 }
 
 /**
- * Type & Select Autocomplete for Customer and Vendor selection
+ * Shared safe opener for Quick Add Customer / Vendor / Account modals.
+ * Prevents duplicate openings, trims & prefills the typed name, and preserves transaction state on close.
+ */
+function openQuickPartyModal(options) {
+    if (!options || !options.modalId) return false;
+    const modalEl = document.getElementById(options.modalId);
+    if (!modalEl) return false;
+
+    // Guard against duplicate openings from repeated Enter key presses
+    if (modalEl.classList.contains('show') || modalEl.dataset.quickOpening === '1') {
+        return false;
+    }
+
+    const trimmedName = (options.prefillName || '').trim();
+    modalEl.dataset.quickOpening = '1';
+    modalEl.dataset.pendingPrefill = trimmedName;
+    if (options.returnFocusId) {
+        modalEl.dataset.returnFocusId = options.returnFocusId;
+    }
+
+    if (options.alertId) {
+        const alertEl = document.getElementById(options.alertId);
+        if (alertEl) {
+            alertEl.classList.add('d-none');
+            alertEl.textContent = '';
+        }
+    }
+
+    if (options.formId) {
+        const formEl = document.getElementById(options.formId);
+        if (formEl) formEl.reset();
+    }
+
+    if (options.nameInputId) {
+        const nameInput = document.getElementById(options.nameInputId);
+        if (nameInput) {
+            nameInput.value = trimmedName;
+        }
+    }
+
+    if (window.bootstrap && window.bootstrap.Modal) {
+        const modalInstance = window.bootstrap.Modal.getOrCreateInstance(modalEl);
+        modalInstance.show();
+    } else {
+        modalEl.dataset.quickOpening = '';
+        return false;
+    }
+
+    return true;
+}
+
+/**
+ * Type & Select Autocomplete for Customer and Vendor selection (with Smart Enter-to-Create)
  */
 function initEntitySearch(config) {
     const searchInput = document.getElementById(config.inputId);
@@ -24,13 +76,69 @@ function initEntitySearch(config) {
     const dropdown = document.getElementById(config.dropdownId);
     const clearBtn = config.clearBtnId ? document.getElementById(config.clearBtnId) : null;
     const items = config.dataList || [];
+    const quickCreate = config.quickCreate || null;
     let highlightedIndex = -1;
 
-    if (!searchInput || !hiddenInput || !dropdown) return;
+    if (!searchInput || !hiddenInput || !dropdown) return null;
 
-    function renderOptions(filteredList) {
+    function normalizeText(str) {
+        return String(str || '').trim().toLowerCase();
+    }
+
+    function findExactMatch(rawText) {
+        const q = normalizeText(rawText);
+        if (!q) return null;
+        return items.find(it => normalizeText(it.name) === q) || null;
+    }
+
+    function filterEntities(rawQuery) {
+        const query = normalizeText(rawQuery);
+        if (!query) return items.slice();
+        return items.filter(it =>
+            (it.name && it.name.toLowerCase().includes(query)) ||
+            (it.mobile && String(it.mobile).includes(query)) ||
+            (it.gstin && it.gstin.toLowerCase().includes(query))
+        );
+    }
+
+    function triggerQuickCreate(rawName) {
+        if (!quickCreate) return false;
+        const trimmed = String(rawName || '').trim();
+        if (!trimmed) return false;
+        dropdown.classList.add('d-none');
+        highlightedIndex = -1;
+        return openQuickPartyModal({
+            modalId: quickCreate.modalId,
+            formId: quickCreate.formId,
+            nameInputId: quickCreate.nameInputId,
+            alertId: quickCreate.alertId,
+            prefillName: trimmed,
+            returnFocusId: config.inputId
+        });
+    }
+
+    function renderOptions(filteredList, rawQuery = '') {
+        const trimmedQuery = String(rawQuery || '').trim();
+        const hasExact = trimmedQuery ? !!findExactMatch(trimmedQuery) : false;
+        const entityLabel = quickCreate?.label || (config.entityType === 'vendor' ? 'Vendor' : 'Customer');
+
         if (!filteredList.length) {
-            dropdown.innerHTML = `<div class="p-3 text-center text-muted small"><i class="bi bi-search me-1"></i> No matching ${config.entityType || 'entry'} found</div>`;
+            if (quickCreate && trimmedQuery) {
+                dropdown.innerHTML = `
+                    <div class="p-3 text-center text-muted small">
+                        <div class="mb-2"><i class="bi bi-search me-1"></i> No matching ${escapeHtml(config.entityType || 'entry')} found for <strong>"${escapeHtml(trimmedQuery)}"</strong></div>
+                        <button type="button" class="btn btn-sm btn-outline-primary fw-semibold type-select-create-btn">
+                            <i class="bi bi-plus-circle-fill me-1"></i> Add "${escapeHtml(trimmedQuery)}" as New ${escapeHtml(entityLabel)} <kbd class="ms-1 bg-primary text-white">Enter</kbd>
+                        </button>
+                    </div>
+                `;
+                dropdown.querySelector('.type-select-create-btn')?.addEventListener('mousedown', function(e) {
+                    e.preventDefault();
+                    triggerQuickCreate(trimmedQuery);
+                });
+            } else {
+                dropdown.innerHTML = `<div class="p-3 text-center text-muted small"><i class="bi bi-search me-1"></i> No matching ${escapeHtml(config.entityType || 'entry')} found</div>`;
+            }
             dropdown.classList.remove('d-none');
             return;
         }
@@ -60,18 +168,32 @@ function initEntitySearch(config) {
             `;
         });
 
+        if (quickCreate && trimmedQuery && !hasExact && !hiddenInput.value) {
+            html += `
+                <div class="border-top bg-light px-3 py-2 d-flex justify-content-between align-items-center small type-select-create-btn" style="cursor:pointer;">
+                    <span class="text-primary fw-semibold"><i class="bi bi-plus-circle-fill me-1"></i> Add "${escapeHtml(trimmedQuery)}" as New ${escapeHtml(entityLabel)}</span>
+                    <span class="badge bg-primary-subtle text-primary">Press Enter</span>
+                </div>
+            `;
+        }
+
         dropdown.innerHTML = html;
         dropdown.classList.remove('d-none');
 
         dropdown.querySelectorAll('.type-select-option').forEach(el => {
             el.addEventListener('mousedown', function(e) {
                 e.preventDefault();
-                const id = parseInt(this.getAttribute('data-id'));
-                const selItem = items.find(it => parseInt(it.id) === id);
+                const id = parseInt(this.getAttribute('data-id'), 10);
+                const selItem = items.find(it => parseInt(it.id, 10) === id);
                 if (selItem) {
                     selectEntity(selItem);
                 }
             });
+        });
+
+        dropdown.querySelector('.type-select-create-btn')?.addEventListener('mousedown', function(e) {
+            e.preventDefault();
+            triggerQuickCreate(trimmedQuery);
         });
     }
 
@@ -109,14 +231,10 @@ function initEntitySearch(config) {
     }
 
     searchInput.addEventListener('focus', function() {
-        const query = this.value.trim().toLowerCase();
-        const filtered = query ? items.filter(it => 
-            (it.name && it.name.toLowerCase().includes(query)) ||
-            (it.mobile && it.mobile.includes(query)) ||
-            (it.gstin && it.gstin.toLowerCase().includes(query))
-        ) : items;
+        const query = hiddenInput.value ? '' : this.value;
+        const filtered = filterEntities(query);
         highlightedIndex = -1;
-        renderOptions(filtered);
+        renderOptions(filtered, query);
     });
 
     searchInput.addEventListener('input', function() {
@@ -130,46 +248,91 @@ function initEntitySearch(config) {
             clearBtn.classList.toggle('d-none', !this.value.trim());
         }
 
-        const query = this.value.trim().toLowerCase();
-        const filtered = query ? items.filter(it => 
-            (it.name && it.name.toLowerCase().includes(query)) ||
-            (it.mobile && it.mobile.includes(query)) ||
-            (it.gstin && it.gstin.toLowerCase().includes(query))
-        ) : items;
+        const filtered = filterEntities(this.value);
         highlightedIndex = -1;
-        renderOptions(filtered);
+        renderOptions(filtered, this.value);
     });
 
     searchInput.addEventListener('keydown', function(e) {
         const options = dropdown.querySelectorAll('.type-select-option');
-        if (dropdown.classList.contains('d-none') || !options.length) {
-            if (e.key === 'ArrowDown') {
-                searchInput.dispatchEvent(new Event('focus'));
+        const isDropdownOpen = !dropdown.classList.contains('d-none');
+
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (!isDropdownOpen) {
+                const query = hiddenInput.value ? '' : searchInput.value;
+                renderOptions(filterEntities(query), query);
+                const freshOpts = dropdown.querySelectorAll('.type-select-option');
+                if (freshOpts.length) {
+                    highlightedIndex = 0;
+                    updateHighlight(freshOpts);
+                }
+                return;
+            }
+            if (options.length) {
+                highlightedIndex = Math.min(highlightedIndex + 1, options.length - 1);
+                updateHighlight(options);
             }
             return;
         }
 
-        if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            highlightedIndex = Math.min(highlightedIndex + 1, options.length - 1);
-            updateHighlight(options);
-        } else if (e.key === 'ArrowUp') {
+        if (e.key === 'ArrowUp') {
+            if (!isDropdownOpen || !options.length) return;
             e.preventDefault();
             highlightedIndex = Math.max(highlightedIndex - 1, 0);
             updateHighlight(options);
-        } else if (e.key === 'Enter') {
+            return;
+        }
+
+        if (e.key === 'Escape') {
+            dropdown.classList.add('d-none');
+            highlightedIndex = -1;
+            return;
+        }
+
+        if (e.key === 'Enter') {
+            // Always prevent Enter inside Customer/Vendor search from accidentally submitting the transaction form
             e.preventDefault();
-            if (highlightedIndex >= 0 && options[highlightedIndex]) {
-                const id = parseInt(options[highlightedIndex].getAttribute('data-id'));
-                const selItem = items.find(it => parseInt(it.id) === id);
-                if (selItem) selectEntity(selItem);
-            } else if (options.length === 1) {
-                const id = parseInt(options[0].getAttribute('data-id'));
-                const selItem = items.find(it => parseInt(it.id) === id);
+
+            // If an existing customer/vendor is already selected, do not open Add New popup; advance to next field
+            if (hiddenInput.value) {
+                dropdown.classList.add('d-none');
+                if (typeof window.focusNextFormField === 'function') {
+                    window.focusNextFormField(searchInput);
+                }
+                return;
+            }
+
+            const trimmed = searchInput.value.trim();
+            if (!trimmed) {
+                return;
+            }
+
+            // 1. If a suggestion is highlighted via keyboard navigation, select it
+            if (isDropdownOpen && highlightedIndex >= 0 && options[highlightedIndex]) {
+                const id = parseInt(options[highlightedIndex].getAttribute('data-id'), 10);
+                const selItem = items.find(it => parseInt(it.id, 10) === id);
+                if (selItem) {
+                    selectEntity(selItem);
+                    return;
+                }
+            }
+
+            // 2. If an exact case-insensitive match exists, select it (avoids duplicates)
+            const exact = findExactMatch(trimmed);
+            if (exact) {
+                selectEntity(exact);
+                return;
+            }
+
+            // 3. Otherwise open the existing Add New Customer/Vendor modal with trimmed name prefilled
+            if (quickCreate) {
+                triggerQuickCreate(trimmed);
+            } else if (isDropdownOpen && options.length === 1) {
+                const id = parseInt(options[0].getAttribute('data-id'), 10);
+                const selItem = items.find(it => parseInt(it.id, 10) === id);
                 if (selItem) selectEntity(selItem);
             }
-        } else if (e.key === 'Escape') {
-            dropdown.classList.add('d-none');
         }
     });
 
@@ -183,14 +346,20 @@ function initEntitySearch(config) {
     }
 
     document.addEventListener('click', function(e) {
-        if (!searchInput.contains(e.target) && !dropdown.contains(e.target)) {
+        if (!searchInput.contains(e.target) && !dropdown.contains(e.target) && (!clearBtn || !clearBtn.contains(e.target))) {
             dropdown.classList.add('d-none');
         }
     });
+
+    return {
+        selectEntity,
+        clearEntity,
+        findExactMatch
+    };
 }
 
 /**
- * Type, Search & Select Autocomplete for All Ledger Account Heads (Receipts & Payments)
+ * Type, Search & Select Autocomplete for All Ledger Account Heads (Receipts & Payments, with Smart Enter-to-Create)
  */
 function initAccountSearch(config) {
     const searchInput = document.getElementById(config.inputId);
@@ -198,6 +367,7 @@ function initAccountSearch(config) {
     const dropdown = document.getElementById(config.dropdownId);
     const clearBtn = config.clearBtnId ? document.getElementById(config.clearBtnId) : null;
     const items = Array.isArray(config.dataList) ? config.dataList : [];
+    const quickCreate = config.quickCreate || null;
     let highlightedIndex = -1;
     let currentFiltered = [];
 
@@ -211,6 +381,19 @@ function initAccountSearch(config) {
         capital: 'bg-info-subtle text-info'
     };
 
+    function stripPartyPrefix(name) {
+        return String(name || '').replace(/^(customer|vendor)\s*-\s*/i, '').trim().toLowerCase();
+    }
+
+    function findExactMatch(text) {
+        const q = (text || '').trim().toLowerCase();
+        if (!q) return null;
+        return items.find(it => {
+            const rawName = (it.name || '').trim().toLowerCase();
+            return rawName === q || stripPartyPrefix(it.name) === q;
+        }) || null;
+    }
+
     function filterAccounts(rawQuery) {
         const query = (rawQuery || '').trim().toLowerCase();
         if (!query) return items.slice();
@@ -218,6 +401,7 @@ function initAccountSearch(config) {
         const scored = [];
         for (const it of items) {
             const name = (it.name || '').toLowerCase();
+            const stripped = stripPartyPrefix(it.name);
             const group = (it.group_name || '').toLowerCase();
             const category = (it.category || '').toLowerCase();
             const mobile = (it.mobile || '').toLowerCase();
@@ -225,8 +409,8 @@ function initAccountSearch(config) {
             const state = (it.state || '').toLowerCase();
 
             let score = 0;
-            if (name === query) score = 100;
-            else if (name.startsWith(query)) score = 80;
+            if (name === query || stripped === query) score = 100;
+            else if (name.startsWith(query) || stripped.startsWith(query)) score = 80;
             else if (name.includes(query)) score = 60;
             else if (group.includes(query) || category.includes(query)) score = 40;
             else if (mobile.includes(query) || gstin.includes(query) || state.includes(query)) score = 30;
@@ -240,10 +424,45 @@ function initAccountSearch(config) {
         return scored.map(s => s.it);
     }
 
-    function renderOptions(filteredList) {
+    function triggerQuickCreate(rawName) {
+        if (!quickCreate) return false;
+        const trimmed = String(rawName || '').trim();
+        if (!trimmed) return false;
+        dropdown.classList.add('d-none');
+        highlightedIndex = -1;
+        return openQuickPartyModal({
+            modalId: quickCreate.modalId,
+            formId: quickCreate.formId,
+            nameInputId: quickCreate.nameInputId,
+            alertId: quickCreate.alertId,
+            prefillName: trimmed,
+            returnFocusId: config.inputId
+        });
+    }
+
+    function renderOptions(filteredList, rawQuery = '') {
         currentFiltered = filteredList.slice(0, 40);
+        const trimmedQuery = String(rawQuery || '').trim();
+        const hasExact = trimmedQuery ? !!findExactMatch(trimmedQuery) : false;
+        const entityLabel = quickCreate?.label || 'Account';
+
         if (!currentFiltered.length) {
-            dropdown.innerHTML = `<div class="p-3 text-center text-muted small"><i class="bi bi-search me-1"></i> No matching account head found</div>`;
+            if (quickCreate && trimmedQuery) {
+                dropdown.innerHTML = `
+                    <div class="p-3 text-center text-muted small">
+                        <div class="mb-2"><i class="bi bi-search me-1"></i> No matching account found for <strong>"${escapeHtml(trimmedQuery)}"</strong></div>
+                        <button type="button" class="btn btn-sm btn-outline-primary fw-semibold type-select-create-btn">
+                            <i class="bi bi-plus-circle-fill me-1"></i> Add "${escapeHtml(trimmedQuery)}" as New ${escapeHtml(entityLabel)} <kbd class="ms-1 bg-primary text-white">Enter</kbd>
+                        </button>
+                    </div>
+                `;
+                dropdown.querySelector('.type-select-create-btn')?.addEventListener('mousedown', function(e) {
+                    e.preventDefault();
+                    triggerQuickCreate(trimmedQuery);
+                });
+            } else {
+                dropdown.innerHTML = `<div class="p-3 text-center text-muted small"><i class="bi bi-search me-1"></i> No matching account head found</div>`;
+            }
             dropdown.classList.remove('d-none');
             return;
         }
@@ -282,6 +501,15 @@ function initAccountSearch(config) {
             `;
         });
 
+        if (quickCreate && trimmedQuery && !hasExact && !hiddenInput.value) {
+            html += `
+                <div class="border-top bg-light px-3 py-2 d-flex justify-content-between align-items-center small type-select-create-btn" style="cursor:pointer;">
+                    <span class="text-primary fw-semibold"><i class="bi bi-plus-circle-fill me-1"></i> Add "${escapeHtml(trimmedQuery)}" as New ${escapeHtml(entityLabel)}</span>
+                    <span class="badge bg-primary-subtle text-primary">Press Enter</span>
+                </div>
+            `;
+        }
+
         dropdown.innerHTML = html;
         dropdown.classList.remove('d-none');
 
@@ -294,6 +522,11 @@ function initAccountSearch(config) {
                     selectAccount(selItem);
                 }
             });
+        });
+
+        dropdown.querySelector('.type-select-create-btn')?.addEventListener('mousedown', function(e) {
+            e.preventDefault();
+            triggerQuickCreate(trimmedQuery);
         });
     }
 
@@ -345,8 +578,8 @@ function initAccountSearch(config) {
         // When focused with an already-selected value, show all options so user can easily switch
         const query = hiddenInput.value ? '' : this.value;
         const filtered = filterAccounts(query);
-        highlightedIndex = filtered.length > 0 ? 0 : -1;
-        renderOptions(filtered);
+        highlightedIndex = -1;
+        renderOptions(filtered, query);
     });
 
     searchInput.addEventListener('input', function() {
@@ -361,41 +594,87 @@ function initAccountSearch(config) {
         }
 
         const filtered = filterAccounts(this.value);
-        highlightedIndex = filtered.length > 0 ? 0 : -1;
-        renderOptions(filtered);
+        highlightedIndex = -1;
+        renderOptions(filtered, this.value);
     });
 
     searchInput.addEventListener('keydown', function(e) {
         const options = dropdown.querySelectorAll('.type-select-option');
-        if (dropdown.classList.contains('d-none') || !options.length) {
-            if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                const filtered = filterAccounts(hiddenInput.value ? '' : searchInput.value);
-                highlightedIndex = filtered.length > 0 ? 0 : -1;
-                renderOptions(filtered);
+        const isDropdownOpen = !dropdown.classList.contains('d-none');
+
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (!isDropdownOpen) {
+                const query = hiddenInput.value ? '' : searchInput.value;
+                renderOptions(filterAccounts(query), query);
+                const freshOpts = dropdown.querySelectorAll('.type-select-option');
+                if (freshOpts.length) {
+                    highlightedIndex = 0;
+                    updateHighlight(freshOpts);
+                }
+                return;
+            }
+            if (options.length) {
+                highlightedIndex = Math.min(highlightedIndex + 1, options.length - 1);
+                updateHighlight(options);
             }
             return;
         }
 
-        if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            highlightedIndex = Math.min(highlightedIndex + 1, options.length - 1);
-            updateHighlight(options);
-        } else if (e.key === 'ArrowUp') {
+        if (e.key === 'ArrowUp') {
+            if (!isDropdownOpen || !options.length) return;
             e.preventDefault();
             highlightedIndex = Math.max(highlightedIndex - 1, 0);
             updateHighlight(options);
-        } else if (e.key === 'Enter') {
+            return;
+        }
+
+        if (e.key === 'Escape') {
+            dropdown.classList.add('d-none');
+            highlightedIndex = -1;
+            return;
+        }
+
+        if (e.key === 'Enter') {
+            // If already selected, close dropdown and let voucher navigation handle advancing fields
+            if (hiddenInput.value) {
+                dropdown.classList.add('d-none');
+                return;
+            }
+
             e.preventDefault();
-            const targetIdx = highlightedIndex >= 0 ? highlightedIndex : 0;
-            if (options[targetIdx]) {
-                const id = parseInt(options[targetIdx].getAttribute('data-id'), 10);
+            e.stopImmediatePropagation();
+
+            const trimmed = searchInput.value.trim();
+            if (!trimmed) {
+                return;
+            }
+
+            // 1. If a suggestion is highlighted via keyboard, select it
+            if (isDropdownOpen && highlightedIndex >= 0 && options[highlightedIndex]) {
+                const id = parseInt(options[highlightedIndex].getAttribute('data-id'), 10);
+                const selItem = items.find(it => parseInt(it.id, 10) === id);
+                if (selItem) {
+                    selectAccount(selItem);
+                    return;
+                }
+            }
+
+            // 2. If exact match (including stripped Customer - / Vendor - name), select it
+            const exact = findExactMatch(trimmed);
+            if (exact) {
+                selectAccount(exact);
+                return;
+            }
+
+            // 3. Otherwise open existing Add New modal prefilled with trimmed name
+            if (quickCreate) {
+                triggerQuickCreate(trimmed);
+            } else if (isDropdownOpen && options.length === 1) {
+                const id = parseInt(options[0].getAttribute('data-id'), 10);
                 const selItem = items.find(it => parseInt(it.id, 10) === id);
                 if (selItem) selectAccount(selItem);
             }
-        } else if (e.key === 'Escape') {
-            dropdown.classList.add('d-none');
-            highlightedIndex = -1;
         }
     });
 
@@ -408,27 +687,28 @@ function initAccountSearch(config) {
     return {
         selectAccount,
         clearAccount,
-        findExactMatch: function(text) {
-            const q = (text || '').trim().toLowerCase();
-            if (!q) return null;
-            return items.find(it => (it.name || '').trim().toLowerCase() === q) || null;
-        }
+        findExactMatch
     };
 }
 
 /**
  * Add a dynamic item billing row with Type & Select
  */
-function addBillingRow(itemData = null) {
+function addBillingRow(itemData = null, options = null) {
     itemRowCount++;
     const tbody = document.getElementById('billingItemsBody');
-    if (!tbody) return;
+    if (!tbody) return null;
 
     const row = document.createElement('tr');
     row.id = `row_${itemRowCount}`;
     row.className = 'billing-row align-middle';
+    row.dataset.discSource = 'percent';
 
     const isGst = window.GST_ENABLED === true;
+    const isItemDiscount = (window.ENABLE_ITEM_DISCOUNT === true || window.ENABLE_AMOUNT_WISE_DISCOUNT === true);
+    const isItemDiscountPct = (window.ENABLE_ITEM_DISCOUNT_PERCENT !== false);
+    const defaultDiscSource = (!isItemDiscountPct && isItemDiscount) ? 'amount' : 'percent';
+    row.dataset.discSource = defaultDiscSource;
 
     row.innerHTML = `
         <td class="text-center row-index">${tbody.children.length + 1}</td>
@@ -464,14 +744,24 @@ function addBillingRow(itemData = null) {
         </td>
         <td>
             <input type="number" name="items[${itemRowCount}][rate]" class="form-control form-control-sm text-end item-rate" step="0.01" min="0" value="0.00" oninput="calculateBillingTotals()">
+            <input type="hidden" name="items[${itemRowCount}][discount_mode]" class="item-disc-mode" value="${defaultDiscSource}">
+            ${isItemDiscountPct ? '' : `<input type="hidden" name="items[${itemRowCount}][discount_percent]" class="item-disc-pct" value="0">`}
+            ${isItemDiscount ? '' : `<input type="hidden" name="items[${itemRowCount}][discount_amount]" class="item-disc-amt" value="0.00">`}
         </td>
+        ${isItemDiscountPct ? `
         <td>
             <div class="input-group input-group-sm">
-                <input type="number" name="items[${itemRowCount}][discount_percent]" class="form-control text-end item-disc-pct" step="0.01" min="0" max="100" value="0" oninput="calculateBillingTotals()">
+                <input type="number" name="items[${itemRowCount}][discount_percent]" class="form-control text-end item-disc-pct" step="0.01" min="0" max="100" value="0" oninput="onRowDiscountPercentInput(${itemRowCount})">
                 <span class="input-group-text">%</span>
             </div>
-            <input type="hidden" name="items[${itemRowCount}][discount_amount]" class="item-disc-amt" value="0.00">
-        </td>
+        </td>` : ''}
+        ${isItemDiscount ? `
+        <td>
+            <div class="input-group input-group-sm">
+                <span class="input-group-text">₹</span>
+                <input type="number" name="items[${itemRowCount}][discount_amount]" class="form-control text-end item-disc-amt" step="0.01" min="0" value="0.00" oninput="onRowDiscountAmountInput(${itemRowCount})">
+            </div>
+        </td>` : ''}
         <td>
             <input type="number" name="items[${itemRowCount}][taxable_amount]" class="form-control form-control-sm text-end item-taxable bg-light" step="0.01" value="0.00" readonly>
         </td>
@@ -508,6 +798,21 @@ function addBillingRow(itemData = null) {
     }
 
     calculateBillingTotals();
+
+    if (!itemData && options && options.focusItem === true) {
+        const searchInput = row.querySelector('.item-search-input');
+        if (searchInput) {
+            setTimeout(() => {
+                searchInput.focus();
+                if (typeof searchInput.select === 'function') {
+                    try { searchInput.select(); } catch (err) {}
+                }
+                try { searchInput.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (err) {}
+            }, 0);
+        }
+    }
+
+    return row;
 }
 
 function closeAllItemDropdowns() {
@@ -522,6 +827,40 @@ function openItemDropdown(rowId) {
     const input = row.querySelector('.item-search-input');
     filterItemDropdown(input, rowId);
 }
+
+function findExactCatalogItem(rawQuery) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!q) return null;
+    const items = window.AVAILABLE_ITEMS || [];
+    return items.find(it =>
+        (it.name && it.name.trim().toLowerCase() === q) ||
+        (it.code && it.code.trim().toLowerCase() === q) ||
+        (it.barcode && it.barcode.trim().toLowerCase() === q)
+    ) || null;
+}
+
+function openQuickProductModalFromRow(rowId, rawName) {
+    const trimmed = String(rawName || '').trim();
+    if (!trimmed) return false;
+    const modalEl = document.getElementById('quickProductModal');
+    if (!modalEl) return false;
+
+    const dropdown = document.getElementById(`itemDropdown_${rowId}`);
+    if (dropdown) dropdown.classList.add('d-none');
+    currentHighlightedItemIndex[rowId] = -1;
+
+    modalEl.dataset.targetRowId = String(rowId);
+    modalEl.dataset.justCreatedRowId = '';
+
+    return openQuickPartyModal({
+        modalId: 'quickProductModal',
+        formId: 'quickProductForm',
+        nameInputId: 'quickProductName',
+        alertId: 'quickProductAlert',
+        prefillName: trimmed
+    });
+}
+window.openQuickProductModalFromRow = openQuickProductModalFromRow;
 
 function filterItemDropdown(input, rowId) {
     const dropdown = document.getElementById(`itemDropdown_${rowId}`);
@@ -539,9 +878,12 @@ function filterItemDropdown(input, rowId) {
         clearBtn.classList.toggle('d-none', !input.value.trim());
     }
 
-    const query = input.value.trim().toLowerCase();
+    const rawTrimmed = input.value.trim();
+    const query = rawTrimmed.toLowerCase();
     const items = window.AVAILABLE_ITEMS || [];
     const isPurchase = window.IS_PURCHASE === true;
+    const canQuickCreate = !!document.getElementById('quickProductModal');
+    const hasExact = rawTrimmed ? !!findExactCatalogItem(rawTrimmed) : false;
 
     const filtered = query ? items.filter(it => 
         (it.name && it.name.toLowerCase().includes(query)) ||
@@ -553,7 +895,22 @@ function filterItemDropdown(input, rowId) {
     currentHighlightedItemIndex[rowId] = -1;
 
     if (!filtered.length) {
-        dropdown.innerHTML = `<div class="p-3 text-center text-muted small"><i class="bi bi-search me-1"></i> No items found matching "${escapeHtml(query)}"</div>`;
+        if (canQuickCreate && rawTrimmed) {
+            dropdown.innerHTML = `
+                <div class="p-3 text-center text-muted small">
+                    <div class="mb-2"><i class="bi bi-search me-1"></i> No items found matching <strong>"${escapeHtml(rawTrimmed)}"</strong></div>
+                    <button type="button" class="btn btn-sm btn-outline-success fw-semibold item-quick-create-btn">
+                        <i class="bi bi-plus-circle-fill me-1"></i> Add "${escapeHtml(rawTrimmed)}" as New Product <kbd class="ms-1 bg-success text-white">Enter</kbd>
+                    </button>
+                </div>
+            `;
+            dropdown.querySelector('.item-quick-create-btn')?.addEventListener('mousedown', function(e) {
+                e.preventDefault();
+                openQuickProductModalFromRow(rowId, rawTrimmed);
+            });
+        } else {
+            dropdown.innerHTML = `<div class="p-3 text-center text-muted small"><i class="bi bi-search me-1"></i> No items found matching "${escapeHtml(rawTrimmed)}"</div>`;
+        }
         dropdown.classList.remove('d-none');
         return;
     }
@@ -586,45 +943,127 @@ function filterItemDropdown(input, rowId) {
         `;
     });
 
+    if (canQuickCreate && rawTrimmed && !hasExact && (!idInput || !idInput.value)) {
+        html += `
+            <div class="border-top bg-light px-3 py-2 d-flex justify-content-between align-items-center small item-quick-create-btn" style="cursor:pointer;">
+                <span class="text-success fw-semibold"><i class="bi bi-plus-circle-fill me-1"></i> Add "${escapeHtml(rawTrimmed)}" as New Product</span>
+                <span class="badge bg-success-subtle text-success">Press Enter</span>
+            </div>
+        `;
+    }
+
     dropdown.innerHTML = html;
     dropdown.classList.remove('d-none');
+
+    dropdown.querySelector('.item-quick-create-btn')?.addEventListener('mousedown', function(e) {
+        e.preventDefault();
+        openQuickProductModalFromRow(rowId, rawTrimmed);
+    });
 }
 
 function navigateItemDropdown(event, rowId) {
+    const row = document.getElementById(`row_${rowId}`);
     const dropdown = document.getElementById(`itemDropdown_${rowId}`);
-    if (!dropdown || dropdown.classList.contains('d-none')) {
+    const searchInput = row ? row.querySelector('.item-search-input') : null;
+    const idInput = row ? row.querySelector('.item-id-input') : null;
+    const isDropdownOpen = !!(dropdown && !dropdown.classList.contains('d-none'));
+    const canQuickCreate = !!document.getElementById('quickProductModal');
+
+    if (!isDropdownOpen) {
         if (event.key === 'ArrowDown') {
+            event.preventDefault();
             openItemDropdown(rowId);
+        } else if (event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            const rawQuery = searchInput ? String(searchInput.value || '').trim() : '';
+            const hasSelectedId = !!(idInput && String(idInput.value || '').trim());
+            if (!hasSelectedId && !rawQuery) {
+                if (typeof window.focusGridNarration === 'function') {
+                    window.focusGridNarration(searchInput || event.target);
+                }
+            } else if (hasSelectedId) {
+                if (typeof window.focusNextFormField === 'function') {
+                    window.focusNextFormField(searchInput || event.target);
+                }
+            } else {
+                const exact = findExactCatalogItem(rawQuery);
+                if (exact) {
+                    selectRowItem(rowId, exact.id);
+                } else if (canQuickCreate) {
+                    openQuickProductModalFromRow(rowId, rawQuery);
+                }
+            }
         }
         return;
     }
 
     const options = dropdown.querySelectorAll('.item-dropdown-option');
-    if (!options.length) return;
-
     let idx = currentHighlightedItemIndex[rowId] ?? -1;
 
     if (event.key === 'ArrowDown') {
+        if (!options.length) return;
         event.preventDefault();
         idx = Math.min(idx + 1, options.length - 1);
         currentHighlightedItemIndex[rowId] = idx;
         updateItemOptionHighlight(dropdown, idx);
     } else if (event.key === 'ArrowUp') {
+        if (!options.length) return;
         event.preventDefault();
         idx = Math.max(idx - 1, 0);
         currentHighlightedItemIndex[rowId] = idx;
         updateItemOptionHighlight(dropdown, idx);
     } else if (event.key === 'Enter') {
         event.preventDefault();
+        event.stopPropagation();
+
+        // 1. If user explicitly highlighted a suggestion via Arrow keys, select it
         if (idx >= 0 && options[idx]) {
-            const itemId = parseInt(options[idx].getAttribute('data-item-id'));
+            const itemId = parseInt(options[idx].getAttribute('data-item-id'), 10);
             selectRowItem(rowId, itemId);
+            return;
+        }
+
+        const rawQuery = searchInput ? String(searchInput.value || '').trim() : '';
+        const hasSelectedId = !!(idInput && String(idInput.value || '').trim());
+
+        // 2. Empty Item Description with no highlighted suggestion -> close dropdown & jump to Narration
+        if (!hasSelectedId && !rawQuery) {
+            dropdown.classList.add('d-none');
+            currentHighlightedItemIndex[rowId] = -1;
+            if (typeof window.focusGridNarration === 'function') {
+                window.focusGridNarration(searchInput || event.target);
+            }
+            return;
+        }
+
+        // 3. Item already selected -> close dropdown & advance to next editable field in row
+        if (hasSelectedId) {
+            dropdown.classList.add('d-none');
+            currentHighlightedItemIndex[rowId] = -1;
+            if (typeof window.focusNextFormField === 'function') {
+                window.focusNextFormField(searchInput || event.target);
+            }
+            return;
+        }
+
+        // 4. Exact case-insensitive match by name/code/barcode -> select existing item (avoids duplicates)
+        const exact = findExactCatalogItem(rawQuery);
+        if (exact) {
+            selectRowItem(rowId, exact.id);
+            return;
+        }
+
+        // 5. No exact match -> open existing Quick Add Product modal prefilled with typed name
+        if (canQuickCreate) {
+            openQuickProductModalFromRow(rowId, rawQuery);
         } else if (options.length === 1) {
-            const itemId = parseInt(options[0].getAttribute('data-item-id'));
+            const itemId = parseInt(options[0].getAttribute('data-item-id'), 10);
             selectRowItem(rowId, itemId);
         }
     } else if (event.key === 'Escape') {
         dropdown.classList.add('d-none');
+        currentHighlightedItemIndex[rowId] = -1;
     }
 }
 
@@ -712,8 +1151,19 @@ function clearItemRowSelection(rowId) {
     const rateInput = row.querySelector('.item-rate');
     if (rateInput) rateInput.value = '0.00';
 
+    const isItemDiscount = (window.ENABLE_ITEM_DISCOUNT === true || window.ENABLE_AMOUNT_WISE_DISCOUNT === true);
+    const isItemDiscountPct = (window.ENABLE_ITEM_DISCOUNT_PERCENT !== false);
+    const defaultDiscSource = (!isItemDiscountPct && isItemDiscount) ? 'amount' : 'percent';
+
     const discInput = row.querySelector('.item-disc-pct');
     if (discInput) discInput.value = '0';
+
+    const discAmtInput = row.querySelector('.item-disc-amt');
+    if (discAmtInput) discAmtInput.value = '0.00';
+
+    const discModeInput = row.querySelector('.item-disc-mode');
+    if (discModeInput) discModeInput.value = defaultDiscSource;
+    row.dataset.discSource = defaultDiscSource;
 
     const dropdown = document.getElementById(`itemDropdown_${rowId}`);
     if (dropdown) dropdown.classList.add('d-none');
@@ -756,12 +1206,54 @@ function populateRowWithItem(rowId, itemData) {
         row.querySelector('.item-rate').value = parseFloat(itemData.rate).toFixed(2);
     }
     if (itemData.discount_percent !== undefined && row.querySelector('.item-disc-pct')) {
-        row.querySelector('.item-disc-pct').value = parseFloat(itemData.discount_percent);
+        row.querySelector('.item-disc-pct').value = parseFloat(itemData.discount_percent) || 0;
+    }
+    if (itemData.discount_amount !== undefined && row.querySelector('.item-disc-amt')) {
+        const savedDiscAmt = Math.max(0, parseFloat(itemData.discount_amount) || 0);
+        const savedDiscPct = Math.max(0, parseFloat(itemData.discount_percent) || 0);
+        const savedQty = Math.max(0, parseFloat(itemData.quantity) || 0);
+        const savedRate = Math.max(0, parseFloat(itemData.rate) || 0);
+        const savedGross = Math.round((savedQty * savedRate + Number.EPSILON) * 100) / 100;
+        const pctDerivedAmt = Math.round(((savedGross * savedDiscPct) / 100 + Number.EPSILON) * 100) / 100;
+
+        const isItemDiscount = (window.ENABLE_ITEM_DISCOUNT === true || window.ENABLE_AMOUNT_WISE_DISCOUNT === true);
+        const isItemDiscountPct = (window.ENABLE_ITEM_DISCOUNT_PERCENT !== false);
+
+        row.querySelector('.item-disc-amt').value = savedDiscAmt.toFixed(2);
+        if (isItemDiscount && (!isItemDiscountPct || (savedDiscAmt > 0 && (savedDiscPct <= 0 || Math.abs(pctDerivedAmt - savedDiscAmt) > 0.005)))) {
+            row.dataset.discSource = 'amount';
+            const modeInput = row.querySelector('.item-disc-mode');
+            if (modeInput) modeInput.value = 'amount';
+        } else {
+            row.dataset.discSource = 'percent';
+            const modeInput = row.querySelector('.item-disc-mode');
+            if (modeInput) modeInput.value = 'percent';
+        }
     }
     if (itemData.gst_rate !== undefined && row.querySelector('.item-gst-rate')) {
         row.querySelector('.item-gst-rate').value = parseFloat(itemData.gst_rate);
     }
     calculateBillingTotals();
+}
+
+function onRowDiscountPercentInput(rowId) {
+    const row = document.getElementById(`row_${rowId}`);
+    if (row) {
+        row.dataset.discSource = 'percent';
+        const modeInput = row.querySelector('.item-disc-mode');
+        if (modeInput) modeInput.value = 'percent';
+    }
+    calculateBillingTotals({ activeRowId: rowId, activeField: 'percent' });
+}
+
+function onRowDiscountAmountInput(rowId) {
+    const row = document.getElementById(`row_${rowId}`);
+    if (row) {
+        row.dataset.discSource = 'amount';
+        const modeInput = row.querySelector('.item-disc-mode');
+        if (modeInput) modeInput.value = 'amount';
+    }
+    calculateBillingTotals({ activeRowId: rowId, activeField: 'amount' });
 }
 
 function onItemSelectChange(selectElem, rowId) {
@@ -789,10 +1281,20 @@ function updateRowIndices() {
     });
 }
 
-function calculateBillingTotals() {
+function roundCurrency(val) {
+    if (!Number.isFinite(val)) return 0.00;
+    return Math.round((val + Number.EPSILON) * 100) / 100;
+}
+
+function calculateBillingTotals(context = null) {
     const rows = document.querySelectorAll('#billingItemsBody tr');
     const isGst = window.GST_ENABLED === true;
     const isInterstate = window.IS_INTERSTATE === true;
+    const isTaxInclusive = isGst && window.TAX_INCLUSIVE === true;
+    const isItemDiscount = (window.ENABLE_ITEM_DISCOUNT === true || window.ENABLE_AMOUNT_WISE_DISCOUNT === true);
+    const isItemDiscountPct = (window.ENABLE_ITEM_DISCOUNT_PERCENT !== false);
+    const activeRowId = context && context.activeRowId ? `row_${context.activeRowId}` : null;
+    const activeField = context && context.activeField ? context.activeField : null;
 
     let grossTotal = 0.00;
     let itemDiscountTotal = 0.00;
@@ -802,41 +1304,132 @@ function calculateBillingTotals() {
     let igstTotal = 0.00;
 
     rows.forEach(r => {
-        const qty = parseFloat(r.querySelector('.item-qty')?.value || 0);
-        const rate = parseFloat(r.querySelector('.item-rate')?.value || 0);
-        const discPct = parseFloat(r.querySelector('.item-disc-pct')?.value || 0);
-        const gstRate = parseFloat(r.querySelector('.item-gst-rate')?.value || 0);
+        const qtyInput = r.querySelector('.item-qty');
+        const rateInput = r.querySelector('.item-rate');
+        const discPctInput = r.querySelector('.item-disc-pct');
+        const discAmtInput = r.querySelector('.item-disc-amt');
+        const discModeInput = r.querySelector('.item-disc-mode');
+        const gstRateInput = r.querySelector('.item-gst-rate');
 
-        const lineGross = qty * rate;
-        let lineDisc = 0.00;
-        if (discPct > 0) {
-            lineDisc = (lineGross * discPct) / 100;
+        const qty = Math.max(0, parseFloat(qtyInput?.value || 0) || 0);
+        const rate = Math.max(0, parseFloat(rateInput?.value || 0) || 0);
+        const gstRate = Math.max(0, parseFloat(gstRateInput?.value || 0) || 0);
+
+        const lineGross = roundCurrency(qty * rate);
+        const isEditingThisRow = activeRowId && r.id === activeRowId;
+
+        let discSource = 'none';
+        if (isItemDiscount && !isItemDiscountPct) {
+            discSource = 'amount';
+        } else if (!isItemDiscount && isItemDiscountPct) {
+            discSource = 'percent';
+        } else if (isItemDiscount && isItemDiscountPct) {
+            discSource = (r.dataset.discSource === 'amount' || discModeInput?.value === 'amount') ? 'amount' : 'percent';
         }
 
-        const lineTaxable = Math.max(0, lineGross - lineDisc);
+        let discPct = 0.00;
+        let lineDisc = 0.00;
 
+        if (discSource === 'none') {
+            if (discPctInput) discPctInput.value = '0';
+            if (discAmtInput) discAmtInput.value = '0.00';
+            if (discModeInput) discModeInput.value = 'percent';
+        } else if (discSource === 'amount') {
+            const rawAmt = parseFloat(discAmtInput?.value || 0);
+            let safeAmt = Number.isFinite(rawAmt) ? rawAmt : 0;
+            let amtClamped = false;
+
+            if (safeAmt < 0) {
+                safeAmt = 0;
+                amtClamped = true;
+            }
+            if (lineGross <= 0) {
+                if (safeAmt > 0) amtClamped = true;
+                safeAmt = 0;
+            } else if (safeAmt > lineGross) {
+                safeAmt = lineGross;
+                amtClamped = true;
+            }
+
+            lineDisc = roundCurrency(safeAmt);
+            discPct = lineGross > 0 ? roundCurrency((lineDisc / lineGross) * 100) : 0.00;
+
+            if (discAmtInput && (amtClamped || !(isEditingThisRow && activeField === 'amount'))) {
+                discAmtInput.value = lineDisc.toFixed(2);
+            }
+            if (discPctInput && !(isEditingThisRow && activeField === 'percent')) {
+                discPctInput.value = discPct.toFixed(2);
+            }
+            if (discModeInput) discModeInput.value = 'amount';
+        } else {
+            const rawPct = parseFloat(discPctInput?.value || 0);
+            let safePct = Number.isFinite(rawPct) ? rawPct : 0;
+            let pctClamped = false;
+
+            if (safePct < 0) {
+                safePct = 0;
+                pctClamped = true;
+            } else if (safePct > 100) {
+                safePct = 100;
+                pctClamped = true;
+            }
+
+            discPct = roundCurrency(safePct);
+            lineDisc = lineGross > 0 ? roundCurrency((lineGross * discPct) / 100) : 0.00;
+            if (lineDisc > lineGross) {
+                lineDisc = lineGross;
+            }
+
+            if (discPctInput && pctClamped) {
+                discPctInput.value = discPct.toFixed(2);
+            }
+            if (discAmtInput && !(isEditingThisRow && activeField === 'amount')) {
+                discAmtInput.value = lineDisc.toFixed(2);
+            }
+            if (discModeInput) discModeInput.value = 'percent';
+        }
+
+        const netAfterDiscount = Math.max(0, roundCurrency(lineGross - lineDisc));
+
+        let lineTaxable = netAfterDiscount;
         let lineCgstRate = 0, lineCgstAmt = 0;
         let lineSgstRate = 0, lineSgstAmt = 0;
         let lineIgstRate = 0, lineIgstAmt = 0;
         let lineTaxAmt = 0;
+        let lineTotal = netAfterDiscount;
 
         if (isGst && gstRate > 0) {
-            if (isInterstate) {
-                lineIgstRate = gstRate;
-                lineIgstAmt = (lineTaxable * gstRate) / 100;
-                lineTaxAmt = lineIgstAmt;
+            if (isTaxInclusive) {
+                lineTaxable = roundCurrency(netAfterDiscount / (1 + (gstRate / 100)));
+                lineTaxAmt = roundCurrency(netAfterDiscount - lineTaxable);
+                if (isInterstate) {
+                    lineIgstRate = gstRate;
+                    lineIgstAmt = lineTaxAmt;
+                } else {
+                    lineCgstRate = roundCurrency(gstRate / 2);
+                    lineSgstRate = roundCurrency(gstRate / 2);
+                    lineCgstAmt = roundCurrency(lineTaxAmt / 2);
+                    lineSgstAmt = roundCurrency(lineTaxAmt - lineCgstAmt);
+                    lineTaxAmt = roundCurrency(lineCgstAmt + lineSgstAmt);
+                }
+                lineTotal = netAfterDiscount;
             } else {
-                lineCgstRate = gstRate / 2;
-                lineCgstAmt = (lineTaxable * lineCgstRate) / 100;
-                lineSgstRate = gstRate / 2;
-                lineSgstAmt = (lineTaxable * lineSgstRate) / 100;
-                lineTaxAmt = lineCgstAmt + lineSgstAmt;
+                if (isInterstate) {
+                    lineIgstRate = gstRate;
+                    lineIgstAmt = roundCurrency((lineTaxable * gstRate) / 100);
+                    lineTaxAmt = lineIgstAmt;
+                } else {
+                    const totalLineTax = roundCurrency((lineTaxable * gstRate) / 100);
+                    lineCgstRate = roundCurrency(gstRate / 2);
+                    lineCgstAmt = roundCurrency(totalLineTax / 2);
+                    lineSgstRate = roundCurrency(gstRate / 2);
+                    lineSgstAmt = roundCurrency(totalLineTax / 2);
+                    lineTaxAmt = roundCurrency(lineCgstAmt + lineSgstAmt);
+                }
+                lineTotal = roundCurrency(lineTaxable + lineTaxAmt);
             }
         }
 
-        const lineTotal = lineTaxable + lineTaxAmt;
-
-        if (r.querySelector('.item-disc-amt')) r.querySelector('.item-disc-amt').value = lineDisc.toFixed(2);
         if (r.querySelector('.item-taxable')) r.querySelector('.item-taxable').value = lineTaxable.toFixed(2);
         if (r.querySelector('.item-cgst-rate')) r.querySelector('.item-cgst-rate').value = lineCgstRate.toFixed(2);
         if (r.querySelector('.item-cgst-amt')) r.querySelector('.item-cgst-amt').value = lineCgstAmt.toFixed(2);

@@ -4,6 +4,16 @@ $companyState = \App\Core\Session::get('company_state', 'Maharashtra');
 $companyStateCode = \App\Core\Session::get('company_state_code', '27');
 $availableUnits = $units ?? (new \App\Models\Unit())->getAvailableUnits(\App\Core\Session::getCompanyId() ?? 0);
 $availableGroups = $groups ?? (new \App\Models\ItemGroup())->all([], 'name ASC');
+$enableItemDiscount = isset($enableItemDiscount)
+    ? (bool)$enableItemDiscount
+    : \App\Services\GlobalSettingsService::isPurchaseItemDiscountEnabled((int)\App\Core\Session::getCompanyId());
+$enableItemDiscountPercent = isset($enableItemDiscountPercent)
+    ? (bool)$enableItemDiscountPercent
+    : \App\Services\GlobalSettingsService::isPurchaseItemDiscountPercentEnabled((int)\App\Core\Session::getCompanyId());
+$taxInclusive = isset($taxInclusive)
+    ? (bool)$taxInclusive
+    : (!empty($purchase) ? !empty($purchase['tax_inclusive']) : \App\Services\GlobalSettingsService::isPurchaseTaxInclusive((int)\App\Core\Session::getCompanyId()));
+$taxInclusiveActive = $gstEnabled && $taxInclusive;
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -89,14 +99,14 @@ $availableGroups = $groups ?? (new \App\Models\ItemGroup())->all([], 'name ASC')
                 <div class="col-md-5">
                     <div class="input-group input-group-sm">
                         <span class="input-group-text bg-warning text-dark fw-bold"><i class="bi bi-upc-scan me-1"></i> Scan Barcode</span>
-                        <input type="text" id="barcodeScannerInput" class="form-control" placeholder="Scan barcode & press Enter..." onkeydown="if(event.key==='Enter'){event.preventDefault(); handleBarcodeScan(this.value); this.value='';}">
+                        <input type="text" id="barcodeScannerInput" data-enter-skip="true" class="form-control" placeholder="Scan barcode & press Enter..." onkeydown="if(event.key==='Enter'){event.preventDefault(); handleBarcodeScan(this.value); this.value='';}">
                     </div>
                 </div>
                 <div class="col-md-7 text-end d-flex justify-content-end gap-2">
                     <button type="button" class="btn btn-sm btn-outline-success fw-bold" data-bs-toggle="modal" data-bs-target="#quickProductModal" title="Quick Add New Product">
                         <i class="bi bi-box-seam me-1"></i> + Add Product
                     </button>
-                    <button type="button" class="btn btn-sm btn-outline-warning text-dark fw-bold" onclick="addBillingRow()">
+                    <button type="button" class="btn btn-sm btn-outline-warning text-dark fw-bold" data-grid-add-row="true" onclick="addBillingRow(null, { focusItem: true })">
                         <i class="bi bi-plus-circle me-1"></i> Add Purchase Line
                     </button>
                 </div>
@@ -117,8 +127,13 @@ $availableGroups = $groups ?? (new \App\Models\ItemGroup())->all([], 'name ASC')
                                 <th style="width: 110px;" class="text-center">HSN/SAC</th>
                             <?php endif; ?>
                             <th style="width: 130px;" class="text-center">Quantity</th>
-                            <th style="width: 120px;" class="text-end">Cost Rate (₹)</th>
-                            <th style="width: 100px;" class="text-end">Disc %</th>
+                            <th style="width: 120px;" class="text-end">Cost Rate (₹)<?= $taxInclusiveActive ? ' <span class="badge bg-info-subtle text-info-emphasis fw-normal" style="font-size:0.65rem;">Incl.</span>' : '' ?></th>
+                            <?php if ($enableItemDiscountPercent): ?>
+                                <th style="width: 100px;" class="text-end">Disc %</th>
+                            <?php endif; ?>
+                            <?php if ($enableItemDiscount): ?>
+                                <th style="width: 125px;" class="text-end">Disc (₹)</th>
+                            <?php endif; ?>
                             <th style="width: 120px;" class="text-end">Taxable (₹)</th>
                             <?php if ($gstEnabled): ?>
                                 <th style="width: 95px;" class="text-center">GST %</th>
@@ -141,7 +156,7 @@ $availableGroups = $groups ?? (new \App\Models\ItemGroup())->all([], 'name ASC')
             <div class="card-custom h-100">
                 <div class="card-body">
                     <label class="form-label fw-semibold small">Supplier Remarks / Notes</label>
-                    <textarea name="notes" class="form-control" rows="4" placeholder="Purchase notes..."><?= !empty($purchase) ? e($purchase['notes']) : '' ?></textarea>
+                    <textarea name="notes" data-grid-narration="true" class="form-control" rows="4" placeholder="Purchase notes..."><?= !empty($purchase) ? e($purchase['notes']) : '' ?></textarea>
                 </div>
             </div>
         </div>
@@ -205,7 +220,7 @@ $availableGroups = $groups ?? (new \App\Models\ItemGroup())->all([], 'name ASC')
                     <input type="hidden" name="balance_amount" id="inputBalanceAmount" value="0.00">
 
                     <div class="d-flex justify-content-end gap-2 mt-3 pt-3 border-top">
-                        <button type="button" onclick="submitPurchaseBill()" class="btn btn-warning fw-bold px-4 shadow-sm">
+                        <button type="button" data-enter-save="true" onclick="submitPurchaseBill()" class="btn btn-warning fw-bold px-4 shadow-sm">
                             <?= !empty($purchase) ? '<i class="bi bi-check-circle me-1"></i> Update Purchase Bill' : '<i class="bi bi-check2-circle me-1"></i> Save Purchase Bill' ?>
                         </button>
                     </div>
@@ -382,6 +397,10 @@ window.AVAILABLE_ITEMS = <?= json_encode($items) ?>;
 window.COMPANY_STATE_CODE = "<?= e($companyStateCode) ?>";
 window.IS_INTERSTATE = false;
 window.IS_PURCHASE = true; // Use purchase_rate when populating rows
+window.ENABLE_ITEM_DISCOUNT = <?= $enableItemDiscount ? 'true' : 'false' ?>;
+window.ENABLE_ITEM_DISCOUNT_PERCENT = <?= $enableItemDiscountPercent ? 'true' : 'false' ?>;
+window.ENABLE_AMOUNT_WISE_DISCOUNT = window.ENABLE_ITEM_DISCOUNT;
+window.TAX_INCLUSIVE = <?= $taxInclusiveActive ? 'true' : 'false' ?>;
 
 function onVendorSelected(vendor) {
     if (!vendor) return;
@@ -462,11 +481,51 @@ function submitPurchaseBill() {
     form.submit();
 }
 
-// Auto-focus first input when quick vendor modal opens
+// Auto-focus & prefill Vendor Name when quick vendor modal opens; clean reset on close
 const quickVendorModalEl = document.getElementById('quickVendorModal');
 if (quickVendorModalEl) {
     quickVendorModalEl.addEventListener('shown.bs.modal', function () {
-        document.getElementById('quickVendorName')?.focus();
+        this.dataset.quickOpening = '';
+        const alertEl = document.getElementById('quickVendorAlert');
+        if (alertEl) {
+            alertEl.classList.add('d-none');
+            alertEl.textContent = '';
+        }
+        const nameInput = document.getElementById('quickVendorName');
+        const hiddenVend = document.getElementById('vendorSelect');
+        const searchInput = document.getElementById('vendorSearchInput');
+        if (nameInput) {
+            const prefill = (this.dataset.pendingPrefill || '').trim()
+                || ((!hiddenVend || !hiddenVend.value) && searchInput ? searchInput.value.trim() : '');
+            if (prefill && !nameInput.value.trim()) {
+                nameInput.value = prefill;
+            } else if (this.dataset.pendingPrefill) {
+                nameInput.value = prefill;
+            }
+            nameInput.focus();
+            if (nameInput.value) {
+                const len = nameInput.value.length;
+                nameInput.setSelectionRange(len, len);
+            }
+        }
+    });
+
+    quickVendorModalEl.addEventListener('hidden.bs.modal', function () {
+        const returnFocusId = this.dataset.returnFocusId || 'vendorSearchInput';
+        this.dataset.quickOpening = '';
+        this.dataset.pendingPrefill = '';
+        this.dataset.returnFocusId = '';
+        const formEl = document.getElementById('quickVendorForm');
+        if (formEl) formEl.reset();
+        const alertEl = document.getElementById('quickVendorAlert');
+        if (alertEl) {
+            alertEl.classList.add('d-none');
+            alertEl.textContent = '';
+        }
+        const hiddenVend = document.getElementById('vendorSelect');
+        if (hiddenVend && !hiddenVend.value) {
+            document.getElementById(returnFocusId)?.focus();
+        }
     });
 }
 
@@ -523,17 +582,18 @@ if (quickVendorForm) {
                 window.AVAILABLE_VENDORS.unshift(vendor);
             }
 
-            // Auto-select in purchase form
-            const vendorSelect = document.getElementById('vendorSelect');
-            const vendorSearchInput = document.getElementById('vendorSearchInput');
-            const btnClear = document.getElementById('btnClearVendor');
-
-            if (vendorSelect) vendorSelect.value = vendor.id;
-            if (vendorSearchInput) vendorSearchInput.value = vendor.name + (vendor.mobile ? ' (' + vendor.mobile + ')' : '');
-            if (btnClear) btnClear.classList.remove('d-none');
-
-            // Trigger selection logic (interstate tax calculations, badge update, etc.)
-            onVendorSelected(vendor);
+            // Auto-select in purchase form via shared autocomplete API
+            if (window.vendorSearchApi && typeof window.vendorSearchApi.selectEntity === 'function') {
+                window.vendorSearchApi.selectEntity(vendor);
+            } else {
+                const vendorSelect = document.getElementById('vendorSelect');
+                const vendorSearchInput = document.getElementById('vendorSearchInput');
+                const btnClear = document.getElementById('btnClearVendor');
+                if (vendorSelect) vendorSelect.value = vendor.id;
+                if (vendorSearchInput) vendorSearchInput.value = vendor.name + (vendor.mobile ? ' (' + vendor.mobile + ')' : '');
+                if (btnClear) btnClear.classList.remove('d-none');
+                onVendorSelected(vendor);
+            }
 
             // Hide modal & reset form
             const modalInstance = window.bootstrap?.Modal?.getInstance(quickVendorModalEl) || (window.bootstrap?.Modal ? new bootstrap.Modal(quickVendorModalEl) : null);
@@ -564,11 +624,62 @@ const quickProductModalEl = document.getElementById('quickProductModal');
 const quickProductForm = document.getElementById('quickProductForm');
 if (quickProductModalEl && quickProductForm) {
     quickProductModalEl.addEventListener('shown.bs.modal', function() {
-        document.getElementById('quickProductName')?.focus();
+        this.dataset.quickOpening = '';
+        const alertEl = document.getElementById('quickProductAlert');
+        if (alertEl) {
+            alertEl.classList.add('d-none');
+            alertEl.textContent = '';
+        }
+        const nameInput = document.getElementById('quickProductName');
+        if (nameInput) {
+            const prefill = (this.dataset.pendingPrefill || '').trim();
+            if (prefill) {
+                nameInput.value = prefill;
+            }
+            nameInput.focus();
+            if (nameInput.value) {
+                const len = nameInput.value.length;
+                try { nameInput.setSelectionRange(len, len); } catch (err) {}
+            }
+        }
+    });
+
+    quickProductModalEl.addEventListener('hidden.bs.modal', function() {
+        const targetRowId = parseInt(this.dataset.targetRowId || '0', 10);
+        const justCreatedRowId = parseInt(this.dataset.justCreatedRowId || '0', 10);
+        this.dataset.quickOpening = '';
+        this.dataset.pendingPrefill = '';
+        this.dataset.targetRowId = '';
+        this.dataset.justCreatedRowId = '';
+        quickProductForm.reset();
+        const alertEl = document.getElementById('quickProductAlert');
+        if (alertEl) {
+            alertEl.classList.add('d-none');
+            alertEl.textContent = '';
+        }
+
+        if (justCreatedRowId > 0) {
+            const qtyInput = document.querySelector(`#row_${justCreatedRowId} .item-qty`);
+            if (qtyInput) {
+                qtyInput.focus();
+                if (typeof qtyInput.select === 'function') {
+                    try { qtyInput.select(); } catch (err) {}
+                }
+            }
+        } else if (targetRowId > 0) {
+            const row = document.getElementById(`row_${targetRowId}`);
+            const idInput = row ? row.querySelector('.item-id-input') : null;
+            const searchInput = row ? row.querySelector('.item-search-input') : null;
+            if (searchInput && (!idInput || !idInput.value)) {
+                searchInput.focus();
+            }
+        }
     });
 
     quickProductForm.addEventListener('submit', async function(e) {
         e.preventDefault();
+        if (quickProductForm.dataset.submitting === '1') return;
+        quickProductForm.dataset.submitting = '1';
         const alertEl = document.getElementById('quickProductAlert');
         const submitBtn = document.getElementById('btnSubmitQuickProduct');
         alertEl.classList.add('d-none');
@@ -608,16 +719,21 @@ if (quickProductModalEl && quickProductForm) {
                 window.AVAILABLE_ITEMS.unshift(item);
             }
 
-            // Find an empty row in the billing grid or add a new one
+            // Prefer the exact row that triggered Enter-to-Create; else reuse an empty row or add one
             let targetRowId = null;
-            const rows = document.querySelectorAll('#billingItemsBody tr.billing-row');
-            for (let i = 0; i < rows.length; i++) {
-                const idInput = rows[i].querySelector('.item-id-input');
-                const searchInput = rows[i].querySelector('.item-search-input');
-                if ((!idInput || !idInput.value) && (!searchInput || !searchInput.value.trim())) {
-                    const rowIdAttr = rows[i].id.replace('row_', '');
-                    targetRowId = parseInt(rowIdAttr);
-                    break;
+            const requestedRowId = parseInt(quickProductModalEl.dataset.targetRowId || '0', 10);
+            if (requestedRowId > 0 && document.getElementById(`row_${requestedRowId}`)) {
+                targetRowId = requestedRowId;
+            } else {
+                const rows = document.querySelectorAll('#billingItemsBody tr.billing-row');
+                for (let i = 0; i < rows.length; i++) {
+                    const idInput = rows[i].querySelector('.item-id-input');
+                    const searchInput = rows[i].querySelector('.item-search-input');
+                    if ((!idInput || !idInput.value) && (!searchInput || !searchInput.value.trim())) {
+                        const rowIdAttr = rows[i].id.replace('row_', '');
+                        targetRowId = parseInt(rowIdAttr, 10);
+                        break;
+                    }
                 }
             }
 
@@ -628,6 +744,8 @@ if (quickProductModalEl && quickProductForm) {
 
             // Auto-select newly created item in the grid row
             selectRowItem(targetRowId, item.id);
+            quickProductModalEl.dataset.justCreatedRowId = String(targetRowId);
+            quickProductModalEl.dataset.pendingPrefill = '';
 
             // Hide modal & reset form
             const modalInstance = window.bootstrap?.Modal?.getInstance(quickProductModalEl) || (window.bootstrap?.Modal ? new bootstrap.Modal(quickProductModalEl) : null);
@@ -647,6 +765,7 @@ if (quickProductModalEl && quickProductForm) {
             alertEl.textContent = 'Network or server error occurred. Please try again.';
             alertEl.classList.remove('d-none');
         } finally {
+            quickProductForm.dataset.submitting = '';
             submitBtn.disabled = false;
             submitBtn.innerHTML = originalBtnHtml;
         }
@@ -664,7 +783,7 @@ window.SELECTED_VENDOR = <?= !empty($purchase) ? json_encode([
 ]) : 'null' ?>;
 
 document.addEventListener('DOMContentLoaded', function() {
-    initEntitySearch({
+    window.vendorSearchApi = initEntitySearch({
         inputId: 'vendorSearchInput',
         hiddenId: 'vendorSelect',
         dropdownId: 'vendorDropdownList',
@@ -672,7 +791,14 @@ document.addEventListener('DOMContentLoaded', function() {
         dataList: window.AVAILABLE_VENDORS,
         entityType: 'vendor',
         onSelect: onVendorSelected,
-        onClear: onVendorCleared
+        onClear: onVendorCleared,
+        quickCreate: {
+            modalId: 'quickVendorModal',
+            formId: 'quickVendorForm',
+            nameInputId: 'quickVendorName',
+            alertId: 'quickVendorAlert',
+            label: 'Vendor'
+        }
     });
 
     if (window.SELECTED_VENDOR) {

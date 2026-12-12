@@ -18,6 +18,7 @@ use App\Services\StockEngine;
 use App\Services\AccountingEngine;
 use App\Services\NumberingEngine;
 use App\Services\WhatsAppTemplateEngine;
+use App\Services\GlobalSettingsService;
 use Exception;
 
 class SalesController extends Controller
@@ -100,7 +101,10 @@ class SalesController extends Controller
             'units' => $units,
             'groups' => $groups,
             'nextInvoiceNumber' => $nextInvoiceNumber,
-            'states' => INDIAN_STATES
+            'states' => INDIAN_STATES,
+            'enableItemDiscount' => GlobalSettingsService::isSalesItemDiscountEnabled((int)$companyId),
+            'enableItemDiscountPercent' => GlobalSettingsService::isSalesItemDiscountPercentEnabled((int)$companyId),
+            'taxInclusive' => GlobalSettingsService::isSalesTaxInclusive((int)$companyId)
         ]);
     }
 
@@ -140,17 +144,22 @@ class SalesController extends Controller
         $placeOfSupply = $customer['state'];
         $isInterstate = GstEngine::isInterstate($companyStateCode, $customerStateCode);
 
+        $taxInclusive = $gstEnabled && GlobalSettingsService::isSalesTaxInclusive((int)$companyId);
+        $hasTaxInclusiveCol = GlobalSettingsService::ensureTransactionTaxInclusiveColumn('sales');
         $db = Database::getInstance();
 
         try {
             $saleId = $db->transaction(function(Database $db) use (
                 $companyId, $fyId, $userId, $gstEnabled, $customerId, $customer, $customerStateCode, $invoiceDate,
-                $dueDate, $paymentMode, $salesType, $referenceNo, $notes, $placeOfSupply, $isInterstate, $rawItems
+                $dueDate, $paymentMode, $salesType, $referenceNo, $notes, $placeOfSupply, $isInterstate, $rawItems,
+                $taxInclusive, $hasTaxInclusiveCol
             ) {
                 // 1. Generate guaranteed invoice number
                 $invoiceNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'sale');
 
                 // 2. Compute item lines
+                $allowItemDiscount = GlobalSettingsService::isSalesItemDiscountEnabled((int)$companyId);
+                $allowItemDiscountPct = GlobalSettingsService::isSalesItemDiscountPercentEnabled((int)$companyId);
                 $grossTotal = 0.00;
                 $itemDiscountTotal = 0.00;
                 $taxableTotal = 0.00;
@@ -163,7 +172,24 @@ class SalesController extends Controller
                     $itemId = (int)($raw['item_id'] ?? 0);
                     $qty = (float)($raw['quantity'] ?? 0);
                     $rate = (float)($raw['rate'] ?? 0);
-                    $discPct = (float)($raw['discount_percent'] ?? 0);
+                    $rawMode = strtolower(trim((string)($raw['discount_mode'] ?? 'percent')));
+                    if (!$allowItemDiscount && !$allowItemDiscountPct) {
+                        $discPct = 0.0;
+                        $discAmt = 0.0;
+                        $discMode = 'percent';
+                    } elseif ($allowItemDiscount && !$allowItemDiscountPct) {
+                        $discPct = 0.0;
+                        $discAmt = max(0.0, (float)($raw['discount_amount'] ?? 0));
+                        $discMode = 'amount';
+                    } elseif (!$allowItemDiscount && $allowItemDiscountPct) {
+                        $discPct = max(0.0, (float)($raw['discount_percent'] ?? 0));
+                        $discAmt = 0.0;
+                        $discMode = 'percent';
+                    } else {
+                        $discPct = max(0.0, (float)($raw['discount_percent'] ?? 0));
+                        $discAmt = max(0.0, (float)($raw['discount_amount'] ?? 0));
+                        $discMode = ($rawMode === 'amount') ? 'amount' : 'percent';
+                    }
                     $gstRate = (float)($raw['gst_rate'] ?? 0);
 
                     if ($itemId <= 0 || $qty <= 0) {
@@ -177,7 +203,7 @@ class SalesController extends Controller
                     $unitName = $raw['unit_name'] ?? 'PCS';
                     $costRate = StockEngine::getItemCostRate($companyId, $itemId);
 
-                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, 0.00, $gstRate, $isInterstate, $gstEnabled);
+                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, $discAmt, $gstRate, $isInterstate, $gstEnabled, $discMode, $taxInclusive);
 
                     $grossTotal += $computed['gross_amount'];
                     $itemDiscountTotal += $computed['discount_amount'];
@@ -194,7 +220,7 @@ class SalesController extends Controller
                         'quantity' => $qty,
                         'unit_name' => $unitName,
                         'rate' => $rate,
-                        'discount_percent' => $discPct,
+                        'discount_percent' => $computed['discount_percent'],
                         'discount_amount' => $computed['discount_amount'],
                         'taxable_amount' => $computed['taxable_amount'],
                         'gst_rate' => $computed['gst_rate'],
@@ -244,12 +270,19 @@ class SalesController extends Controller
                 $paymentStatus = ($balanceAmount == 0) ? 'paid' : (($paidAmount > 0) ? 'partial' : 'unpaid');
 
                 // 3. Insert Sales Header
-                $sqlSale = "INSERT INTO `sales` 
-                    (`company_id`, `financial_year_id`, `invoice_number`, `invoice_date`, `due_date`, `customer_id`, `customer_name`, `customer_mobile`, `customer_gstin`, `customer_state`, `customer_state_code`, `place_of_supply`, `is_interstate`, `payment_mode`, `sales_type`, `reference_no`, `gross_amount`, `item_discount_amount`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `round_off`, `grand_total`, `paid_amount`, `balance_amount`, `payment_status`, `notes`, `status`, `created_by`) 
-                    VALUES 
-                    (:comp_id, :fy_id, :inv_num, :inv_date, :due_date, :cust_id, :cust_name, :cust_mobile, :cust_gstin, :cust_state, :cust_scode, :pos, :is_inter, :pmode, :stype, :ref_no, :gross, :item_disc, :taxable, :cgst, :sgst, :igst, :tax_amt, :round_off, :grand, :paid, :balance, :pstatus, :notes, 'active', :created_by)";
+                if ($hasTaxInclusiveCol) {
+                    $sqlSale = "INSERT INTO `sales` 
+                        (`company_id`, `financial_year_id`, `invoice_number`, `invoice_date`, `due_date`, `customer_id`, `customer_name`, `customer_mobile`, `customer_gstin`, `customer_state`, `customer_state_code`, `place_of_supply`, `is_interstate`, `tax_inclusive`, `payment_mode`, `sales_type`, `reference_no`, `gross_amount`, `item_discount_amount`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `round_off`, `grand_total`, `paid_amount`, `balance_amount`, `payment_status`, `notes`, `status`, `created_by`) 
+                        VALUES 
+                        (:comp_id, :fy_id, :inv_num, :inv_date, :due_date, :cust_id, :cust_name, :cust_mobile, :cust_gstin, :cust_state, :cust_scode, :pos, :is_inter, :tax_incl, :pmode, :stype, :ref_no, :gross, :item_disc, :taxable, :cgst, :sgst, :igst, :tax_amt, :round_off, :grand, :paid, :balance, :pstatus, :notes, 'active', :created_by)";
+                } else {
+                    $sqlSale = "INSERT INTO `sales` 
+                        (`company_id`, `financial_year_id`, `invoice_number`, `invoice_date`, `due_date`, `customer_id`, `customer_name`, `customer_mobile`, `customer_gstin`, `customer_state`, `customer_state_code`, `place_of_supply`, `is_interstate`, `payment_mode`, `sales_type`, `reference_no`, `gross_amount`, `item_discount_amount`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `round_off`, `grand_total`, `paid_amount`, `balance_amount`, `payment_status`, `notes`, `status`, `created_by`) 
+                        VALUES 
+                        (:comp_id, :fy_id, :inv_num, :inv_date, :due_date, :cust_id, :cust_name, :cust_mobile, :cust_gstin, :cust_state, :cust_scode, :pos, :is_inter, :pmode, :stype, :ref_no, :gross, :item_disc, :taxable, :cgst, :sgst, :igst, :tax_amt, :round_off, :grand, :paid, :balance, :pstatus, :notes, 'active', :created_by)";
+                }
 
-                $db->execute($sqlSale, [
+                $saleParams = [
                     'comp_id' => $companyId,
                     'fy_id' => $fyId,
                     'inv_num' => $invoiceNumber,
@@ -280,7 +313,11 @@ class SalesController extends Controller
                     'pstatus' => $paymentStatus,
                     'notes' => $notes,
                     'created_by' => $userId
-                ]);
+                ];
+                if ($hasTaxInclusiveCol) {
+                    $saleParams['tax_incl'] = $taxInclusive ? 1 : 0;
+                }
+                $db->execute($sqlSale, $saleParams);
 
                 $saleId = $db->lastInsertId();
 
@@ -512,7 +549,10 @@ class SalesController extends Controller
             'units' => $units,
             'groups' => $groups,
             'nextInvoiceNumber' => $sale['invoice_number'],
-            'states' => INDIAN_STATES
+            'states' => INDIAN_STATES,
+            'enableItemDiscount' => GlobalSettingsService::isSalesItemDiscountEnabled((int)$companyId),
+            'enableItemDiscountPercent' => GlobalSettingsService::isSalesItemDiscountPercentEnabled((int)$companyId),
+            'taxInclusive' => !empty($sale['tax_inclusive'])
         ]);
     }
 
@@ -566,16 +606,21 @@ class SalesController extends Controller
         $placeOfSupply = $customer['state'];
         $isInterstate = GstEngine::isInterstate($companyStateCode, $customerStateCode);
 
+        // Preserve original invoice's tax_inclusive pricing basis when editing historical invoices
+        $taxInclusive = $gstEnabled && !empty($sale['tax_inclusive']);
         $db = Database::getInstance();
 
         try {
             $db->transaction(function(Database $db) use (
                 $companyId, $fyId, $userId, $gstEnabled, $id, $sale, $customerId, $customer, $customerStateCode,
-                $invoiceDate, $dueDate, $paymentMode, $salesType, $referenceNo, $notes, $placeOfSupply, $isInterstate, $rawItems
+                $invoiceDate, $dueDate, $paymentMode, $salesType, $referenceNo, $notes, $placeOfSupply, $isInterstate, $rawItems,
+                $taxInclusive
             ) {
                 $invoiceNumber = $sale['invoice_number'];
 
                 // 1. Compute item lines
+                $allowItemDiscount = GlobalSettingsService::isSalesItemDiscountEnabled((int)$companyId);
+                $allowItemDiscountPct = GlobalSettingsService::isSalesItemDiscountPercentEnabled((int)$companyId);
                 $grossTotal = 0.00;
                 $itemDiscountTotal = 0.00;
                 $taxableTotal = 0.00;
@@ -588,7 +633,24 @@ class SalesController extends Controller
                     $itemId = (int)($raw['item_id'] ?? 0);
                     $qty = (float)($raw['quantity'] ?? 0);
                     $rate = (float)($raw['rate'] ?? 0);
-                    $discPct = (float)($raw['discount_percent'] ?? 0);
+                    $rawMode = strtolower(trim((string)($raw['discount_mode'] ?? 'percent')));
+                    if (!$allowItemDiscount && !$allowItemDiscountPct) {
+                        $discPct = 0.0;
+                        $discAmt = 0.0;
+                        $discMode = 'percent';
+                    } elseif ($allowItemDiscount && !$allowItemDiscountPct) {
+                        $discPct = 0.0;
+                        $discAmt = max(0.0, (float)($raw['discount_amount'] ?? 0));
+                        $discMode = 'amount';
+                    } elseif (!$allowItemDiscount && $allowItemDiscountPct) {
+                        $discPct = max(0.0, (float)($raw['discount_percent'] ?? 0));
+                        $discAmt = 0.0;
+                        $discMode = 'percent';
+                    } else {
+                        $discPct = max(0.0, (float)($raw['discount_percent'] ?? 0));
+                        $discAmt = max(0.0, (float)($raw['discount_amount'] ?? 0));
+                        $discMode = ($rawMode === 'amount') ? 'amount' : 'percent';
+                    }
                     $gstRate = (float)($raw['gst_rate'] ?? 0);
 
                     if ($itemId <= 0 || $qty <= 0) {
@@ -602,7 +664,7 @@ class SalesController extends Controller
                     $unitName = $raw['unit_name'] ?? 'PCS';
                     $costRate = StockEngine::getItemCostRate($companyId, $itemId);
 
-                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, 0.00, $gstRate, $isInterstate, $gstEnabled);
+                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, $discAmt, $gstRate, $isInterstate, $gstEnabled, $discMode, $taxInclusive);
 
                     $grossTotal += $computed['gross_amount'];
                     $itemDiscountTotal += $computed['discount_amount'];
@@ -619,7 +681,7 @@ class SalesController extends Controller
                         'quantity' => $qty,
                         'unit_name' => $unitName,
                         'rate' => $rate,
-                        'discount_percent' => $discPct,
+                        'discount_percent' => $computed['discount_percent'],
                         'discount_amount' => $computed['discount_amount'],
                         'taxable_amount' => $computed['taxable_amount'],
                         'gst_rate' => $computed['gst_rate'],

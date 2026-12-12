@@ -79,21 +79,112 @@ class GstEngine
     }
 
     /**
-     * Compute line item taxable amount after discounts
+     * Extract GST breakdown from a GST-inclusive amount.
+     * Formula: Taxable = Inclusive / (1 + GST% / 100), GST = Inclusive - Taxable.
      */
-    public static function computeLineItem(float $quantity, float $rate, float $discountPercent, float $discountAmount, float $gstRate, bool $isInterstate, bool $gstEnabled = true): array
+    public static function calculateTaxFromInclusive(float $inclusiveAmount, float $gstRate, bool $isInterstate, bool $gstEnabled = true): array
     {
-        $gross = round($quantity * $rate, 2);
-        
-        if ($discountPercent > 0) {
-            $discountAmount = round(($gross * $discountPercent) / 100, 2);
+        $inclusiveAmount = max(0.0, round($inclusiveAmount, 2));
+
+        if (!$gstEnabled || $gstRate <= 0) {
+            return [
+                'taxable_amount' => $inclusiveAmount,
+                'gst_rate' => 0.00,
+                'cgst_rate' => 0.00,
+                'cgst_amount' => 0.00,
+                'sgst_rate' => 0.00,
+                'sgst_amount' => 0.00,
+                'igst_rate' => 0.00,
+                'igst_amount' => 0.00,
+                'total_tax' => 0.00,
+                'total_amount' => $inclusiveAmount
+            ];
         }
 
-        $taxableAmount = max(0, round($gross - $discountAmount, 2));
-        $tax = self::calculateTax($taxableAmount, $gstRate, $isInterstate, $gstEnabled);
+        $taxableAmount = round($inclusiveAmount / (1 + ($gstRate / 100)), 2);
+        $totalTax = round($inclusiveAmount - $taxableAmount, 2);
+
+        if ($isInterstate) {
+            return [
+                'taxable_amount' => $taxableAmount,
+                'gst_rate' => $gstRate,
+                'cgst_rate' => 0.00,
+                'cgst_amount' => 0.00,
+                'sgst_rate' => 0.00,
+                'sgst_amount' => 0.00,
+                'igst_rate' => $gstRate,
+                'igst_amount' => $totalTax,
+                'total_tax' => $totalTax,
+                'total_amount' => $inclusiveAmount
+            ];
+        }
+
+        $halfRate = round($gstRate / 2, 2);
+        $cgstAmount = round($totalTax / 2, 2);
+        $sgstAmount = round($totalTax - $cgstAmount, 2);
+
+        return [
+            'taxable_amount' => $taxableAmount,
+            'gst_rate' => $gstRate,
+            'cgst_rate' => $halfRate,
+            'cgst_amount' => $cgstAmount,
+            'sgst_rate' => $halfRate,
+            'sgst_amount' => $sgstAmount,
+            'igst_rate' => 0.00,
+            'igst_amount' => 0.00,
+            'total_tax' => round($cgstAmount + $sgstAmount, 2),
+            'total_amount' => $inclusiveAmount
+        ];
+    }
+
+    /**
+     * Compute line item taxable amount and GST after discounts.
+     * Supports percentage-driven ('percent') and amount-driven ('amount') two-way discounts,
+     * as well as both tax-exclusive ($taxInclusive = false) and tax-inclusive ($taxInclusive = true) pricing.
+     */
+    public static function computeLineItem(
+        float $quantity,
+        float $rate,
+        float $discountPercent,
+        float $discountAmount,
+        float $gstRate,
+        bool $isInterstate,
+        bool $gstEnabled = true,
+        string $discountMode = 'percent',
+        bool $taxInclusive = false
+    ): array {
+        $quantity = max(0.0, $quantity);
+        $rate = max(0.0, $rate);
+        $gross = round($quantity * $rate, 2);
+
+        $discountPercent = max(0.0, min(100.0, $discountPercent));
+        $discountAmount = max(0.0, $discountAmount);
+        $mode = strtolower(trim($discountMode));
+
+        if ($gross <= 0.0) {
+            $discountPercent = 0.00;
+            $discountAmount = 0.00;
+        } elseif ($mode === 'amount' || ($discountAmount > 0.0 && $discountPercent <= 0.0)) {
+            $discountAmount = round(min($gross, $discountAmount), 2);
+            $discountPercent = round(($discountAmount / $gross) * 100, 2);
+        } else {
+            $discountPercent = round($discountPercent, 2);
+            $discountAmount = round(($gross * $discountPercent) / 100, 2);
+            if ($discountAmount > $gross) {
+                $discountAmount = $gross;
+            }
+        }
+
+        $netAfterDiscount = max(0.0, round($gross - $discountAmount, 2));
+        if ($taxInclusive && $gstEnabled && $gstRate > 0) {
+            $tax = self::calculateTaxFromInclusive($netAfterDiscount, $gstRate, $isInterstate, $gstEnabled);
+        } else {
+            $tax = self::calculateTax($netAfterDiscount, $gstRate, $isInterstate, $gstEnabled);
+        }
 
         return array_merge([
             'gross_amount' => $gross,
+            'discount_percent' => $discountPercent,
             'discount_amount' => $discountAmount,
             'quantity' => $quantity,
             'rate' => $rate
