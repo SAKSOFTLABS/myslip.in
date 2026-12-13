@@ -9,10 +9,6 @@ $fmtBytes = static function (int $bytes): string {
     }
     return $bytes . ' B';
 };
-
-$waNum = preg_replace('/[^0-9]/', '', (string)($supportWhatsapp ?? ''));
-$waOfflineReqMsg = "Hello MYSLIP Team,\nPlease share the Myslip - Electron Offline Windows Installer (.exe) download link for my PC.";
-$waOfflineReqUrl = $waNum !== '' ? ('https://wa.me/' . $waNum . '?text=' . rawurlencode($waOfflineReqMsg)) : url('/register');
 ?>
 
 <!-- ==================== DOWNLOAD CENTER HERO ==================== -->
@@ -136,18 +132,12 @@ $waOfflineReqUrl = $waNum !== '' ? ('https://wa.me/' . $waNum . '?text=' . rawur
                         </ul>
 
                         <div class="d-grid gap-2 mt-auto">
-                            <?php if (!empty($offlineExe['available'])): ?>
-                                <a href="<?= url('/download/offline') ?>" class="btn btn-warning btn-lg fw-bold text-dark shadow-sm">
-                                    <i class="bi bi-download me-2"></i> Download Offline Installer (.exe)
-                                    <?php if ($offlineExe['size_bytes'] > 0): ?>
-                                        <span class="badge bg-dark text-warning ms-1"><?= e($fmtBytes($offlineExe['size_bytes'])) ?></span>
-                                    <?php endif; ?>
-                                </a>
-                            <?php else: ?>
-                                <a href="<?= e($waOfflineReqUrl) ?>" target="_blank" rel="noopener noreferrer" class="btn btn-warning btn-lg fw-bold text-dark shadow-sm">
-                                    <i class="bi bi-whatsapp me-2"></i> Get Offline Installer (.exe)
-                                </a>
-                            <?php endif; ?>
+                            <a href="<?= url('/download/offline') ?>" class="btn btn-warning btn-lg fw-bold text-dark shadow-sm" download="<?= e($offlineExe['filename']) ?>">
+                                <i class="bi bi-download me-2"></i> Download Offline Installer (.exe)
+                                <?php if ($offlineExe['size_bytes'] > 0): ?>
+                                    <span class="badge bg-dark text-warning ms-1"><?= e($fmtBytes($offlineExe['size_bytes'])) ?></span>
+                                <?php endif; ?>
+                            </a>
                             <div class="text-center small text-muted mt-1">
                                 Windows 11 / 10 (64-bit) &bull; <a href="<?= url('/#offline-edition') ?>" class="text-decoration-none fw-semibold">View Offline Pricing &rarr;</a>
                             </div>

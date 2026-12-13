@@ -1,1 +1,7 @@
 Options -Indexes
+
+<IfModule mod_headers.c>
+    <FilesMatch "\.(exe|zip)$">
+        Header set Content-Disposition attachment
+    </FilesMatch>
+</IfModule>

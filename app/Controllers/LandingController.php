@@ -37,6 +37,16 @@ class LandingController extends Controller
     private function findOfflineInstallerFile(): ?string
     {
         $root = dirname(__DIR__, 2);
+        $directCandidates = [
+            $root . '/public/downloads/Myslip-Electron-Setup-x64.exe',
+            $root . '/public/updates/Myslip-Electron-Setup-x64.exe',
+        ];
+        foreach ($directCandidates as $candidate) {
+            if (is_file($candidate)) {
+                return $candidate;
+            }
+        }
+
         $patterns = [
             $root . '/public/downloads/Myslip-Electron-Setup-*.exe',
             $root . '/public/downloads/MYSLIP-Offline-Setup-*.exe',
@@ -100,7 +110,11 @@ class LandingController extends Controller
     private function streamBinaryFile(string $filePath, string $contentType, ?string $downloadName = null): void
     {
         $filename = $downloadName ?: basename($filePath);
-        if (ob_get_level()) {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        @set_time_limit(0);
+        while (ob_get_level()) {
             ob_end_clean();
         }
         header('Content-Description: File Transfer');
@@ -110,7 +124,14 @@ class LandingController extends Controller
         header('Cache-Control: must-revalidate, post-check=0, pre-check=0');
         header('Pragma: public');
         header('Content-Length: ' . filesize($filePath));
-        readfile($filePath);
+        $fp = fopen($filePath, 'rb');
+        if ($fp !== false) {
+            while (!feof($fp)) {
+                echo fread($fp, 1048576);
+                flush();
+            }
+            fclose($fp);
+        }
         exit;
     }
 
@@ -139,9 +160,9 @@ class LandingController extends Controller
             : null;
 
         $offlineExePath = $this->findOfflineInstallerFile();
-        $offlineExternalUrl = trim((string)env('OFFLINE_INSTALLER_URL', ''));
-        $offlinePatchPath = $this->findOfflinePatchFile();
         $manifest = $this->readOfflineManifest();
+        $offlineExternalUrl = trim((string)env('OFFLINE_INSTALLER_URL', (string)($manifest['installer_url'] ?? '')));
+        $offlinePatchPath = $this->findOfflinePatchFile();
 
         $this->view('landing.downloads', [
             'pageTitle' => 'Download Center — Cloud & Offline Windows Installers',
@@ -161,8 +182,8 @@ class LandingController extends Controller
                 'available' => ($offlineExePath !== null || $offlineExternalUrl !== ''),
                 'is_external' => ($offlineExePath === null && $offlineExternalUrl !== ''),
                 'external_url' => $offlineExternalUrl,
-                'filename' => $offlineExePath ? basename($offlineExePath) : 'Myslip-Electron-Setup-x64-1.0.0.exe',
-                'size_bytes' => $offlineExePath ? (int)filesize($offlineExePath) : 0,
+                'filename' => $offlineExePath ? basename($offlineExePath) : 'Myslip-Electron-Setup-x64.exe',
+                'size_bytes' => $offlineExePath ? (int)filesize($offlineExePath) : (int)($manifest['installer_size_bytes'] ?? 0),
                 'updated_at' => $offlineExePath ? date('d M Y', (int)filemtime($offlineExePath)) : ($manifest['released_at'] ?? ''),
                 'version' => (string)($manifest['version'] ?? '1.0.0'),
             ],
@@ -216,17 +237,34 @@ class LandingController extends Controller
     {
         $offlineExe = $this->findOfflineInstallerFile();
         if ($offlineExe !== null) {
+            $root = dirname(__DIR__, 2);
+            $downloadsDir = realpath($root . '/public/downloads');
+            $updatesDir = realpath($root . '/public/updates');
+            $resolvedExe = realpath($offlineExe);
+            $baseName = basename($offlineExe);
+
+            // Redirect to Apache static file URL for large (~250 MB) EXEs to enable native resume & prevent PHP timeouts
+            if ($resolvedExe && $downloadsDir && str_starts_with($resolvedExe, $downloadsDir)) {
+                header('Location: ' . url('/downloads/' . rawurlencode($baseName)), true, 302);
+                exit;
+            }
+            if ($resolvedExe && $updatesDir && str_starts_with($resolvedExe, $updatesDir)) {
+                header('Location: ' . url('/updates/' . rawurlencode($baseName)), true, 302);
+                exit;
+            }
+
             $this->streamBinaryFile($offlineExe, 'application/vnd.microsoft.portable-executable');
         }
 
-        $externalUrl = trim((string)env('OFFLINE_INSTALLER_URL', ''));
+        $manifest = $this->readOfflineManifest();
+        $externalUrl = trim((string)env('OFFLINE_INSTALLER_URL', (string)($manifest['installer_url'] ?? '')));
         if ($externalUrl !== '') {
             header('Location: ' . $externalUrl, true, 302);
             exit;
         }
 
         http_response_code(404);
-        die("Offline installer (.exe) has not been uploaded to the server yet. Please contact MYSLIP support.");
+        die("Offline installer (Myslip-Electron-Setup-x64.exe) is not yet uploaded to public/downloads/. Please upload it via cPanel/FTP or configure OFFLINE_INSTALLER_URL.");
     }
 
     /**
