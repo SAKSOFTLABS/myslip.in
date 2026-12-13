@@ -122,7 +122,7 @@ class SubscriptionController extends Controller
 
         $paymentReference = trim((string)$this->request->input('payment_reference', ''));
         $utrNumber = trim((string)$this->request->input('utr_number', ''));
-        $paymentDate = trim((string)$this->request->input('payment_date', date('Y-m-d')));
+        $paymentDate = parseDateToDb($this->request->input('payment_date')) ?: date('Y-m-d');
         $remarks = trim((string)$this->request->input('user_remarks', ''));
         $proofFile = $this->request->file('payment_proof');
 

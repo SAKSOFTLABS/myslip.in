@@ -147,8 +147,8 @@ class ReportController extends Controller
         $companyId = Session::getCompanyId();
         $db = Database::getInstance();
 
-        $startDate = $this->request->input('start_date', date('Y-04-01'));
-        $endDate = $this->request->input('end_date', date('Y-03-31', strtotime('+1 year')));
+        $startDate = parseDateToDb($this->request->input('start_date')) ?: date('Y-04-01');
+        $endDate = parseDateToDb($this->request->input('end_date')) ?: date('Y-03-31', strtotime('+1 year'));
 
         // Incomes (Category = income)
         $incomes = $db->fetchAll(

@@ -120,6 +120,13 @@ function formatDate(?string $date, string $format = 'd-m-Y'): string
     if (!$date || $date === '0000-00-00' || $date === '0000-00-00 00:00:00') {
         return '-';
     }
+    $ymd = parseDateToDb($date);
+    if ($ymd !== null) {
+        $dt = \DateTime::createFromFormat('!Y-m-d', $ymd);
+        if ($dt) {
+            return $dt->format($format);
+        }
+    }
     $ts = strtotime($date);
     return $ts ? date($format, $ts) : '-';
 }
@@ -152,11 +159,22 @@ function nowIst(): string
 }
 
 /**
- * Parse any date string (d-m-Y, d/m/Y, Y-m-d) into MySQL standard format (Y-m-d)
+ * Validate whether a date string is a real calendar date in DD-MM-YYYY (or YYYY-MM-DD) format.
+ */
+function isValidDateString(?string $dateStr): bool
+{
+    return parseDateToDb($dateStr) !== null;
+}
+
+/**
+ * Strictly parse DD-MM-YYYY (with -, /, or . separator) or YYYY-MM-DD into MySQL format (Y-m-d).
+ * - Always interprets DD-MM-YYYY as Day-Month-Year (never US MM-DD-YYYY).
+ * - Validates real calendar dates via checkdate() so invalid dates (29-02-2025, 32-01-2026, 13-13-2026) return null.
+ * - Never silently converts invalid dates into another date.
  */
 function parseDateToDb(?string $dateStr): ?string
 {
-    if (!$dateStr) {
+    if ($dateStr === null) {
         return null;
     }
     $dateStr = trim($dateStr);
@@ -164,18 +182,30 @@ function parseDateToDb(?string $dateStr): ?string
         return null;
     }
 
-    // dd-mm-yyyy or dd/mm/yyyy or dd.mm.yyyy
+    // 1. DD-MM-YYYY or DD/MM/YYYY or DD.MM.YYYY (explicit Day-Month-Year)
     if (preg_match('/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/', $dateStr, $m)) {
-        return sprintf('%04d-%02d-%02d', (int)$m[3], (int)$m[2], (int)$m[1]);
+        $day = (int)$m[1];
+        $month = (int)$m[2];
+        $year = (int)$m[3];
+        if (!checkdate($month, $day, $year)) {
+            return null;
+        }
+        return sprintf('%04d-%02d-%02d', $year, $month, $day);
     }
 
-    // yyyy-mm-dd or yyyy/mm/dd
-    if (preg_match('/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/', $dateStr, $m)) {
-        return sprintf('%04d-%02d-%02d', (int)$m[1], (int)$m[2], (int)$m[3]);
+    // 2. YYYY-MM-DD (with optional ISO/SQL time component)
+    if (preg_match('/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})(?:[T\s]\d{2}:\d{2}(?::\d{2})?)?$/', $dateStr, $m)) {
+        $year = (int)$m[1];
+        $month = (int)$m[2];
+        $day = (int)$m[3];
+        if (!checkdate($month, $day, $year)) {
+            return null;
+        }
+        return sprintf('%04d-%02d-%02d', $year, $month, $day);
     }
 
-    $ts = strtotime($dateStr);
-    return $ts ? date('Y-m-d', $ts) : null;
+    // Do not fall back to ambiguous US strtotime() parsing on numeric dates
+    return null;
 }
 
 /**

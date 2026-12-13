@@ -155,14 +155,11 @@ class SuperAdminOfflineLicenseController extends Controller
             return;
         }
 
-        $startDate = trim((string)$this->request->input('start_date', date('Y-m-d')));
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
-            $startDate = date('Y-m-d');
-        }
+        $startDate = parseDateToDb($this->request->input('start_date')) ?: date('Y-m-d');
 
         if ($durationType === 'custom') {
-            $expiryDate = trim((string)$this->request->input('expiry_date', ''));
-            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $expiryDate) || $expiryDate < $startDate) {
+            $expiryDate = parseDateToDb($this->request->input('expiry_date'));
+            if ($expiryDate === null || $expiryDate < $startDate) {
                 $this->flash('danger', 'For Custom Dates, please choose a valid Expiry Date on or after the Start Date.');
                 $this->redirect('/sakadmin/offline-licenses');
                 return;

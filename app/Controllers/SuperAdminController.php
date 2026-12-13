@@ -188,13 +188,14 @@ class SuperAdminController extends Controller
         }
 
         $startDateInput = trim((string)$this->request->input('start_date', ''));
-        $startDate = (!empty($startDateInput) && strtotime($startDateInput)) ? date('Y-m-d', strtotime($startDateInput)) : date('Y-m-d');
+        $startDate = parseDateToDb($startDateInput) ?: date('Y-m-d');
 
         $durationPreset = trim((string)$this->request->input('duration_preset', '365'));
         $customExpiryDate = trim((string)$this->request->input('custom_expiry_date', ''));
+        $parsedCustomExpiry = parseDateToDb($customExpiryDate);
 
-        if ($durationPreset === 'custom' && !empty($customExpiryDate) && strtotime($customExpiryDate)) {
-            $expiryDate = date('Y-m-d', strtotime($customExpiryDate));
+        if ($durationPreset === 'custom' && $parsedCustomExpiry !== null) {
+            $expiryDate = $parsedCustomExpiry;
         } else {
             $days = is_numeric($durationPreset) ? (int)$durationPreset : (int)($plan['duration_days'] ?? 365);
             if ($days <= 0) {

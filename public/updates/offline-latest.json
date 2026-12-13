@@ -1,17 +1,17 @@
 {
     "app":  "Myslip - Electron",
     "update_type":  "patch",
-    "version":  "1.0.16",
+    "version":  "1.0.17",
     "released_at":  "2026-12-13",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.16.zip",
-    "patch_sha256":  "B415E9068C6EC363993E1F8521592E8F8853BE5ED67F412CADBDAAA757C87544",
-    "patch_size_bytes":  3111548,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.16.zip",
-    "sha256":  "B415E9068C6EC363993E1F8521592E8F8853BE5ED67F412CADBDAAA757C87544",
-    "size_bytes":  3111548,
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.17.zip",
+    "patch_sha256":  "9E38D72C5A6EF311687F097D4F857731CD0FB3A4EBD01608103CFEB65F9F74B1",
+    "patch_size_bytes":  3113902,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.17.zip",
+    "sha256":  "9E38D72C5A6EF311687F097D4F857731CD0FB3A4EBD01608103CFEB65F9F74B1",
+    "size_bytes":  3113902,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Auto-open Update Item Sale Price modal on Enter after Purchase Cost Rate and display Cost + GST per unit"
+                          "Fix manual DD-MM-YYYY date entry, calendar validation, and picker consistency across all forms and reports"
                       ]
 }

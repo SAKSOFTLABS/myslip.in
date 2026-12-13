@@ -59,13 +59,111 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 /**
- * Global Datepicker Initializer (enforces dd-mm-yyyy visual display across all browsers and locales)
+ * Shared Strict DD-MM-YYYY Date Utility (Cloud & Offline Editions)
+ * - Always interprets DD-MM-YYYY, DD/MM/YYYY, DD.MM.YYYY in Day-Month-Year order (never MM-DD-YYYY).
+ * - Strictly validates real calendar dates (rejects 29-02-2025, 32-01-2026, 13-13-2026 without rollover).
+ * - Never relies on ambiguous `new Date(dateStr)` browser locale defaults.
+ */
+const MyslipDate = {
+    isValidCalendarDate(day, month, year) {
+        if (!Number.isInteger(day) || !Number.isInteger(month) || !Number.isInteger(year)) return false;
+        if (year < 1000 || year > 9999) return false;
+        if (month < 1 || month > 12) return false;
+        if (day < 1 || day > 31) return false;
+        const d = new Date(year, month - 1, day);
+        return d.getFullYear() === year && (d.getMonth() + 1) === month && d.getDate() === day;
+    },
+
+    parse(rawStr, allowIso = true) {
+        if (rawStr instanceof Date) {
+            return isNaN(rawStr.getTime())
+                ? null
+                : new Date(rawStr.getFullYear(), rawStr.getMonth(), rawStr.getDate());
+        }
+        const s = String(rawStr || '').trim();
+        if (!s || s === '0000-00-00' || s === '0000-00-00 00:00:00') return null;
+
+        // 1. Explicit DD-MM-YYYY, DD/MM/YYYY, DD.MM.YYYY
+        const dmy = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/);
+        if (dmy) {
+            const day = parseInt(dmy[1], 10);
+            const month = parseInt(dmy[2], 10);
+            const year = parseInt(dmy[3], 10);
+            if (!this.isValidCalendarDate(day, month, year)) return null;
+            return new Date(year, month - 1, day);
+        }
+
+        // 2. Explicit YYYY-MM-DD (database / ISO format)
+        if (allowIso) {
+            const ymd = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})(?:[T\s].*)?$/);
+            if (ymd) {
+                const year = parseInt(ymd[1], 10);
+                const month = parseInt(ymd[2], 10);
+                const day = parseInt(ymd[3], 10);
+                if (!this.isValidCalendarDate(day, month, year)) return null;
+                return new Date(year, month - 1, day);
+            }
+        }
+
+        return null;
+    },
+
+    formatDisplay(dateObj) {
+        if (!(dateObj instanceof Date) || isNaN(dateObj.getTime())) return '';
+        const dd = String(dateObj.getDate()).padStart(2, '0');
+        const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
+        const yyyy = String(dateObj.getFullYear());
+        return `${dd}-${mm}-${yyyy}`;
+    },
+
+    formatDb(dateObj) {
+        if (!(dateObj instanceof Date) || isNaN(dateObj.getTime())) return '';
+        const dd = String(dateObj.getDate()).padStart(2, '0');
+        const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
+        const yyyy = String(dateObj.getFullYear());
+        return `${yyyy}-${mm}-${dd}`;
+    }
+};
+window.MyslipDate = MyslipDate;
+
+/**
+ * Global Datepicker Initializer (enforces strict DD-MM-YYYY display & manual entry across all browsers/locales)
  */
 function initGlobalDatepickers(root = document) {
+    if (!window.__MYSLIP_DATE_SUBMIT_GUARD__) {
+        window.__MYSLIP_DATE_SUBMIT_GUARD__ = true;
+        document.addEventListener('submit', function(e) {
+            const form = e.target;
+            if (!form || !form.querySelectorAll) return;
+            const altInputs = form.querySelectorAll('input.flatpickr-input[data-myslip-date-alt="1"]');
+            for (let i = 0; i < altInputs.length; i++) {
+                const alt = altInputs[i];
+                if (typeof alt._myslipCommitDate === 'function') {
+                    const ok = alt._myslipCommitDate({ report: true });
+                    if (!ok) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        alt.focus();
+                        return;
+                    }
+                }
+            }
+        }, true);
+    }
+
     if (typeof flatpickr !== 'undefined') {
         const dateInputs = root.querySelectorAll('input[type="date"], input.datepicker');
         dateInputs.forEach(function(el) {
             if (el._flatpickr) return;
+
+            // Normalize any pre-existing DD-MM-YYYY initial value to Y-m-d before Flatpickr boots
+            if (el.value) {
+                const initParsed = MyslipDate.parse(el.value, true);
+                if (initParsed) {
+                    el.value = MyslipDate.formatDb(initParsed);
+                }
+            }
+
             flatpickr(el, {
                 dateFormat: "Y-m-d",
                 altInput: true,
@@ -73,40 +171,145 @@ function initGlobalDatepickers(root = document) {
                 allowInput: true,
                 parseDate: function(dateStr, format) {
                     if (!dateStr) return null;
-                    const dmy = dateStr.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/);
-                    if (dmy) {
-                        return new Date(parseInt(dmy[3], 10), parseInt(dmy[2], 10) - 1, parseInt(dmy[1], 10));
+                    // Strictly parse DD-MM-YYYY (with -, /, .) or YYYY-MM-DD; NEVER fall back to US new Date(str)
+                    return MyslipDate.parse(dateStr, true);
+                },
+                formatDate: function(dateObj, format) {
+                    if (!(dateObj instanceof Date) || isNaN(dateObj.getTime())) return '';
+                    if (format === 'Y-m-d') {
+                        return MyslipDate.formatDb(dateObj);
                     }
-                    const ymd = dateStr.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/);
-                    if (ymd) {
-                        return new Date(parseInt(ymd[1], 10), parseInt(ymd[2], 10) - 1, parseInt(ymd[3], 10));
+                    if (format === 'd-m-Y') {
+                        return MyslipDate.formatDisplay(dateObj);
                     }
-                    const d = new Date(dateStr);
-                    return isNaN(d.getTime()) ? null : d;
+                    return MyslipDate.formatDisplay(dateObj);
                 },
                 onReady: function(selectedDates, dateStr, instance) {
-                    if (instance.altInput) {
-                        instance.altInput.placeholder = "dd-mm-yyyy";
-                        if (el.classList.contains('form-control-sm') || el.closest('.input-group-sm')) {
-                            instance.altInput.classList.add('form-control-sm');
+                    if (!instance.altInput) return;
+                    const alt = instance.altInput;
+                    alt.dataset.myslipDateAlt = '1';
+                    alt.placeholder = "dd-mm-yyyy";
+                    alt.setAttribute('autocomplete', 'off');
+                    alt.setAttribute('inputmode', 'numeric');
+                    alt.setAttribute('maxlength', '10');
+
+                    if (el.classList.contains('form-control-sm') || el.closest('.input-group-sm')) {
+                        alt.classList.add('form-control-sm');
+                    }
+                    if (el.hasAttribute('required')) {
+                        alt.setAttribute('required', 'required');
+                    }
+                    if (el.hasAttribute('disabled')) {
+                        alt.setAttribute('disabled', 'disabled');
+                    }
+                    if (el.hasAttribute('readonly')) {
+                        alt.setAttribute('readonly', 'readonly');
+                    }
+
+                    function setInvalidState(invalidMsg) {
+                        if (invalidMsg) {
+                            alt.classList.add('is-invalid');
+                            if (typeof alt.setCustomValidity === 'function') {
+                                alt.setCustomValidity(invalidMsg);
+                            }
+                            alt.title = invalidMsg;
+                        } else {
+                            alt.classList.remove('is-invalid');
+                            if (typeof alt.setCustomValidity === 'function') {
+                                alt.setCustomValidity('');
+                            }
+                            alt.title = '';
                         }
-                        if (el.hasAttribute('required')) {
-                            instance.altInput.setAttribute('required', 'required');
+                    }
+
+                    const origSetDate = instance.setDate.bind(instance);
+                    instance.setDate = function(date, triggerChange, format) {
+                        if (typeof date === 'string') {
+                            const trimmed = date.trim();
+                            if (trimmed === '') {
+                                setInvalidState('');
+                                return origSetDate('', triggerChange, format);
+                            }
+                            const parsedStr = MyslipDate.parse(trimmed, true);
+                            if (!parsedStr) {
+                                // Prevent Flatpickr internal blur/documentClick/keydown from wiping or rolling over invalid input
+                                el.value = '';
+                                setInvalidState('Invalid date. Please use DD-MM-YYYY format (e.g. 13-12-2026).');
+                                return;
+                            }
+                            setInvalidState('');
+                            return origSetDate(parsedStr, triggerChange);
                         }
-                        if (el.hasAttribute('disabled')) {
-                            instance.altInput.setAttribute('disabled', 'disabled');
+                        if (date instanceof Date && !isNaN(date.getTime())) {
+                            setInvalidState('');
                         }
-                        if (el.hasAttribute('readonly')) {
-                            instance.altInput.setAttribute('readonly', 'readonly');
+                        return origSetDate(date, triggerChange, format);
+                    };
+
+                    function commitManualDate(opts) {
+                        if (alt.readOnly || alt.disabled) {
+                            setInvalidState('');
+                            return true;
+                        }
+                        const raw = alt.value.trim();
+                        if (raw === '') {
+                            setInvalidState('');
+                            if (instance.selectedDates && instance.selectedDates.length > 0) {
+                                instance.clear(true);
+                            } else {
+                                el.value = '';
+                            }
+                            return true;
                         }
 
-                        instance.altInput.addEventListener('blur', function() {
-                            const val = instance.altInput.value.trim();
-                            if (val) {
-                                instance.setDate(val, true);
+                        const parsed = MyslipDate.parse(raw, true);
+                        if (!parsed) {
+                            // Reject invalid calendar date cleanly without rolling it over to another date
+                            el.value = '';
+                            const msg = 'Invalid date. Please use DD-MM-YYYY format (e.g. 13-12-2026).';
+                            setInvalidState(msg);
+                            if (opts && opts.report && typeof alt.reportValidity === 'function') {
+                                alt.reportValidity();
                             }
-                        });
+                            return false;
+                        }
+
+                        setInvalidState('');
+                        const normalizedDisplay = MyslipDate.formatDisplay(parsed);
+                        const normalizedDb = MyslipDate.formatDb(parsed);
+                        const prevDb = el.value;
+                        // Commit strictly using Date object (never ambiguous string parsing)
+                        origSetDate(parsed, prevDb !== normalizedDb);
+                        alt.value = normalizedDisplay;
+                        el.value = normalizedDb;
+                        return true;
                     }
+
+                    alt._myslipCommitDate = commitManualDate;
+
+                    // While actively typing, clear validation error and never prematurely convert partial dates
+                    alt.addEventListener('input', function() {
+                        setInvalidState('');
+                    });
+
+                    // Prevent Flatpickr's internal keydown Enter from parsing via default string path before our strict commit
+                    alt.addEventListener('keydown', function(e) {
+                        if (e.key === 'Enter') {
+                            const ok = commitManualDate({ report: true });
+                            if (!ok) {
+                                e.preventDefault();
+                                e.stopImmediatePropagation();
+                            }
+                        }
+                    }, true);
+
+                    alt.addEventListener('blur', function() {
+                        commitManualDate({ report: false });
+                    });
+
+                    instance.config.onChange.push(function() {
+                        setInvalidState('');
+                    });
                 }
             });
         });
@@ -668,6 +871,14 @@ function initGlobalEnterNavigation() {
         // Never override open autocomplete/searchable dropdowns
         if (hasOpenAutocompleteDropdown(target)) {
             return;
+        }
+
+        // Commit & validate manual DD-MM-YYYY date entry before advancing on Enter
+        if (typeof target._myslipCommitDate === 'function') {
+            if (!target._myslipCommitDate({ report: true })) {
+                e.preventDefault();
+                return;
+            }
         }
 
         // Close open Flatpickr calendar before moving to next field

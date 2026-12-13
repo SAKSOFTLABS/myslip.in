@@ -546,10 +546,7 @@ class SettingsController extends Controller
         $fyId = Session::getFinancialYearId();
         $userId = Session::getUserId();
 
-        $entryDate = trim($this->request->input('entry_date', date('Y-m-d')));
-        if (empty($entryDate)) {
-            $entryDate = date('Y-m-d');
-        }
+        $entryDate = parseDateToDb($this->request->input('entry_date')) ?: date('Y-m-d');
         $notes = trim($this->request->input('notes', ''));
         $rawItems = $this->request->input('items', []);
 
@@ -777,10 +774,7 @@ class SettingsController extends Controller
             return;
         }
 
-        $entryDate = trim($this->request->input('entry_date', date('Y-m-d')));
-        if (empty($entryDate)) {
-            $entryDate = date('Y-m-d');
-        }
+        $entryDate = parseDateToDb($this->request->input('entry_date')) ?: date('Y-m-d');
         $notes = trim($this->request->input('notes', ''));
         $rawItems = $this->request->input('items', []);
 
