@@ -9,6 +9,8 @@ use App\Models\Item;
 use App\Models\ItemGroup;
 use App\Models\Unit;
 use App\Models\AuditLog;
+use App\Services\GlobalSettingsService;
+use App\Services\GstEngine;
 use App\Services\StockEngine;
 
 class ItemController extends Controller
@@ -242,6 +244,153 @@ class ItemController extends Controller
         } catch (\Throwable $e) {
             error_log("Failed to quick create item: " . $e->getMessage());
             $this->jsonError('Failed to create product: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Authoritatively calculate and update only an item's selling_rate from Purchase Entry.
+     * Protected by `items.edit` permission middleware, CSRF token, tenant isolation, and AuditLog.
+     */
+    public function updateSalePrice(): void
+    {
+        $token = $this->request->input('_token');
+        if (!Security::validateCsrfToken($token)) {
+            $this->jsonError('Invalid or expired security token. Please refresh the page.', [], 419);
+            return;
+        }
+
+        $companyId = (int)(Session::getCompanyId() ?? 0);
+        $userId = (int)(Session::getUserId() ?? 0);
+        if ($companyId <= 0) {
+            $this->jsonError('No active company found. Please select a company first.', [], 403);
+            return;
+        }
+
+        if (!GlobalSettingsService::isSetSalePriceInPurchaseEnabled($companyId)) {
+            $this->jsonError('Set Sale Price in Purchase is disabled in Global Settings.', [], 403);
+            return;
+        }
+
+        $itemId = (int)$this->request->input('item_id', 0);
+        if ($itemId <= 0) {
+            $this->jsonError('Please select a valid item.', [], 422);
+            return;
+        }
+
+        $item = $this->itemModel->find($itemId);
+        if (!$item || (int)($item['company_id'] ?? 0) !== $companyId) {
+            $this->jsonError('Item not found or access denied.', [], 404);
+            return;
+        }
+
+        $method = strtolower(trim((string)$this->request->input('calculation_method', 'manual')));
+        if (!in_array($method, ['percentage', 'manual'], true)) {
+            $method = 'manual';
+        }
+
+        // Recompute authoritative unit cost basis server-side using shared GstEngine & StockEngine costing policy
+        $qty = max(0.0, (float)$this->request->input('quantity', 0));
+        $rate = max(0.0, (float)$this->request->input('rate', 0));
+        $discPct = max(0.0, (float)$this->request->input('discount_percent', 0));
+        $discAmt = max(0.0, (float)$this->request->input('discount_amount', 0));
+        $discMode = strtolower(trim((string)$this->request->input('discount_mode', 'percent')));
+        $gstRate = max(0.0, (float)$this->request->input('gst_rate', 0));
+        $gstEnabled = (bool)Session::get('gst_enabled', true);
+        $rawTaxIncl = $this->request->input('tax_inclusive', null);
+        $taxInclusive = $rawTaxIncl !== null
+            ? ($rawTaxIncl === '1' || $rawTaxIncl === 1 || $rawTaxIncl === true || $rawTaxIncl === 'true')
+            : ($gstEnabled && GlobalSettingsService::isPurchaseTaxInclusive($companyId));
+
+        if ($qty > 0.0 && $rate > 0.0) {
+            $computedLine = GstEngine::computeLineItem(
+                $qty,
+                $rate,
+                $discPct,
+                $discAmt,
+                $gstRate,
+                false,
+                $gstEnabled,
+                $discMode === 'amount' ? 'amount' : 'percent',
+                $gstEnabled && $taxInclusive
+            );
+            $costBasis = round($computedLine['taxable_amount'] / $qty, 2);
+        } else {
+            $costBasis = max(0.0, round((float)$this->request->input('cost_basis', $item['purchase_rate'] ?? 0), 2));
+        }
+
+        if ($method === 'percentage') {
+            $rawPct = $this->request->input('markup_percent', '');
+            if ($rawPct === '' || !is_numeric($rawPct)) {
+                $this->jsonError('Please enter a valid Profit / Markup Percentage.', [], 422);
+                return;
+            }
+            $markupPercent = round((float)$rawPct, 2);
+            if ($markupPercent < -100.0) {
+                $this->jsonError('Percentage cannot produce a negative Sale Price.', [], 422);
+                return;
+            }
+            $newSalePrice = round($costBasis * (1 + ($markupPercent / 100)), 2);
+            if ($newSalePrice < 0.0) {
+                $this->jsonError('Calculated Sale Price cannot be negative.', [], 422);
+                return;
+            }
+        } else {
+            $rawPrice = $this->request->input('sale_price', '');
+            if ($rawPrice === '' || !is_numeric($rawPrice)) {
+                $this->jsonError('Please enter a valid Sale Price.', [], 422);
+                return;
+            }
+            $newSalePrice = round((float)$rawPrice, 2);
+            if ($newSalePrice < 0.0) {
+                $this->jsonError('Sale Price cannot be negative.', [], 422);
+                return;
+            }
+            $markupPercent = $costBasis > 0.0
+                ? round((($newSalePrice - $costBasis) / $costBasis) * 100, 2)
+                : 0.00;
+        }
+
+        $oldSalePrice = round((float)($item['selling_rate'] ?? 0.00), 2);
+
+        try {
+            $db = Database::getInstance();
+            // Update ONLY selling_rate — never alter purchase_rate, gst_rate, hsn_sac, unit_id, or opening_stock
+            $db->execute(
+                "UPDATE `items` SET `selling_rate` = :selling_rate, `updated_at` = NOW()
+                 WHERE `id` = :id AND `company_id` = :comp_id AND `is_deleted` = 0",
+                [
+                    'selling_rate' => $newSalePrice,
+                    'id' => $itemId,
+                    'comp_id' => $companyId
+                ]
+            );
+
+            AuditLog::log('Item Sale Price Updated (Purchase Entry)', 'Items', $itemId, [
+                'item_id' => $itemId,
+                'item_name' => $item['name'],
+                'company_id' => $companyId,
+                'user_id' => $userId,
+                'old_selling_rate' => $oldSalePrice,
+                'new_selling_rate' => $newSalePrice,
+                'cost_basis' => $costBasis,
+                'calculation_method' => $method,
+                'markup_percent' => $markupPercent,
+                'below_cost' => ($costBasis > 0.0 && $newSalePrice < $costBasis),
+                'updated_at' => date('Y-m-d H:i:s')
+            ]);
+
+            $this->jsonSuccess("Sale Price for [{$item['name']}] updated to ₹" . number_format($newSalePrice, 2) . '.', [
+                'id' => $itemId,
+                'name' => $item['name'],
+                'old_selling_rate' => $oldSalePrice,
+                'selling_rate' => $newSalePrice,
+                'cost_basis' => $costBasis,
+                'markup_percent' => $markupPercent,
+                'calculation_method' => $method
+            ]);
+        } catch (\Throwable $e) {
+            error_log('ItemController::updateSalePrice failed: ' . $e->getMessage());
+            $this->jsonError('Failed to update Sale Price: ' . $e->getMessage(), [], 500);
         }
     }
 

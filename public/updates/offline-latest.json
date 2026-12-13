@@ -1,17 +1,17 @@
 {
     "app":  "Myslip - Electron",
     "update_type":  "patch",
-    "version":  "1.0.14",
+    "version":  "1.0.16",
     "released_at":  "2026-12-13",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.14.zip",
-    "patch_sha256":  "4B988372E2107F85404AAAEA653F1D998AB6C625887E0D595EE1EC431822D583",
-    "patch_size_bytes":  3105457,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.14.zip",
-    "sha256":  "4B988372E2107F85404AAAEA653F1D998AB6C625887E0D595EE1EC431822D583",
-    "size_bytes":  3105457,
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.16.zip",
+    "patch_sha256":  "B415E9068C6EC363993E1F8521592E8F8853BE5ED67F412CADBDAAA757C87544",
+    "patch_size_bytes":  3111548,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.16.zip",
+    "sha256":  "B415E9068C6EC363993E1F8521592E8F8853BE5ED67F412CADBDAAA757C87544",
+    "size_bytes":  3111548,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Global Settings: Voucher Number Prefix \u0026 Digit Configuration across all 8 voucher types with default plain sequential numbering"
+                          "Auto-open Update Item Sale Price modal on Enter after Purchase Cost Rate and display Cost + GST per unit"
                       ]
 }

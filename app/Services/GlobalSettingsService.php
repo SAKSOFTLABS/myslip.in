@@ -18,6 +18,7 @@ class GlobalSettingsService
     public const KEY_PURCHASE_ITEM_DISCOUNT_PCT = 'purchase_percent_wise_discount';
     public const KEY_VOUCHER_NUMBER_PREFIX_ENABLED = 'voucher_number_prefix_enabled';
     public const KEY_VOUCHER_NUMBER_PREFIX_CONFIG = 'voucher_number_prefix_config';
+    public const KEY_SET_SALE_PRICE_IN_PURCHASE = 'purchase_set_sale_price';
     public const KEY_SALES_TAX_INCLUSIVE = 'sales_tax_inclusive';
     public const KEY_PURCHASE_TAX_INCLUSIVE = 'purchase_tax_inclusive';
 
@@ -35,6 +36,7 @@ class GlobalSettingsService
         self::KEY_PURCHASE_ITEM_DISCOUNT => false,
         self::KEY_PURCHASE_ITEM_DISCOUNT_PCT => true,
         self::KEY_VOUCHER_NUMBER_PREFIX_ENABLED => false,
+        self::KEY_SET_SALE_PRICE_IN_PURCHASE => false,
         self::KEY_SALES_TAX_INCLUSIVE => false,
         self::KEY_PURCHASE_TAX_INCLUSIVE => false,
     ];
@@ -69,6 +71,10 @@ class GlobalSettingsService
                         'key' => self::KEY_VOUCHER_NUMBER_PREFIX_ENABLED,
                         'label' => 'Voucher Number Prefix',
                         'configure_modal' => 'voucherPrefixModal',
+                    ],
+                    [
+                        'key' => self::KEY_SET_SALE_PRICE_IN_PURCHASE,
+                        'label' => 'Set Sale Price in Purchase',
                     ],
                 ],
             ],
@@ -302,6 +308,11 @@ class GlobalSettingsService
     public static function isVoucherNumberPrefixEnabled(?int $companyId = null): bool
     {
         return self::getBool(self::KEY_VOUCHER_NUMBER_PREFIX_ENABLED, $companyId);
+    }
+
+    public static function isSetSalePriceInPurchaseEnabled(?int $companyId = null): bool
+    {
+        return self::getBool(self::KEY_SET_SALE_PRICE_IN_PURCHASE, $companyId);
     }
 
     /**

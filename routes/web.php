@@ -57,6 +57,7 @@ Router::get('/items', 'ItemController@index', $perm('items.view'));
 Router::get('/items/create', 'ItemController@create', $perm('items.create'));
 Router::post('/items/store', 'ItemController@store', $perm('items.create'));
 Router::post('/items/quick-store', 'ItemController@quickStore', $perm('items.create'));
+Router::post('/items/update-sale-price', 'ItemController@updateSalePrice', $perm('items.edit'));
 Router::get('/items/edit/{id}', 'ItemController@edit', $perm('items.edit'));
 Router::post('/items/update/{id}', 'ItemController@update', $perm('items.edit'));
 Router::get('/items/delete/{id}', 'ItemController@delete', $perm('items.delete'));

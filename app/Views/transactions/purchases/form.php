@@ -14,6 +14,10 @@ $taxInclusive = isset($taxInclusive)
     ? (bool)$taxInclusive
     : (!empty($purchase) ? !empty($purchase['tax_inclusive']) : \App\Services\GlobalSettingsService::isPurchaseTaxInclusive((int)\App\Core\Session::getCompanyId()));
 $taxInclusiveActive = $gstEnabled && $taxInclusive;
+$enableSetSalePrice = isset($enableSetSalePrice)
+    ? (bool)$enableSetSalePrice
+    : \App\Services\GlobalSettingsService::isSetSalePriceInPurchaseEnabled((int)\App\Core\Session::getCompanyId());
+$canEditItemPrice = can('items.edit');
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -390,6 +394,114 @@ $taxInclusiveActive = $gstEnabled && $taxInclusive;
     </div>
 </div>
 
+<?php if ($enableSetSalePrice): ?>
+<!-- Update Item Sale Price Modal (Global Settings: Set Sale Price in Purchase) -->
+<div class="modal fade" id="updateSalePriceModal" tabindex="-1" aria-labelledby="updateSalePriceModalLabel" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content shadow-lg border-0">
+            <div class="modal-header bg-success text-white py-3">
+                <h5 class="modal-title fs-6 fw-bold" id="updateSalePriceModalLabel">
+                    <i class="bi bi-tag-fill me-2"></i> Update Item Sale Price
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="updateSalePriceForm">
+                <?= csrf_field() ?>
+                <input type="hidden" name="item_id" id="spItemId" value="">
+                <input type="hidden" name="quantity" id="spRawQty" value="1">
+                <input type="hidden" name="rate" id="spRawRate" value="0">
+                <input type="hidden" name="discount_percent" id="spRawDiscPct" value="0">
+                <input type="hidden" name="discount_amount" id="spRawDiscAmt" value="0">
+                <input type="hidden" name="discount_mode" id="spRawDiscMode" value="percent">
+                <input type="hidden" name="gst_rate" id="spRawGstRate" value="0">
+                <input type="hidden" name="tax_inclusive" id="spRawTaxIncl" value="<?= $taxInclusiveActive ? '1' : '0' ?>">
+                <input type="hidden" name="cost_basis" id="spCostBasisInput" value="0">
+
+                <div class="modal-body p-3">
+                    <div id="spAlert" class="alert alert-danger d-none py-2 small mb-3"></div>
+                    <?php if (!$canEditItemPrice): ?>
+                        <div class="alert alert-warning py-2 small mb-3">
+                            <i class="bi bi-shield-lock me-1"></i> You do not have permission (<code>items.edit</code>) to update Item Master sale prices.
+                        </div>
+                    <?php endif; ?>
+
+                    <!-- Item & Purchase Cost Breakdown -->
+                    <div class="p-3 bg-light border rounded-3 mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div class="fw-bold text-dark" id="spItemNameDisplay">—</div>
+                            <span class="badge bg-secondary-subtle text-dark border" id="spCurrentSaleBadge">Current Sale: ₹0.00</span>
+                        </div>
+                        <div class="row g-2 small text-muted">
+                            <div class="col-6">Purchase Qty: <strong class="text-dark" id="spQtyDisplay">0</strong></div>
+                            <div class="col-6 text-end">Purchase Rate: <strong class="text-dark" id="spRateDisplay">₹0.00</strong></div>
+                            <div class="col-6">Discount: <strong class="text-dark" id="spDiscountDisplay">₹0.00 (0%)</strong></div>
+                            <div class="col-6 text-end">GST: <strong class="text-dark" id="spGstDisplay">0%</strong></div>
+                        </div>
+                        <div class="mt-2 pt-2 border-top d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small fw-semibold text-primary">Purchase Cost Basis (Per Unit)</div>
+                                <div class="text-muted" style="font-size: 0.72rem;" id="spCostBasisNote">Net taxable unit cost (excludes recoverable Input GST)</div>
+                            </div>
+                            <div class="fs-5 fw-bold text-primary" id="spCostBasisDisplay">₹0.00</div>
+                        </div>
+                        <div class="mt-2 pt-2 border-top d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small fw-semibold text-dark">Cost + GST (Per Unit)</div>
+                                <div class="text-muted" style="font-size: 0.72rem;" id="spCostWithGstNote">Landing price including GST</div>
+                            </div>
+                            <div class="fs-5 fw-bold text-dark" id="spCostWithGstDisplay">₹0.00</div>
+                        </div>
+                    </div>
+
+                    <!-- Calculation Method Selection -->
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold small mb-2">Calculation Method</label>
+                        <div class="d-flex gap-3">
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="calculation_method" id="spMethodPercentage" value="percentage" checked>
+                                <label class="form-check-label small fw-semibold" for="spMethodPercentage">Calculate Sale Price by Percentage</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="calculation_method" id="spMethodManual" value="manual">
+                                <label class="form-check-label small fw-semibold" for="spMethodManual">Enter Sale Price Manually</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Interconnected Two-Way Inputs -->
+                    <div class="row g-3 mb-2">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small" for="spMarkupPercent">Profit / Markup Percentage (%)</label>
+                            <div class="input-group input-group-sm">
+                                <input type="number" name="markup_percent" id="spMarkupPercent" class="form-control text-end fw-semibold" step="0.01" value="0.00" placeholder="0.00">
+                                <span class="input-group-text">%</span>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small" for="spSalePrice">Sale Price (₹) <span class="text-danger">*</span></label>
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text">₹</span>
+                                <input type="number" name="sale_price" id="spSalePrice" class="form-control text-end fw-bold text-success" step="0.01" min="0" value="0.00" placeholder="0.00" required>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="spBelowCostWarning" class="alert alert-warning py-2 small d-none mb-0 mt-2">
+                        <i class="bi bi-exclamation-triangle-fill me-1"></i> Warning: Entered Sale Price is lower than the Purchase Cost Basis.
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" id="btnSaveSalePrice" class="btn btn-sm btn-success fw-bold px-3" data-enter-save="true" <?= !$canEditItemPrice ? 'disabled' : '' ?>>
+                        <i class="bi bi-check2-circle me-1"></i> Save Sale Price
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
 <script src="<?= asset('js/billing.js') ?>"></script>
 <script>
 window.AVAILABLE_VENDORS = <?= json_encode($vendors) ?>;
@@ -401,6 +513,8 @@ window.ENABLE_ITEM_DISCOUNT = <?= $enableItemDiscount ? 'true' : 'false' ?>;
 window.ENABLE_ITEM_DISCOUNT_PERCENT = <?= $enableItemDiscountPercent ? 'true' : 'false' ?>;
 window.ENABLE_AMOUNT_WISE_DISCOUNT = window.ENABLE_ITEM_DISCOUNT;
 window.TAX_INCLUSIVE = <?= $taxInclusiveActive ? 'true' : 'false' ?>;
+window.ENABLE_SET_SALE_PRICE_IN_PURCHASE = <?= $enableSetSalePrice ? 'true' : 'false' ?>;
+window.CAN_EDIT_ITEM_PRICE = <?= $canEditItemPrice ? 'true' : 'false' ?>;
 
 function onVendorSelected(vendor) {
     if (!vendor) return;
@@ -619,8 +733,8 @@ if (quickVendorForm) {
     });
 }
 
-// Quick Product Submission Handler
-const quickProductModalEl = document.getElementById('quickProductModal');
+    // Quick Product Submission Handler
+    const quickProductModalEl = document.getElementById('quickProductModal');
 const quickProductForm = document.getElementById('quickProductForm');
 if (quickProductModalEl && quickProductForm) {
     quickProductModalEl.addEventListener('shown.bs.modal', function() {
@@ -813,4 +927,302 @@ document.addEventListener('DOMContentLoaded', function() {
         addBillingRow();
     }
 });
+
+// Update Item Sale Price Popup Controller (Global Settings: Set Sale Price in Purchase)
+(function() {
+    const modalEl = document.getElementById('updateSalePriceModal');
+    const formEl = document.getElementById('updateSalePriceForm');
+    if (!modalEl || !formEl) return;
+
+    const alertEl = document.getElementById('spAlert');
+    const belowCostEl = document.getElementById('spBelowCostWarning');
+    const pctInput = document.getElementById('spMarkupPercent');
+    const priceInput = document.getElementById('spSalePrice');
+    const methodPctRadio = document.getElementById('spMethodPercentage');
+    const methodManualRadio = document.getElementById('spMethodManual');
+    const saveBtn = document.getElementById('btnSaveSalePrice');
+
+    let currentCostBasis = 0.00;
+    let activeRowId = 0;
+    let openedFromRateEnter = false;
+
+    function toggleBelowCostWarning(saleVal) {
+        if (!belowCostEl) return;
+        const show = currentCostBasis > 0 && Number.isFinite(saleVal) && saleVal < currentCostBasis;
+        belowCostEl.classList.toggle('d-none', !show);
+    }
+
+    function syncFromPercentage() {
+        if (methodPctRadio) methodPctRadio.checked = true;
+        const raw = parseFloat(pctInput.value);
+        if (!Number.isFinite(raw)) {
+            toggleBelowCostWarning(NaN);
+            return;
+        }
+        const res = window.calculateSalePriceTwoWay({
+            costBasis: currentCostBasis,
+            source: 'percentage',
+            markupPercent: raw
+        });
+        priceInput.value = res.salePrice.toFixed(2);
+        toggleBelowCostWarning(res.salePrice);
+    }
+
+    function syncFromManualPrice() {
+        if (methodManualRadio) methodManualRadio.checked = true;
+        const raw = parseFloat(priceInput.value);
+        if (!Number.isFinite(raw)) {
+            toggleBelowCostWarning(NaN);
+            return;
+        }
+        if (raw < 0) {
+            priceInput.value = '0.00';
+            pctInput.value = currentCostBasis > 0 ? '-100.00' : '0.00';
+            toggleBelowCostWarning(0);
+            return;
+        }
+        const res = window.calculateSalePriceTwoWay({
+            costBasis: currentCostBasis,
+            source: 'manual',
+            salePrice: raw
+        });
+        pctInput.value = res.markupPercent.toFixed(2);
+        toggleBelowCostWarning(res.salePrice);
+    }
+
+    pctInput.addEventListener('input', syncFromPercentage);
+    priceInput.addEventListener('input', syncFromManualPrice);
+
+    methodPctRadio?.addEventListener('change', function() {
+        if (this.checked) {
+            pctInput.focus();
+            try { pctInput.select(); } catch (err) {}
+        }
+    });
+    methodManualRadio?.addEventListener('change', function() {
+        if (this.checked) {
+            priceInput.focus();
+            try { priceInput.select(); } catch (err) {}
+        }
+    });
+
+    window.openSalePriceModalForRow = function(rowId, opts = null) {
+        if (window.ENABLE_SET_SALE_PRICE_IN_PURCHASE !== true) return;
+        const row = document.getElementById(`row_${rowId}`);
+        if (!row) return;
+
+        const itemId = parseInt(row.querySelector('.item-id-input')?.value || '0', 10);
+        if (!itemId) {
+            if (typeof showToast === 'function') {
+                showToast('Please select an item first before setting its Sale Price.', 'warning');
+            }
+            row.querySelector('.item-search-input')?.focus();
+            return;
+        }
+
+        const itemObj = (window.AVAILABLE_ITEMS || []).find(it => parseInt(it.id, 10) === itemId);
+        const itemName = row.querySelector('.item-name-input')?.value || itemObj?.name || 'Item';
+        const currentSale = parseFloat(itemObj?.selling_rate || 0) || 0;
+        const unitLabel = row.querySelector('.item-unit-input')?.value || itemObj?.unit_name || 'PCS';
+        const costInfo = window.computePurchaseRowCostBasis(row);
+        if (!costInfo) return;
+
+        activeRowId = rowId;
+        openedFromRateEnter = !!(opts && opts.fromRateEnter === true);
+        currentCostBasis = costInfo.unitCostBasis;
+
+        if (alertEl) {
+            alertEl.classList.add('d-none');
+            alertEl.textContent = '';
+        }
+
+        document.getElementById('spItemId').value = String(itemId);
+        document.getElementById('spRawQty').value = String(costInfo.qty);
+        document.getElementById('spRawRate').value = String(costInfo.rate);
+        document.getElementById('spRawDiscPct').value = String(costInfo.discPct);
+        document.getElementById('spRawDiscAmt').value = String(costInfo.discAmt);
+        document.getElementById('spRawDiscMode').value = costInfo.discMode;
+        document.getElementById('spRawGstRate').value = String(costInfo.gstRate);
+        document.getElementById('spRawTaxIncl').value = costInfo.taxInclusive ? '1' : '0';
+        document.getElementById('spCostBasisInput').value = currentCostBasis.toFixed(2);
+
+        document.getElementById('spItemNameDisplay').textContent = itemName;
+        document.getElementById('spCurrentSaleBadge').textContent = `Current Sale: ₹${currentSale.toFixed(2)}`;
+        document.getElementById('spQtyDisplay').textContent = `${costInfo.qty} ${unitLabel}`;
+        document.getElementById('spRateDisplay').textContent = `₹${costInfo.rate.toFixed(2)}`;
+        document.getElementById('spDiscountDisplay').textContent = `₹${costInfo.discAmt.toFixed(2)} (${costInfo.discPct.toFixed(2)}%)`;
+
+        const gstText = !costInfo.gstEnabled
+            ? 'Non-GST'
+            : `${costInfo.gstRate}% (${costInfo.taxInclusive ? 'Inclusive' : 'Exclusive'}, ₹${costInfo.taxAmt.toFixed(2)})`;
+        document.getElementById('spGstDisplay').textContent = gstText;
+        document.getElementById('spCostBasisDisplay').textContent = `₹${currentCostBasis.toFixed(2)}`;
+        document.getElementById('spCostBasisNote').textContent = costInfo.gstEnabled && costInfo.gstRate > 0
+            ? 'Net taxable unit cost (excludes recoverable Input GST)'
+            : 'Net unit purchase cost after item discount';
+        document.getElementById('spCostWithGstDisplay').textContent = `₹${costInfo.unitCostWithGst.toFixed(2)}`;
+        document.getElementById('spCostWithGstNote').textContent = costInfo.gstEnabled && costInfo.gstRate > 0
+            ? `₹${currentCostBasis.toFixed(2)} cost + ₹${costInfo.unitTaxAmt.toFixed(2)} GST (${costInfo.gstRate}%)`
+            : 'No GST applicable';
+
+        // Initialize two-way inputs cleanly from current saved Sale Price (or Cost Basis if unset)
+        if (currentSale > 0) {
+            const initRes = window.calculateSalePriceTwoWay({
+                costBasis: currentCostBasis,
+                source: 'manual',
+                salePrice: currentSale
+            });
+            priceInput.value = initRes.salePrice.toFixed(2);
+            pctInput.value = initRes.markupPercent.toFixed(2);
+            if (methodPctRadio) methodPctRadio.checked = true;
+            toggleBelowCostWarning(initRes.salePrice);
+        } else {
+            pctInput.value = '0.00';
+            priceInput.value = currentCostBasis.toFixed(2);
+            if (methodPctRadio) methodPctRadio.checked = true;
+            toggleBelowCostWarning(currentCostBasis);
+        }
+
+        if (window.bootstrap && window.bootstrap.Modal) {
+            window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+    };
+
+    modalEl.addEventListener('shown.bs.modal', function() {
+        const focusEl = (methodManualRadio && methodManualRadio.checked) ? priceInput : pctInput;
+        focusEl.focus();
+        try { focusEl.select(); } catch (err) {}
+    });
+
+    modalEl.addEventListener('hidden.bs.modal', function() {
+        const wasFromRateEnter = openedFromRateEnter;
+        openedFromRateEnter = false;
+        if (activeRowId > 0) {
+            const row = document.getElementById(`row_${activeRowId}`);
+            const rateEl = row ? row.querySelector('.item-rate') : null;
+            if (wasFromRateEnter && rateEl && typeof window.focusNextFormField === 'function') {
+                window.focusNextFormField(rateEl);
+            } else {
+                const fallbackEl = rateEl || (row ? row.querySelector('.item-qty') : null);
+                if (fallbackEl) fallbackEl.focus();
+            }
+        }
+    });
+
+    // Auto-initiate Update Sale Price popup when Enter is pressed after entering Purchase Rate
+    const gridTbody = document.getElementById('billingItemsBody');
+    if (gridTbody) {
+        gridTbody.addEventListener('keydown', function(e) {
+            if (e.key !== 'Enter') return;
+            if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+            if (window.ENABLE_SET_SALE_PRICE_IN_PURCHASE !== true) return;
+            const target = e.target;
+            if (!target || !target.classList || !target.classList.contains('item-rate')) return;
+            if (modalEl.classList.contains('show')) return;
+
+            const row = target.closest('tr.billing-row');
+            if (!row || !row.id) return;
+            const itemId = parseInt(row.querySelector('.item-id-input')?.value || '0', 10);
+            const rateVal = parseFloat(target.value || '0') || 0;
+            if (itemId <= 0 || rateVal <= 0) return;
+
+            const promptKey = `${itemId}:${rateVal.toFixed(2)}`;
+            if (row.dataset.salePricePromptedKey === promptKey) {
+                return;
+            }
+
+            e.preventDefault();
+            e.stopPropagation();
+            row.dataset.salePricePromptedKey = promptKey;
+            const rowId = parseInt(row.id.replace('row_', ''), 10);
+            if (!isNaN(rowId) && rowId > 0) {
+                window.openSalePriceModalForRow(rowId, { fromRateEnter: true });
+            }
+        });
+    }
+
+    formEl.addEventListener('submit', async function(e) {
+        e.preventDefault();
+        if (formEl.dataset.submitting === '1') return;
+
+        if (alertEl) {
+            alertEl.classList.add('d-none');
+            alertEl.textContent = '';
+        }
+
+        if (window.CAN_EDIT_ITEM_PRICE !== true) {
+            alertEl.textContent = 'You do not have permission (items.edit) to update Item Master sale prices.';
+            alertEl.classList.remove('d-none');
+            return;
+        }
+
+        const saleVal = parseFloat(priceInput.value);
+        if (!Number.isFinite(saleVal) || saleVal < 0) {
+            alertEl.textContent = 'Please enter a valid non-negative Sale Price.';
+            alertEl.classList.remove('d-none');
+            priceInput.focus();
+            return;
+        }
+
+        formEl.dataset.submitting = '1';
+        const origHtml = saveBtn.innerHTML;
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Saving...';
+
+        try {
+            const formData = new FormData(formEl);
+            const response = await fetch('<?= url('/items/update-sale-price') ?>', {
+                method: 'POST',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json'
+                },
+                body: formData
+            });
+
+            const res = await response.json();
+            if (!response.ok || !res.success || !res.data) {
+                alertEl.textContent = (res && res.message) ? res.message : 'Failed to update Sale Price.';
+                alertEl.classList.remove('d-none');
+                return;
+            }
+
+            const updatedId = parseInt(res.data.id, 10);
+            const updatedPrice = parseFloat(res.data.selling_rate || 0);
+
+            // Sync AVAILABLE_ITEMS and all duplicate rows referencing this item in current Purchase Entry
+            if (Array.isArray(window.AVAILABLE_ITEMS)) {
+                const catalogMatch = window.AVAILABLE_ITEMS.find(it => parseInt(it.id, 10) === updatedId);
+                if (catalogMatch) {
+                    catalogMatch.selling_rate = updatedPrice;
+                }
+            }
+            document.querySelectorAll('#billingItemsBody tr.billing-row').forEach(function(r) {
+                const rid = parseInt(r.querySelector('.item-id-input')?.value || '0', 10);
+                if (rid === updatedId) {
+                    const btn = r.querySelector('.btn-set-sale-price');
+                    if (btn) {
+                        btn.classList.remove('btn-outline-success');
+                        btn.classList.add('btn-success', 'text-white');
+                        btn.title = `Sale Price Updated: ₹${updatedPrice.toFixed(2)} — Click to Edit`;
+                    }
+                }
+            });
+
+            const instance = window.bootstrap?.Modal?.getInstance(modalEl);
+            if (instance) instance.hide();
+
+            if (typeof showToast === 'function') {
+                showToast(res.message || `Sale Price updated to ₹${updatedPrice.toFixed(2)}.`, 'success');
+            }
+        } catch (err) {
+            alertEl.textContent = 'Network or server error occurred. Please try again.';
+            alertEl.classList.remove('d-none');
+        } finally {
+            formEl.dataset.submitting = '';
+            saveBtn.disabled = false;
+            saveBtn.innerHTML = origHtml;
+        }
+    });
+})();
 </script>

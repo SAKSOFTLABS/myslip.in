@@ -707,6 +707,7 @@ function addBillingRow(itemData = null, options = null) {
     const isGst = window.GST_ENABLED === true;
     const isItemDiscount = (window.ENABLE_ITEM_DISCOUNT === true || window.ENABLE_AMOUNT_WISE_DISCOUNT === true);
     const isItemDiscountPct = (window.ENABLE_ITEM_DISCOUNT_PERCENT !== false);
+    const showSetSalePriceBtn = (window.IS_PURCHASE === true && window.ENABLE_SET_SALE_PRICE_IN_PURCHASE === true);
     const defaultDiscSource = (!isItemDiscountPct && isItemDiscount) ? 'amount' : 'percent';
     row.dataset.discSource = defaultDiscSource;
 
@@ -725,6 +726,10 @@ function addBillingRow(itemData = null, options = null) {
                        onfocus="openItemDropdown(${itemRowCount})" 
                        oninput="filterItemDropdown(this, ${itemRowCount})" 
                        onkeydown="navigateItemDropdown(event, ${itemRowCount})">
+                ${showSetSalePriceBtn ? `
+                <button type="button" class="btn btn-outline-success btn-set-sale-price p-0 px-2 d-none" onclick="openSalePriceModalForRow(${itemRowCount})" title="Set / Update Sale Price">
+                    <i class="bi bi-tag-fill"></i>
+                </button>` : ''}
                 <button type="button" class="btn btn-outline-secondary btn-clear-row-item p-0 px-2 d-none" onclick="clearItemRowSelection(${itemRowCount})" title="Clear item">
                     <i class="bi bi-x"></i>
                 </button>
@@ -1099,6 +1104,13 @@ function selectRowItem(rowId, itemId) {
     const clearBtn = row.querySelector('.btn-clear-row-item');
     if (clearBtn) clearBtn.classList.remove('d-none');
 
+    const salePriceBtn = row.querySelector('.btn-set-sale-price');
+    if (salePriceBtn) {
+        salePriceBtn.classList.remove('d-none');
+        const currentSale = parseFloat(item.selling_rate || 0);
+        salePriceBtn.title = `Sale Price: ₹${currentSale.toFixed(2)} — Click to Set / Update`;
+    }
+
     const hsnInput = row.querySelector('.item-hsn');
     if (hsnInput) hsnInput.value = item.hsn_sac || '';
 
@@ -1144,6 +1156,15 @@ function clearItemRowSelection(rowId) {
 
     const clearBtn = row.querySelector('.btn-clear-row-item');
     if (clearBtn) clearBtn.classList.add('d-none');
+
+    const salePriceBtn = row.querySelector('.btn-set-sale-price');
+    if (salePriceBtn) {
+        salePriceBtn.classList.add('d-none');
+        salePriceBtn.classList.remove('btn-success', 'text-white');
+        salePriceBtn.classList.add('btn-outline-success');
+        salePriceBtn.title = 'Set / Update Sale Price';
+    }
+    row.dataset.salePricePromptedKey = '';
 
     const hsnInput = row.querySelector('.item-hsn');
     if (hsnInput) hsnInput.value = '';
@@ -1285,6 +1306,79 @@ function roundCurrency(val) {
     if (!Number.isFinite(val)) return 0.00;
     return Math.round((val + Number.EPSILON) * 100) / 100;
 }
+
+/**
+ * Shared two-way Sale Price <-> Profit/Markup Percentage calculator (Cloud + Offline).
+ * Handles zero cost safely without division errors and prevents circular updates.
+ */
+function calculateSalePriceTwoWay(params) {
+    const costBasis = Math.max(0, roundCurrency(parseFloat(params?.costBasis || 0) || 0));
+    const source = params?.source === 'percentage' ? 'percentage' : 'manual';
+
+    if (source === 'percentage') {
+        const rawPct = parseFloat(params?.markupPercent);
+        const pct = Number.isFinite(rawPct) ? roundCurrency(rawPct) : 0.00;
+        const salePrice = Math.max(0, roundCurrency(costBasis * (1 + (pct / 100))));
+        return {
+            costBasis,
+            markupPercent: pct,
+            salePrice,
+            belowCost: costBasis > 0 && salePrice < costBasis
+        };
+    }
+
+    const rawPrice = parseFloat(params?.salePrice);
+    const salePrice = Number.isFinite(rawPrice) ? Math.max(0, roundCurrency(rawPrice)) : 0.00;
+    const markupPercent = costBasis > 0
+        ? roundCurrency(((salePrice - costBasis) / costBasis) * 100)
+        : 0.00;
+    return {
+        costBasis,
+        markupPercent,
+        salePrice,
+        belowCost: costBasis > 0 && salePrice < costBasis
+    };
+}
+window.calculateSalePriceTwoWay = calculateSalePriceTwoWay;
+
+/**
+ * Compute live unit Cost Basis for a Purchase grid row consistent with GstEngine & StockEngine.
+ * Unit Cost Basis = Net Taxable Amount / Quantity (excludes recoverable Input GST ITC).
+ */
+function computePurchaseRowCostBasis(row) {
+    if (!row) return null;
+    calculateBillingTotals();
+    const qty = Math.max(0, parseFloat(row.querySelector('.item-qty')?.value || 0) || 0);
+    const rate = Math.max(0, parseFloat(row.querySelector('.item-rate')?.value || 0) || 0);
+    const discPct = Math.max(0, parseFloat(row.querySelector('.item-disc-pct')?.value || 0) || 0);
+    const discAmt = Math.max(0, parseFloat(row.querySelector('.item-disc-amt')?.value || 0) || 0);
+    const discMode = row.querySelector('.item-disc-mode')?.value || 'percent';
+    const taxable = Math.max(0, parseFloat(row.querySelector('.item-taxable')?.value || 0) || 0);
+    const gstRate = window.GST_ENABLED === true ? Math.max(0, parseFloat(row.querySelector('.item-gst-rate')?.value || 0) || 0) : 0;
+    const lineTotal = Math.max(0, parseFloat(row.querySelector('.item-total')?.value || 0) || 0);
+    const taxAmt = Math.max(0, roundCurrency(lineTotal - taxable));
+    const unitCostBasis = qty > 0 ? roundCurrency(taxable / qty) : roundCurrency(rate);
+    const unitTaxAmt = qty > 0 ? roundCurrency(taxAmt / qty) : (window.GST_ENABLED === true && gstRate > 0 ? roundCurrency((unitCostBasis * gstRate) / 100) : 0);
+    const unitCostWithGst = qty > 0 ? roundCurrency(lineTotal / qty) : roundCurrency(unitCostBasis + unitTaxAmt);
+
+    return {
+        qty,
+        rate: roundCurrency(rate),
+        discPct: roundCurrency(discPct),
+        discAmt: roundCurrency(discAmt),
+        discMode,
+        taxable: roundCurrency(taxable),
+        gstRate,
+        taxAmt,
+        unitTaxAmt,
+        lineTotal: roundCurrency(lineTotal),
+        unitCostBasis,
+        unitCostWithGst,
+        gstEnabled: window.GST_ENABLED === true,
+        taxInclusive: window.GST_ENABLED === true && window.TAX_INCLUSIVE === true
+    };
+}
+window.computePurchaseRowCostBasis = computePurchaseRowCostBasis;
 
 function calculateBillingTotals(context = null) {
     const rows = document.querySelectorAll('#billingItemsBody tr');
