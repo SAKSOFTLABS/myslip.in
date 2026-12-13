@@ -169,27 +169,17 @@ class CompanyController extends Controller
                 ['comp_id' => $companyId]
             );
 
-            // 7. Initialize Numbering Series for Sales and Purchases
-            $salePrefix = $invoicePrefix !== '' ? $invoicePrefix : 'INV';
-            $defaultSeries = [
-                ['voucher_type' => 'sale', 'prefix' => $salePrefix],
-                ['voucher_type' => 'purchase', 'prefix' => 'PUR'],
-                ['voucher_type' => 'sales_return', 'prefix' => 'SR'],
-                ['voucher_type' => 'purchase_return', 'prefix' => 'PR'],
-                ['voucher_type' => 'receipt', 'prefix' => 'REC'],
-                ['voucher_type' => 'payment', 'prefix' => 'PAY'],
-                ['voucher_type' => 'journal', 'prefix' => 'JRN']
-            ];
+            // 7. Initialize Numbering Series (no default prefixes; sequential 1, 2, 3... unless enabled in Global Settings)
+            $defaultSeries = ['sale', 'purchase', 'sales_return', 'purchase_return', 'receipt', 'payment', 'journal'];
 
-            foreach ($defaultSeries as $ser) {
+            foreach ($defaultSeries as $vtype) {
                 $db->execute(
                     "INSERT INTO `numbering_series` (`company_id`, `financial_year_id`, `voucher_type`, `prefix`, `next_number`, `zero_pad`) 
-                     VALUES (:comp_id, :fy_id, :vtype, :prefix, 1, 5)",
+                     VALUES (:comp_id, :fy_id, :vtype, '', 1, 3)",
                     [
                         'comp_id' => $companyId,
                         'fy_id' => $fyId,
-                        'vtype' => $ser['voucher_type'],
-                        'prefix' => $ser['prefix']
+                        'vtype' => $vtype
                     ]
                 );
             }

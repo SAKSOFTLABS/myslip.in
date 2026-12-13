@@ -16,6 +16,8 @@ class GlobalSettingsService
     public const KEY_SALES_ITEM_DISCOUNT_PCT = 'sales_percent_wise_discount';
     public const KEY_PURCHASE_ITEM_DISCOUNT = 'purchase_amount_wise_discount';
     public const KEY_PURCHASE_ITEM_DISCOUNT_PCT = 'purchase_percent_wise_discount';
+    public const KEY_VOUCHER_NUMBER_PREFIX_ENABLED = 'voucher_number_prefix_enabled';
+    public const KEY_VOUCHER_NUMBER_PREFIX_CONFIG = 'voucher_number_prefix_config';
     public const KEY_SALES_TAX_INCLUSIVE = 'sales_tax_inclusive';
     public const KEY_PURCHASE_TAX_INCLUSIVE = 'purchase_tax_inclusive';
 
@@ -32,6 +34,7 @@ class GlobalSettingsService
         self::KEY_SALES_ITEM_DISCOUNT_PCT => true,
         self::KEY_PURCHASE_ITEM_DISCOUNT => false,
         self::KEY_PURCHASE_ITEM_DISCOUNT_PCT => true,
+        self::KEY_VOUCHER_NUMBER_PREFIX_ENABLED => false,
         self::KEY_SALES_TAX_INCLUSIVE => false,
         self::KEY_PURCHASE_TAX_INCLUSIVE => false,
     ];
@@ -62,6 +65,11 @@ class GlobalSettingsService
                         'key' => self::KEY_PURCHASE_ITEM_DISCOUNT_PCT,
                         'label' => 'Item-Wise Discount% in Purchase',
                     ],
+                    [
+                        'key' => self::KEY_VOUCHER_NUMBER_PREFIX_ENABLED,
+                        'label' => 'Voucher Number Prefix',
+                        'configure_modal' => 'voucherPrefixModal',
+                    ],
                 ],
             ],
             [
@@ -80,11 +88,62 @@ class GlobalSettingsService
         ];
     }
 
+    /**
+     * Supported voucher types for Voucher Number Prefix & Digit Configuration.
+     */
+    public static function getSupportedVoucherTypes(): array
+    {
+        return [
+            'sale'            => ['label' => 'Sales Invoice',    'placeholder' => 'e.g. INV-', 'default_digits' => 3],
+            'purchase'        => ['label' => 'Purchase Invoice', 'placeholder' => 'e.g. PUR-', 'default_digits' => 4],
+            'sales_return'    => ['label' => 'Sales Return',     'placeholder' => 'e.g. SR-',  'default_digits' => 3],
+            'purchase_return' => ['label' => 'Purchase Return',  'placeholder' => 'e.g. PR-',  'default_digits' => 3],
+            'receipt'         => ['label' => 'Receipt',          'placeholder' => 'e.g. REC-', 'default_digits' => 3],
+            'payment'         => ['label' => 'Payment',          'placeholder' => 'e.g. PAY-', 'default_digits' => 3],
+            'journal'         => ['label' => 'Journal',          'placeholder' => 'e.g. JV-',  'default_digits' => 4],
+            'opening_stock'   => ['label' => 'Opening Stock',    'placeholder' => 'e.g. OPN-', 'default_digits' => 4],
+        ];
+    }
+
     /** @var array<int, array<string, mixed>> */
     private static array $cache = [];
+    /** @var array<int, array<string, array{prefix:string,digits:int}>> */
+    private static array $voucherPrefixConfigCache = [];
     private static bool $tableChecked = false;
+    private static bool $numberingSeriesSchemaChecked = false;
     /** @var array<string, bool> */
     private static array $taxInclusiveColCache = [];
+
+    /**
+     * Ensure `numbering_series.voucher_type` supports all voucher types (including opening_stock).
+     * Never runs DDL inside an active transaction.
+     */
+    public static function ensureNumberingSeriesSchema(): void
+    {
+        if (self::$numberingSeriesSchemaChecked) {
+            return;
+        }
+        try {
+            $db = Database::getInstance();
+            $col = $db->fetchOne("SHOW COLUMNS FROM `numbering_series` LIKE 'voucher_type'");
+            if ($col && stripos((string)($col['Type'] ?? ''), 'varchar') !== false) {
+                self::$numberingSeriesSchemaChecked = true;
+                return;
+            }
+            if ($db->getConnection()->inTransaction()) {
+                return;
+            }
+            $db->execute(
+                "ALTER TABLE `numbering_series`
+                 MODIFY COLUMN `voucher_type` VARCHAR(30) NOT NULL,
+                 MODIFY COLUMN `prefix` VARCHAR(30) NOT NULL DEFAULT '',
+                 MODIFY COLUMN `zero_pad` TINYINT UNSIGNED NOT NULL DEFAULT 3"
+            );
+            self::$numberingSeriesSchemaChecked = true;
+        } catch (\Throwable $e) {
+            error_log('GlobalSettingsService::ensureNumberingSeriesSchema warning: ' . $e->getMessage());
+        }
+    }
 
     /**
      * Safely ensure `tax_inclusive` column exists on `sales` or `purchases` outside transactions.
@@ -240,6 +299,139 @@ class GlobalSettingsService
         return self::getBool(self::KEY_PURCHASE_TAX_INCLUSIVE, $companyId);
     }
 
+    public static function isVoucherNumberPrefixEnabled(?int $companyId = null): bool
+    {
+        return self::getBool(self::KEY_VOUCHER_NUMBER_PREFIX_ENABLED, $companyId);
+    }
+
+    /**
+     * Get per-voucher-type prefix & digit configuration for a company.
+     * Defaults: empty prefix ('') and safe default digit width (3 or 4); never forces a prefix.
+     *
+     * @return array<string, array{prefix:string, digits:int}>
+     */
+    public static function getVoucherPrefixConfig(?int $companyId = null, bool $forceRefresh = false): array
+    {
+        $cid = $companyId ?: (int)(Session::getCompanyId() ?? 0);
+        $supported = self::getSupportedVoucherTypes();
+        $defaults = [];
+        foreach ($supported as $type => $meta) {
+            $defaults[$type] = [
+                'prefix' => '',
+                'digits' => (int)$meta['default_digits'],
+            ];
+        }
+
+        if ($cid <= 0) {
+            return $defaults;
+        }
+
+        if (!$forceRefresh && isset(self::$voucherPrefixConfigCache[$cid])) {
+            return self::$voucherPrefixConfigCache[$cid];
+        }
+
+        self::ensureTable();
+        $result = $defaults;
+
+        try {
+            $db = Database::getInstance();
+            $row = $db->fetchOne(
+                "SELECT `setting_value` FROM `company_settings`
+                 WHERE `company_id` = :comp_id AND `setting_key` = :skey LIMIT 1",
+                ['comp_id' => $cid, 'skey' => self::KEY_VOUCHER_NUMBER_PREFIX_CONFIG]
+            );
+            if ($row && !empty($row['setting_value'])) {
+                $decoded = json_decode((string)$row['setting_value'], true);
+                if (is_array($decoded)) {
+                    foreach ($supported as $type => $meta) {
+                        if (isset($decoded[$type]) && is_array($decoded[$type])) {
+                            $p = trim((string)($decoded[$type]['prefix'] ?? ''));
+                            $d = (int)($decoded[$type]['digits'] ?? $meta['default_digits']);
+                            $result[$type] = [
+                                'prefix' => mb_substr($p, 0, 20),
+                                'digits' => max(1, min(10, $d)),
+                            ];
+                        }
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('GlobalSettingsService::getVoucherPrefixConfig warning: ' . $e->getMessage());
+        }
+
+        self::$voucherPrefixConfigCache[$cid] = $result;
+        return $result;
+    }
+
+    /**
+     * Validate & persist Voucher Number Prefix enabled flag and per-voucher-type prefix/digits config.
+     */
+    public static function saveVoucherPrefixConfig(int $companyId, bool $enabled, array $rawConfig): array
+    {
+        if ($companyId <= 0) {
+            throw new \RuntimeException('Active company is required to save Voucher Number Configuration.');
+        }
+
+        $supported = self::getSupportedVoucherTypes();
+        $normalized = [];
+
+        foreach ($supported as $type => $meta) {
+            $entry = isset($rawConfig[$type]) && is_array($rawConfig[$type]) ? $rawConfig[$type] : [];
+            $prefix = trim((string)($entry['prefix'] ?? ''));
+            if (mb_strlen($prefix) > 20) {
+                throw new \InvalidArgumentException("{$meta['label']} prefix cannot exceed 20 characters.");
+            }
+            if ($prefix !== '' && !preg_match('/^[A-Za-z0-9\-_\/.\s]+$/', $prefix)) {
+                throw new \InvalidArgumentException("{$meta['label']} prefix may only contain letters, numbers, spaces, and - / _ . separators.");
+            }
+
+            $rawDigits = $entry['digits'] ?? $meta['default_digits'];
+            if (!is_numeric($rawDigits) || (int)$rawDigits != (float)$rawDigits) {
+                throw new \InvalidArgumentException("{$meta['label']} Number of Digits must be a whole number.");
+            }
+            $digits = (int)$rawDigits;
+            if ($digits < 1 || $digits > 10) {
+                throw new \InvalidArgumentException("{$meta['label']} Number of Digits must be between 1 and 10.");
+            }
+
+            $normalized[$type] = [
+                'prefix' => $prefix,
+                'digits' => $digits,
+            ];
+        }
+
+        self::ensureTable();
+        $db = Database::getInstance();
+        $jsonValue = json_encode($normalized, JSON_UNESCAPED_UNICODE);
+
+        $persistFn = function (Database $db) use ($companyId, $enabled, $jsonValue) {
+            $pairs = [
+                self::KEY_VOUCHER_NUMBER_PREFIX_ENABLED => $enabled ? '1' : '0',
+                self::KEY_VOUCHER_NUMBER_PREFIX_CONFIG => $jsonValue,
+            ];
+            foreach ($pairs as $k => $v) {
+                $db->execute(
+                    "INSERT INTO `company_settings` (`company_id`, `setting_key`, `setting_value`, `created_at`, `updated_at`)
+                     VALUES (:comp_id, :skey, :sval, NOW(), NOW())
+                     ON DUPLICATE KEY UPDATE `setting_value` = VALUES(`setting_value`), `updated_at` = NOW()",
+                    ['comp_id' => $companyId, 'skey' => $k, 'sval' => $v]
+                );
+            }
+        };
+
+        if ($db->getConnection()->inTransaction()) {
+            $persistFn($db);
+        } else {
+            $db->transaction($persistFn);
+        }
+
+        unset(self::$cache[$companyId], self::$voucherPrefixConfigCache[$companyId]);
+        return [
+            'enabled' => $enabled,
+            'config' => self::getVoucherPrefixConfig($companyId, true),
+        ];
+    }
+
     public static function isSalesAmountDiscountEnabled(?int $companyId = null): bool
     {
         return self::isSalesItemDiscountEnabled($companyId);
@@ -301,8 +493,9 @@ class GlobalSettingsService
     {
         if ($companyId === null) {
             self::$cache = [];
+            self::$voucherPrefixConfigCache = [];
         } else {
-            unset(self::$cache[$companyId]);
+            unset(self::$cache[$companyId], self::$voucherPrefixConfigCache[$companyId]);
         }
     }
 }

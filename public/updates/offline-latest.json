@@ -1,17 +1,17 @@
 {
     "app":  "Myslip - Electron",
     "update_type":  "patch",
-    "version":  "1.0.13",
+    "version":  "1.0.14",
     "released_at":  "2026-12-13",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.13.zip",
-    "patch_sha256":  "00F2047DB6951FC113215C42B4EDCA7E64CCD9FBE94DF35A5DE82DCC5987C7C3",
-    "patch_size_bytes":  3098749,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.13.zip",
-    "sha256":  "00F2047DB6951FC113215C42B4EDCA7E64CCD9FBE94DF35A5DE82DCC5987C7C3",
-    "size_bytes":  3098749,
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.14.zip",
+    "patch_sha256":  "4B988372E2107F85404AAAEA653F1D998AB6C625887E0D595EE1EC431822D583",
+    "patch_size_bytes":  3105457,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.14.zip",
+    "sha256":  "4B988372E2107F85404AAAEA653F1D998AB6C625887E0D595EE1EC431822D583",
+    "size_bytes":  3105457,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Global Settings: Independent Tax Inclusive Pricing for Sales and Purchase (with historical invoice preservation)"
+                          "Global Settings: Voucher Number Prefix \u0026 Digit Configuration across all 8 voucher types with default plain sequential numbering"
                       ]
 }

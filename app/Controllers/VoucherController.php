@@ -191,7 +191,7 @@ class VoucherController extends Controller
         $accountHeads = $this->getAllAccountHeads($companyId);
         $cashBankAccounts = $this->accountModel->getCashAndBankAccounts();
         $accountGroups = $this->accountGroupModel->getGroups($companyId);
-        $nextReceiptNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'receipt');
+        $nextReceiptNumber = NumberingEngine::previewNextNumber($companyId, $fyId, 'receipt');
 
         $this->view('transactions.vouchers.receipt_form', [
             'pageTitle' => 'New Receipt Voucher',
@@ -611,7 +611,7 @@ class VoucherController extends Controller
         $accountHeads = $this->getAllAccountHeads($companyId);
         $cashBankAccounts = $this->accountModel->getCashAndBankAccounts();
         $accountGroups = $this->accountGroupModel->getGroups($companyId);
-        $nextPaymentNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'payment');
+        $nextPaymentNumber = NumberingEngine::previewNextNumber($companyId, $fyId, 'payment');
 
         $this->view('transactions.vouchers.payment_form', [
             'pageTitle' => 'New Payment Voucher',

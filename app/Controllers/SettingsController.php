@@ -13,6 +13,7 @@ use App\Models\ItemGroup;
 use App\Models\AuditLog;
 use App\Models\OpeningStockEntry;
 use App\Services\GlobalSettingsService;
+use App\Services\NumberingEngine;
 use App\Services\StockEngine;
 use App\Services\WhatsAppTemplateEngine;
 
@@ -41,13 +42,68 @@ class SettingsController extends Controller
     public function globalSettings(): void
     {
         $companyId = (int)(Session::getCompanyId() ?? 0);
+        $fyId = (int)(Session::getFinancialYearId() ?? 0);
+        GlobalSettingsService::ensureNumberingSeriesSchema();
+
         $settings = GlobalSettingsService::getAll($companyId, true);
+        $voucherTypes = GlobalSettingsService::getSupportedVoucherTypes();
+        $voucherPrefixConfig = GlobalSettingsService::getVoucherPrefixConfig($companyId, true);
+        $voucherNextSequences = [];
+        foreach (array_keys($voucherTypes) as $vType) {
+            $voucherNextSequences[$vType] = ($companyId > 0 && $fyId > 0)
+                ? NumberingEngine::previewNextSequence($companyId, $fyId, $vType)
+                : 1;
+        }
 
         $this->view('settings.global', [
             'pageTitle' => 'Global Settings',
             'globalSettings' => $settings,
             'settingsSchema' => GlobalSettingsService::getSchema(),
+            'voucherTypes' => $voucherTypes,
+            'voucherPrefixConfig' => $voucherPrefixConfig,
+            'voucherNextSequences' => $voucherNextSequences,
         ]);
+    }
+
+    /**
+     * Save Voucher Number Prefix configuration from the Global Settings modal (AJAX / POST)
+     */
+    public function saveVoucherPrefixConfig(): void
+    {
+        $token = $this->request->input('_token');
+        if (!\App\Core\Security::validateCsrfToken($token)) {
+            $this->jsonError('Invalid or expired security token. Please refresh the page.', [], 419);
+            return;
+        }
+
+        $companyId = (int)(Session::getCompanyId() ?? 0);
+        if ($companyId <= 0) {
+            $this->jsonError('No active company selected.', [], 403);
+            return;
+        }
+
+        $enabled = $this->request->input('enabled', '1');
+        $isEnabled = ($enabled === '1' || $enabled === 1 || $enabled === true || $enabled === 'true' || $enabled === 'on');
+        $rawVouchers = $this->request->input('vouchers', []);
+        if (!is_array($rawVouchers)) {
+            $rawVouchers = [];
+        }
+
+        try {
+            GlobalSettingsService::ensureNumberingSeriesSchema();
+            $saved = GlobalSettingsService::saveVoucherPrefixConfig($companyId, $isEnabled, $rawVouchers);
+            AuditLog::log('Voucher Number Prefix Configured', 'Settings', $companyId, [
+                'enabled' => $saved['enabled'] ? 1 : 0,
+                'vouchers' => $saved['config'],
+            ]);
+
+            $this->jsonSuccess('Voucher Number Prefix configuration saved successfully.', $saved);
+        } catch (\InvalidArgumentException $e) {
+            $this->jsonError($e->getMessage(), [], 422);
+        } catch (\Throwable $e) {
+            error_log('saveVoucherPrefixConfig failed: ' . $e->getMessage());
+            $this->jsonError('Failed to save Voucher Number Configuration: ' . $e->getMessage(), [], 500);
+        }
     }
 
     /**
@@ -461,12 +517,12 @@ class SettingsController extends Controller
         $groupModel = new ItemGroup();
         $groups = $groupModel->all([], 'name ASC');
 
-        // Generate next entry number
-        $count = (int)$db->fetchValue(
-            "SELECT COUNT(*) FROM `opening_stock_entries` WHERE `company_id` = :comp_id",
-            ['comp_id' => $companyId]
-        );
-        $nextEntryNumber = sprintf("OPN-%s-%04d", date('Y'), $count + 1);
+        // Preview next entry number via shared NumberingEngine
+        $fyId = (int)(Session::getFinancialYearId() ?? 0);
+        GlobalSettingsService::ensureNumberingSeriesSchema();
+        $nextEntryNumber = ($fyId > 0)
+            ? NumberingEngine::previewNextNumber((int)$companyId, $fyId, 'opening_stock')
+            : '1';
 
         $this->view('settings.opening_stock.form', [
             'pageTitle' => 'New Opening Stock & Inventory Adjustment',
@@ -528,18 +584,15 @@ class SettingsController extends Controller
             $this->redirect('/settings/opening-stock');
         }
 
+        GlobalSettingsService::ensureNumberingSeriesSchema();
         $db = Database::getInstance();
         $createdEntryNumber = '';
 
         $db->transaction(function(Database $db) use (
             $companyId, $fyId, $userId, $entryDate, $notes, $validItems, $totalQty, $totalValue, &$createdEntryNumber
         ) {
-            // Generate official entry number
-            $count = (int)$db->fetchValue(
-                "SELECT COUNT(*) FROM `opening_stock_entries` WHERE `company_id` = :comp_id",
-                ['comp_id' => $companyId]
-            );
-            $createdEntryNumber = sprintf("OPN-%s-%04d", date('Y', strtotime($entryDate)), $count + 1);
+            // Generate official entry number atomically via NumberingEngine
+            $createdEntryNumber = NumberingEngine::getNextNumber((int)$companyId, (int)$fyId, 'opening_stock');
 
             // 1. Insert master record
             $db->execute(
