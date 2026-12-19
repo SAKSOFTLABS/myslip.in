@@ -318,13 +318,21 @@ function full_url(string $path = ''): string
 function asset(string $path): string
 {
     $clean = ltrim($path, '/');
-    if (str_starts_with($clean, 'assets/')) {
-        return url('/' . $clean);
+    if (str_starts_with($clean, 'assets/') || str_starts_with($clean, 'uploads/')) {
+        $relPath = $clean;
+    } else {
+        $relPath = 'assets/' . $clean;
     }
-    if (str_starts_with($clean, 'uploads/')) {
-        return url('/' . $clean);
+
+    $resolvedUrl = url('/' . $relPath);
+    if (!str_contains($relPath, '?') && preg_match('/\.(js|css)$/i', $relPath)) {
+        $fullPath = dirname(__DIR__, 2) . '/public/' . $relPath;
+        if (is_file($fullPath)) {
+            $resolvedUrl .= '?v=' . filemtime($fullPath);
+        }
     }
-    return url('/assets/' . $clean);
+
+    return $resolvedUrl;
 }
 
 /**

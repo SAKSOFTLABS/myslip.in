@@ -1,17 +1,17 @@
 {
     "app":  "Myslip - Electron",
     "update_type":  "patch",
-    "version":  "1.0.22",
+    "version":  "1.0.23",
     "released_at":  "2026-12-19",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.22.zip",
-    "patch_sha256":  "A30DFF65A4722B9DFAD4B34F667315B8620A5BBFA5C2C1263CC4B99C7796A292",
-    "patch_size_bytes":  3118393,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.22.zip",
-    "sha256":  "A30DFF65A4722B9DFAD4B34F667315B8620A5BBFA5C2C1263CC4B99C7796A292",
-    "size_bytes":  3118393,
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.23.zip",
+    "patch_sha256":  "34DFDC5ED087273F788E46C5FDE20348AC5189DA3780E4F3C0D4564E96EEC802",
+    "patch_size_bytes":  3118522,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.23.zip",
+    "sha256":  "34DFDC5ED087273F788E46C5FDE20348AC5189DA3780E4F3C0D4564E96EEC802",
+    "size_bytes":  3118522,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Add Show Purchase Cost in Sales setting under Global Settings -\u003e Voucher Settings (shows tax-included purchase cost in Sales item dropdown)"
+                          "Auto cache-bust JS/CSS assets with filemtime so CDN and browser caches always load latest billing.js and app.js"
                       ]
 }
