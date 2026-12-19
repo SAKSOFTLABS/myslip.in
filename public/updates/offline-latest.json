@@ -1,17 +1,17 @@
 {
     "app":  "Myslip - Electron",
     "update_type":  "patch",
-    "version":  "1.0.21",
+    "version":  "1.0.22",
     "released_at":  "2026-12-19",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.21.zip",
-    "patch_sha256":  "EAE44C7FB46192E6EE1E914C1DB078D391216365EE5AB80E9348BDAEFD07AA87",
-    "patch_size_bytes":  3117881,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.21.zip",
-    "sha256":  "EAE44C7FB46192E6EE1E914C1DB078D391216365EE5AB80E9348BDAEFD07AA87",
-    "size_bytes":  3117881,
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.22.zip",
+    "patch_sha256":  "A30DFF65A4722B9DFAD4B34F667315B8620A5BBFA5C2C1263CC4B99C7796A292",
+    "patch_size_bytes":  3118393,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.22.zip",
+    "sha256":  "A30DFF65A4722B9DFAD4B34F667315B8620A5BBFA5C2C1263CC4B99C7796A292",
+    "size_bytes":  3118393,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Always show HSN/SAC Code field on Add/Edit Item page (including Non-GST mode)"
+                          "Add Show Purchase Cost in Sales setting under Global Settings -\u003e Voucher Settings (shows tax-included purchase cost in Sales item dropdown)"
                       ]
 }

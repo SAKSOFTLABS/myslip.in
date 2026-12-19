@@ -104,7 +104,9 @@ class SalesController extends Controller
             'states' => INDIAN_STATES,
             'enableItemDiscount' => GlobalSettingsService::isSalesItemDiscountEnabled((int)$companyId),
             'enableItemDiscountPercent' => GlobalSettingsService::isSalesItemDiscountPercentEnabled((int)$companyId),
-            'taxInclusive' => GlobalSettingsService::isSalesTaxInclusive((int)$companyId)
+            'taxInclusive' => GlobalSettingsService::isSalesTaxInclusive((int)$companyId),
+            'showPurchaseCostInSales' => GlobalSettingsService::isShowPurchaseCostInSalesEnabled((int)$companyId),
+            'purchaseTaxInclusive' => GlobalSettingsService::isPurchaseTaxInclusive((int)$companyId)
         ]);
     }
 
@@ -552,7 +554,9 @@ class SalesController extends Controller
             'states' => INDIAN_STATES,
             'enableItemDiscount' => GlobalSettingsService::isSalesItemDiscountEnabled((int)$companyId),
             'enableItemDiscountPercent' => GlobalSettingsService::isSalesItemDiscountPercentEnabled((int)$companyId),
-            'taxInclusive' => !empty($sale['tax_inclusive'])
+            'taxInclusive' => !empty($sale['tax_inclusive']),
+            'showPurchaseCostInSales' => GlobalSettingsService::isShowPurchaseCostInSalesEnabled((int)$companyId),
+            'purchaseTaxInclusive' => GlobalSettingsService::isPurchaseTaxInclusive((int)$companyId)
         ]);
     }
 

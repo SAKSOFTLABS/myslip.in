@@ -939,9 +939,11 @@ function filterItemDropdown(input, rowId) {
     }
 
     let html = '';
+    const showPurchaseCost = (!isPurchase && window.SHOW_PURCHASE_COST_IN_SALES === true);
     filtered.slice(0, 25).forEach((it, idx) => {
         const rate = parseFloat(isPurchase ? (it.purchase_rate || 0) : (it.selling_rate || 0));
         const stock = parseFloat(it.current_stock || 0);
+        const purchaseCostIncl = showPurchaseCost ? computePurchaseCostInclTax(it) : 0;
         html += `
             <div class="item-dropdown-option p-2 border-bottom d-flex justify-content-between align-items-center" 
                  data-item-id="${it.id}" 
@@ -954,6 +956,7 @@ function filterItemDropdown(input, rowId) {
                         ${it.barcode ? '<span class="me-2"><i class="bi bi-upc-scan"></i> ' + escapeHtml(it.barcode) + '</span>' : ''}
                         ${it.hsn_sac ? '<span class="me-2">HSN: ' + escapeHtml(it.hsn_sac) + '</span>' : ''}
                         <span>GST: ${it.gst_rate || 0}%</span>
+                        ${showPurchaseCost ? `<span class="ms-2 badge bg-warning-subtle text-dark border border-warning-subtle fw-semibold" title="Purchase Cost (Tax Included)">Cost: ₹${purchaseCostIncl.toFixed(2)}</span>` : ''}
                     </div>
                 </div>
                 <div class="text-end flex-shrink-0">
@@ -1434,6 +1437,23 @@ function roundCurrency(val) {
     if (!Number.isFinite(val)) return 0.00;
     return Math.round((val + Number.EPSILON) * 100) / 100;
 }
+
+/**
+ * Compute Purchase Cost (Tax Included) for display in Sales item dropdown when enabled in Global Settings.
+ * - If GST is disabled, item GST rate is 0%, or Purchase Tax Inclusive Pricing is already enabled, returns purchase_rate as-is.
+ * - Otherwise adds item GST% on top of exclusive purchase_rate.
+ */
+function computePurchaseCostInclTax(item) {
+    const baseCost = Math.max(0, parseFloat(item?.purchase_rate || 0) || 0);
+    const gstRate = Math.max(0, parseFloat(item?.gst_rate || 0) || 0);
+    const isGst = window.GST_ENABLED === true;
+    const isPurchaseTaxIncl = window.PURCHASE_TAX_INCLUSIVE === true;
+    if (!isGst || gstRate <= 0 || isPurchaseTaxIncl) {
+        return roundCurrency(baseCost);
+    }
+    return roundCurrency(baseCost * (1 + (gstRate / 100)));
+}
+window.computePurchaseCostInclTax = computePurchaseCostInclTax;
 
 /**
  * Shared two-way Sale Price <-> Profit/Markup Percentage calculator (Cloud + Offline).

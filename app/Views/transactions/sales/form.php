@@ -14,6 +14,12 @@ $taxInclusive = isset($taxInclusive)
     ? (bool)$taxInclusive
     : (!empty($sale) ? !empty($sale['tax_inclusive']) : \App\Services\GlobalSettingsService::isSalesTaxInclusive((int)\App\Core\Session::getCompanyId()));
 $taxInclusiveActive = $gstEnabled && $taxInclusive;
+$showPurchaseCostInSales = isset($showPurchaseCostInSales)
+    ? (bool)$showPurchaseCostInSales
+    : \App\Services\GlobalSettingsService::isShowPurchaseCostInSalesEnabled((int)\App\Core\Session::getCompanyId());
+$purchaseTaxInclusive = isset($purchaseTaxInclusive)
+    ? (bool)$purchaseTaxInclusive
+    : \App\Services\GlobalSettingsService::isPurchaseTaxInclusive((int)\App\Core\Session::getCompanyId());
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -427,6 +433,8 @@ window.ENABLE_ITEM_DISCOUNT = <?= $enableItemDiscount ? 'true' : 'false' ?>;
 window.ENABLE_ITEM_DISCOUNT_PERCENT = <?= $enableItemDiscountPercent ? 'true' : 'false' ?>;
 window.ENABLE_AMOUNT_WISE_DISCOUNT = window.ENABLE_ITEM_DISCOUNT;
 window.TAX_INCLUSIVE = <?= $taxInclusiveActive ? 'true' : 'false' ?>;
+window.SHOW_PURCHASE_COST_IN_SALES = <?= $showPurchaseCostInSales ? 'true' : 'false' ?>;
+window.PURCHASE_TAX_INCLUSIVE = <?= ($gstEnabled && $purchaseTaxInclusive) ? 'true' : 'false' ?>;
 
 function onCustomerSelected(customer) {
     if (!customer) return;

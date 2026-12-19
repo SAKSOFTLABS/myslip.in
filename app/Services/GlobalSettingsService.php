@@ -20,6 +20,7 @@ class GlobalSettingsService
     public const KEY_VOUCHER_NUMBER_PREFIX_CONFIG = 'voucher_number_prefix_config';
     public const KEY_SET_SALE_PRICE_IN_PURCHASE = 'purchase_set_sale_price';
     public const KEY_SET_SALE_PRICE_DISPLAY_MODE = 'purchase_set_sale_price_mode';
+    public const KEY_SHOW_PURCHASE_COST_IN_SALES = 'sales_show_purchase_cost';
     public const KEY_SALES_TAX_INCLUSIVE = 'sales_tax_inclusive';
     public const KEY_PURCHASE_TAX_INCLUSIVE = 'purchase_tax_inclusive';
 
@@ -42,6 +43,7 @@ class GlobalSettingsService
         self::KEY_VOUCHER_NUMBER_PREFIX_ENABLED => false,
         self::KEY_SET_SALE_PRICE_IN_PURCHASE => false,
         self::KEY_SET_SALE_PRICE_DISPLAY_MODE => self::SALE_PRICE_MODE_POPUP,
+        self::KEY_SHOW_PURCHASE_COST_IN_SALES => false,
         self::KEY_SALES_TAX_INCLUSIVE => false,
         self::KEY_PURCHASE_TAX_INCLUSIVE => false,
     ];
@@ -81,6 +83,10 @@ class GlobalSettingsService
                         'key' => self::KEY_SET_SALE_PRICE_IN_PURCHASE,
                         'label' => 'Set Sale Price in Purchase',
                         'configure_modal' => 'salePricePurchaseModal',
+                    ],
+                    [
+                        'key' => self::KEY_SHOW_PURCHASE_COST_IN_SALES,
+                        'label' => 'Show Purchase Cost in Sales',
                     ],
                 ],
             ],
@@ -319,6 +325,11 @@ class GlobalSettingsService
     public static function isSetSalePriceInPurchaseEnabled(?int $companyId = null): bool
     {
         return self::getBool(self::KEY_SET_SALE_PRICE_IN_PURCHASE, $companyId);
+    }
+
+    public static function isShowPurchaseCostInSalesEnabled(?int $companyId = null): bool
+    {
+        return self::getBool(self::KEY_SHOW_PURCHASE_COST_IN_SALES, $companyId);
     }
 
     /**
