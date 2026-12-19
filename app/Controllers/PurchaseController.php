@@ -92,7 +92,8 @@ class PurchaseController extends Controller
             'enableItemDiscount' => GlobalSettingsService::isPurchaseItemDiscountEnabled((int)$companyId),
             'enableItemDiscountPercent' => GlobalSettingsService::isPurchaseItemDiscountPercentEnabled((int)$companyId),
             'taxInclusive' => GlobalSettingsService::isPurchaseTaxInclusive((int)$companyId),
-            'enableSetSalePrice' => GlobalSettingsService::isSetSalePriceInPurchaseEnabled((int)$companyId)
+            'enableSetSalePrice' => GlobalSettingsService::isSetSalePriceInPurchaseEnabled((int)$companyId),
+            'setSalePriceMode' => GlobalSettingsService::getSetSalePriceDisplayMode((int)$companyId)
         ]);
     }
 
@@ -141,6 +142,10 @@ class PurchaseController extends Controller
 
                 $allowItemDiscount = GlobalSettingsService::isPurchaseItemDiscountEnabled((int)$companyId);
                 $allowItemDiscountPct = GlobalSettingsService::isPurchaseItemDiscountPercentEnabled((int)$companyId);
+                $allowGridSalePriceSync = GlobalSettingsService::isSetSalePriceInPurchaseEnabled((int)$companyId)
+                    && GlobalSettingsService::getSetSalePriceDisplayMode((int)$companyId) === GlobalSettingsService::SALE_PRICE_MODE_GRID
+                    && \App\Services\PermissionService::can(null, 'items.edit');
+                $gridSalePriceUpdates = [];
                 $grossTotal = 0.00;
                 $itemDiscountTotal = 0.00;
                 $taxableTotal = 0.00;
@@ -208,6 +213,18 @@ class PurchaseController extends Controller
                         'igst_amount' => $computed['igst_amount'],
                         'total_amount' => $computed['total_amount']
                     ];
+
+                    if ($allowGridSalePriceSync && !empty($raw['sale_price_modified']) && (string)$raw['sale_price_modified'] === '1') {
+                        $gridSalePriceUpdates[$itemId] = [
+                            'item_id' => $itemId,
+                            'quantity' => $qty,
+                            'rate' => $rate,
+                            'taxable_amount' => $computed['taxable_amount'],
+                            'mode' => strtolower(trim((string)($raw['sale_price_mode'] ?? 'manual'))),
+                            'markup_percent' => $raw['sale_markup_percent'] ?? null,
+                            'sale_price' => $raw['sale_price'] ?? null,
+                        ];
+                    }
                 }
 
                 if (empty($processedItems)) {
@@ -313,6 +330,10 @@ class PurchaseController extends Controller
                         "UPDATE `items` SET `purchase_rate` = :rate WHERE `id` = :item_id AND `company_id` = :comp_id AND (`purchase_rate` IS NULL OR `purchase_rate` <= 0)",
                         ['rate' => $pItem['rate'], 'item_id' => $pItem['item_id'], 'comp_id' => $companyId]
                     );
+                }
+
+                if ($allowGridSalePriceSync && !empty($gridSalePriceUpdates)) {
+                    $this->applyGridSalePriceUpdates($db, (int)$companyId, (int)$userId, $purchaseNumber, $gridSalePriceUpdates);
                 }
 
                 // 3. Automated Double-Entry Ledger Posting
@@ -470,7 +491,8 @@ class PurchaseController extends Controller
             'enableItemDiscount' => GlobalSettingsService::isPurchaseItemDiscountEnabled((int)$companyId),
             'enableItemDiscountPercent' => GlobalSettingsService::isPurchaseItemDiscountPercentEnabled((int)$companyId),
             'taxInclusive' => !empty($purchase['tax_inclusive']),
-            'enableSetSalePrice' => GlobalSettingsService::isSetSalePriceInPurchaseEnabled((int)$companyId)
+            'enableSetSalePrice' => GlobalSettingsService::isSetSalePriceInPurchaseEnabled((int)$companyId),
+            'setSalePriceMode' => GlobalSettingsService::getSetSalePriceDisplayMode((int)$companyId)
         ]);
     }
 
@@ -531,6 +553,10 @@ class PurchaseController extends Controller
 
                 $allowItemDiscount = GlobalSettingsService::isPurchaseItemDiscountEnabled((int)$companyId);
                 $allowItemDiscountPct = GlobalSettingsService::isPurchaseItemDiscountPercentEnabled((int)$companyId);
+                $allowGridSalePriceSync = GlobalSettingsService::isSetSalePriceInPurchaseEnabled((int)$companyId)
+                    && GlobalSettingsService::getSetSalePriceDisplayMode((int)$companyId) === GlobalSettingsService::SALE_PRICE_MODE_GRID
+                    && \App\Services\PermissionService::can(null, 'items.edit');
+                $gridSalePriceUpdates = [];
                 $grossTotal = 0.00;
                 $itemDiscountTotal = 0.00;
                 $taxableTotal = 0.00;
@@ -598,6 +624,18 @@ class PurchaseController extends Controller
                         'igst_amount' => $computed['igst_amount'],
                         'total_amount' => $computed['total_amount']
                     ];
+
+                    if ($allowGridSalePriceSync && !empty($raw['sale_price_modified']) && (string)$raw['sale_price_modified'] === '1') {
+                        $gridSalePriceUpdates[$itemId] = [
+                            'item_id' => $itemId,
+                            'quantity' => $qty,
+                            'rate' => $rate,
+                            'taxable_amount' => $computed['taxable_amount'],
+                            'mode' => strtolower(trim((string)($raw['sale_price_mode'] ?? 'manual'))),
+                            'markup_percent' => $raw['sale_markup_percent'] ?? null,
+                            'sale_price' => $raw['sale_price'] ?? null,
+                        ];
+                    }
                 }
 
                 if (empty($processedItems)) {
@@ -731,6 +769,10 @@ class PurchaseController extends Controller
                     );
                 }
 
+                if ($allowGridSalePriceSync && !empty($gridSalePriceUpdates)) {
+                    $this->applyGridSalePriceUpdates($db, (int)$companyId, (int)$userId, $purchaseNumber, $gridSalePriceUpdates);
+                }
+
                 // Double-Entry Ledger Posting
                 $vendorAccountId = AccountingEngine::getVendorAccountId($companyId, $vendorId, $vendor['name']);
                 $purchaseAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Purchase Account', 'expenses', 16);
@@ -859,5 +901,78 @@ class PurchaseController extends Controller
         }
 
         $this->redirect('/purchases');
+    }
+
+    /**
+     * Persist modified Item Master Sale Prices entered inline in Purchase Item Grid mode.
+     * Enforces tenant isolation, authoritative server-side Cost Basis calculation, and audit logging.
+     */
+    private function applyGridSalePriceUpdates(Database $db, int $companyId, int $userId, string $purchaseNumber, array $updates): void
+    {
+        foreach ($updates as $entry) {
+            $itemId = (int)($entry['item_id'] ?? 0);
+            if ($itemId <= 0) {
+                continue;
+            }
+
+            $item = $db->fetchOne(
+                "SELECT `id`, `name`, `selling_rate` FROM `items` WHERE `id` = :id AND `company_id` = :comp_id AND `is_deleted` = 0 LIMIT 1",
+                ['id' => $itemId, 'comp_id' => $companyId]
+            );
+            if (!$item) {
+                continue;
+            }
+
+            $qty = max(0.0, (float)($entry['quantity'] ?? 0));
+            $rate = max(0.0, (float)($entry['rate'] ?? 0));
+            $taxable = max(0.0, (float)($entry['taxable_amount'] ?? 0));
+            $costBasis = $qty > 0.0 ? round($taxable / $qty, 2) : round($rate, 2);
+            $mode = (($entry['mode'] ?? '') === 'percentage') ? 'percentage' : 'manual';
+
+            if ($mode === 'percentage') {
+                $rawPct = $entry['markup_percent'] ?? null;
+                if ($rawPct === null || $rawPct === '' || !is_numeric($rawPct)) {
+                    continue;
+                }
+                $markupPercent = round((float)$rawPct, 2);
+                if ($markupPercent < -100.0) {
+                    continue;
+                }
+                $newSalePrice = max(0.0, round($costBasis * (1.0 + ($markupPercent / 100.0)), 2));
+            } else {
+                $rawPrice = $entry['sale_price'] ?? null;
+                if ($rawPrice === null || $rawPrice === '' || !is_numeric($rawPrice)) {
+                    continue;
+                }
+                $newSalePrice = round((float)$rawPrice, 2);
+                if ($newSalePrice < 0.0) {
+                    continue;
+                }
+                $markupPercent = $costBasis > 0.0
+                    ? round((($newSalePrice - $costBasis) / $costBasis) * 100.0, 2)
+                    : 0.00;
+            }
+
+            $oldSalePrice = round((float)($item['selling_rate'] ?? 0), 2);
+            if (abs($newSalePrice - $oldSalePrice) < 0.005) {
+                continue;
+            }
+
+            $db->execute(
+                "UPDATE `items` SET `selling_rate` = :sale_price, `updated_at` = NOW() WHERE `id` = :id AND `company_id` = :comp_id",
+                ['sale_price' => $newSalePrice, 'id' => $itemId, 'comp_id' => $companyId]
+            );
+
+            AuditLog::log('Item Sale Price Updated via Purchase Grid', 'Items', $itemId, [
+                'item_name' => $item['name'] ?? '',
+                'purchase_number' => $purchaseNumber,
+                'old_selling_rate' => $oldSalePrice,
+                'new_selling_rate' => $newSalePrice,
+                'cost_basis' => $costBasis,
+                'markup_percent' => $markupPercent,
+                'calculation_method' => $mode,
+                'updated_by' => $userId,
+            ]);
+        }
     }
 }

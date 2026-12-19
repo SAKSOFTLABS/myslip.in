@@ -19,8 +19,12 @@ class GlobalSettingsService
     public const KEY_VOUCHER_NUMBER_PREFIX_ENABLED = 'voucher_number_prefix_enabled';
     public const KEY_VOUCHER_NUMBER_PREFIX_CONFIG = 'voucher_number_prefix_config';
     public const KEY_SET_SALE_PRICE_IN_PURCHASE = 'purchase_set_sale_price';
+    public const KEY_SET_SALE_PRICE_DISPLAY_MODE = 'purchase_set_sale_price_mode';
     public const KEY_SALES_TAX_INCLUSIVE = 'sales_tax_inclusive';
     public const KEY_PURCHASE_TAX_INCLUSIVE = 'purchase_tax_inclusive';
+
+    public const SALE_PRICE_MODE_POPUP = 'popup';
+    public const SALE_PRICE_MODE_GRID = 'grid';
 
     // Backward-compatible constant aliases
     public const KEY_SALES_AMOUNT_DISCOUNT = self::KEY_SALES_ITEM_DISCOUNT;
@@ -37,6 +41,7 @@ class GlobalSettingsService
         self::KEY_PURCHASE_ITEM_DISCOUNT_PCT => true,
         self::KEY_VOUCHER_NUMBER_PREFIX_ENABLED => false,
         self::KEY_SET_SALE_PRICE_IN_PURCHASE => false,
+        self::KEY_SET_SALE_PRICE_DISPLAY_MODE => self::SALE_PRICE_MODE_POPUP,
         self::KEY_SALES_TAX_INCLUSIVE => false,
         self::KEY_PURCHASE_TAX_INCLUSIVE => false,
     ];
@@ -75,6 +80,7 @@ class GlobalSettingsService
                     [
                         'key' => self::KEY_SET_SALE_PRICE_IN_PURCHASE,
                         'label' => 'Set Sale Price in Purchase',
+                        'configure_modal' => 'salePricePurchaseModal',
                     ],
                 ],
             ],
@@ -313,6 +319,41 @@ class GlobalSettingsService
     public static function isSetSalePriceInPurchaseEnabled(?int $companyId = null): bool
     {
         return self::getBool(self::KEY_SET_SALE_PRICE_IN_PURCHASE, $companyId);
+    }
+
+    /**
+     * Get display mode for Set Sale Price in Purchase ('popup' or 'grid'). Defaults to 'popup'.
+     */
+    public static function getSetSalePriceDisplayMode(?int $companyId = null): string
+    {
+        $all = self::getAll($companyId);
+        $mode = strtolower(trim((string)($all[self::KEY_SET_SALE_PRICE_DISPLAY_MODE] ?? self::SALE_PRICE_MODE_POPUP)));
+        return $mode === self::SALE_PRICE_MODE_GRID ? self::SALE_PRICE_MODE_GRID : self::SALE_PRICE_MODE_POPUP;
+    }
+
+    /**
+     * Validate & persist Set Sale Price in Purchase enabled state and display mode ('popup' | 'grid').
+     */
+    public static function saveSetSalePriceConfig(int $companyId, bool $enabled, string $displayMode): array
+    {
+        if ($companyId <= 0) {
+            throw new \RuntimeException('Active company is required to save Set Sale Price configuration.');
+        }
+
+        $mode = strtolower(trim($displayMode));
+        if (!in_array($mode, [self::SALE_PRICE_MODE_POPUP, self::SALE_PRICE_MODE_GRID], true)) {
+            throw new \InvalidArgumentException('Invalid display mode selected. Choose Popup or Item Grid.');
+        }
+
+        self::saveSettings($companyId, [
+            self::KEY_SET_SALE_PRICE_IN_PURCHASE => $enabled,
+            self::KEY_SET_SALE_PRICE_DISPLAY_MODE => $mode,
+        ]);
+
+        return [
+            'enabled' => $enabled,
+            'mode' => self::getSetSalePriceDisplayMode($companyId),
+        ];
     }
 
     /**

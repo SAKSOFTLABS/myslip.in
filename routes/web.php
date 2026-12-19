@@ -251,6 +251,7 @@ Router::get('/settings', 'SettingsController@index', $perm('settings.manage'));
 Router::get('/settings/global', 'SettingsController@globalSettings', $perm('settings.manage'));
 Router::post('/settings/global/update', 'SettingsController@updateGlobalSettings', $perm('settings.manage'));
 Router::post('/settings/global/voucher-prefix', 'SettingsController@saveVoucherPrefixConfig', $perm('settings.manage'));
+Router::post('/settings/global/sale-price-config', 'SettingsController@saveSalePriceConfig', $perm('settings.manage'));
 Router::get('/settings/opening-stock', 'SettingsController@openingStock', $perm('items.adjust_stock'));
 Router::get('/settings/opening-stock/create', 'SettingsController@openingStockCreate', $perm('items.adjust_stock'));
 Router::post('/settings/opening-stock/store', 'SettingsController@saveOpeningStock', $perm('items.adjust_stock'));

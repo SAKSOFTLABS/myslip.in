@@ -1,17 +1,17 @@
 {
     "app":  "Myslip - Electron",
     "update_type":  "patch",
-    "version":  "1.0.19",
+    "version":  "1.0.20",
     "released_at":  "2026-12-19",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.19.zip",
-    "patch_sha256":  "A7130D57177E32B4BC137C45B3D657A74D260869D0560FADC7EEC95DAFBF360D",
-    "patch_size_bytes":  3113971,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.19.zip",
-    "sha256":  "A7130D57177E32B4BC137C45B3D657A74D260869D0560FADC7EEC95DAFBF360D",
-    "size_bytes":  3113971,
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.20.zip",
+    "patch_sha256":  "B85C73803A1A41BD1363B91B0DF59081329BC0450DCCF6F943BC25524711B071",
+    "patch_size_bytes":  3117865,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.20.zip",
+    "sha256":  "B85C73803A1A41BD1363B91B0DF59081329BC0450DCCF6F943BC25524711B071",
+    "size_bytes":  3117865,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Add Cancel \u0026 Return to Login button on /company/create onboarding page"
+                          "Add Configure button to Set Sale Price in Purchase (choose Popup or Item Grid display mode for % and Sale Price)"
                       ]
 }

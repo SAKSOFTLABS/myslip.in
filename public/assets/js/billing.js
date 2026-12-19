@@ -707,9 +707,12 @@ function addBillingRow(itemData = null, options = null) {
     const isGst = window.GST_ENABLED === true;
     const isItemDiscount = (window.ENABLE_ITEM_DISCOUNT === true || window.ENABLE_AMOUNT_WISE_DISCOUNT === true);
     const isItemDiscountPct = (window.ENABLE_ITEM_DISCOUNT_PERCENT !== false);
-    const showSetSalePriceBtn = (window.IS_PURCHASE === true && window.ENABLE_SET_SALE_PRICE_IN_PURCHASE === true);
+    const showSetSalePriceBtn = (window.IS_PURCHASE === true && window.ENABLE_SET_SALE_PRICE_IN_PURCHASE === true && window.SET_SALE_PRICE_MODE !== 'grid');
+    const showSetSalePriceGrid = (window.IS_PURCHASE === true && window.ENABLE_SET_SALE_PRICE_IN_PURCHASE === true && window.SET_SALE_PRICE_MODE === 'grid');
+    const canEditSalePrice = (window.CAN_EDIT_ITEM_PRICE !== false);
     const defaultDiscSource = (!isItemDiscountPct && isItemDiscount) ? 'amount' : 'percent';
     row.dataset.discSource = defaultDiscSource;
+    row.dataset.salePriceSource = 'manual';
 
     row.innerHTML = `
         <td class="text-center row-index">${tbody.children.length + 1}</td>
@@ -789,6 +792,21 @@ function addBillingRow(itemData = null, options = null) {
         <td>
             <input type="number" name="items[${itemRowCount}][total_amount]" class="form-control form-control-sm text-end item-total fw-bold bg-light" step="0.01" value="0.00" readonly>
         </td>
+        ${showSetSalePriceGrid ? `
+        <td>
+            <div class="input-group input-group-sm">
+                <input type="number" name="items[${itemRowCount}][sale_markup_percent]" class="form-control text-end item-sale-pct" step="0.01" value="0.00" oninput="onRowSaleMarkupPercentInput(${itemRowCount})" ${canEditSalePrice ? '' : 'readonly title="Requires items.edit permission"'}>
+                <span class="input-group-text">%</span>
+            </div>
+            <input type="hidden" name="items[${itemRowCount}][sale_price_mode]" class="item-sale-price-mode" value="manual">
+            <input type="hidden" name="items[${itemRowCount}][sale_price_modified]" class="item-sale-price-modified" value="0">
+        </td>
+        <td>
+            <div class="input-group input-group-sm">
+                <span class="input-group-text text-success fw-semibold">₹</span>
+                <input type="number" name="items[${itemRowCount}][sale_price]" class="form-control text-end fw-bold text-success item-sale-price" step="0.01" min="0" value="0.00" oninput="onRowSalePriceInput(${itemRowCount})" ${canEditSalePrice ? '' : 'readonly title="Requires items.edit permission"'}>
+            </div>
+        </td>` : ''}
         <td class="text-center">
             <button type="button" class="btn btn-sm btn-outline-danger border-0" onclick="removeBillingRow(${itemRowCount})">
                 <i class="bi bi-trash"></i>
@@ -1128,6 +1146,19 @@ function selectRowItem(rowId, itemId) {
         gstSelect.value = parseFloat(item.gst_rate || 0);
     }
 
+    // Initialize inline Sale Price & Markup % in Purchase Item Grid mode
+    const salePriceInput = row.querySelector('.item-sale-price');
+    const salePctInput = row.querySelector('.item-sale-pct');
+    if (salePriceInput && salePctInput) {
+        const currentSale = Math.max(0, parseFloat(item.selling_rate || 0) || 0);
+        salePriceInput.value = currentSale > 0 ? currentSale.toFixed(2) : rate.toFixed(2);
+        row.dataset.salePriceSource = 'manual';
+        const spMode = row.querySelector('.item-sale-price-mode');
+        const spMod = row.querySelector('.item-sale-price-modified');
+        if (spMode) spMode.value = 'manual';
+        if (spMod) spMod.value = '0';
+    }
+
     const dropdown = document.getElementById(`itemDropdown_${rowId}`);
     if (dropdown) dropdown.classList.add('d-none');
 
@@ -1185,6 +1216,22 @@ function clearItemRowSelection(rowId) {
     const discModeInput = row.querySelector('.item-disc-mode');
     if (discModeInput) discModeInput.value = defaultDiscSource;
     row.dataset.discSource = defaultDiscSource;
+
+    const salePctInput = row.querySelector('.item-sale-pct');
+    const salePriceInput = row.querySelector('.item-sale-price');
+    const saleModeInput = row.querySelector('.item-sale-price-mode');
+    const saleModInput = row.querySelector('.item-sale-price-modified');
+    if (salePctInput) {
+        salePctInput.value = '0.00';
+        salePctInput.classList.remove('border-warning', 'bg-warning-subtle');
+    }
+    if (salePriceInput) {
+        salePriceInput.value = '0.00';
+        salePriceInput.classList.remove('border-warning', 'bg-warning-subtle');
+    }
+    if (saleModeInput) saleModeInput.value = 'manual';
+    if (saleModInput) saleModInput.value = '0';
+    row.dataset.salePriceSource = 'manual';
 
     const dropdown = document.getElementById(`itemDropdown_${rowId}`);
     if (dropdown) dropdown.classList.add('d-none');
@@ -1275,6 +1322,87 @@ function onRowDiscountAmountInput(rowId) {
         if (modeInput) modeInput.value = 'amount';
     }
     calculateBillingTotals({ activeRowId: rowId, activeField: 'amount' });
+}
+
+function onRowSaleMarkupPercentInput(rowId) {
+    const row = document.getElementById(`row_${rowId}`);
+    if (!row) return;
+    row.dataset.salePriceSource = 'percentage';
+    const modeInput = row.querySelector('.item-sale-price-mode');
+    const modInput = row.querySelector('.item-sale-price-modified');
+    if (modeInput) modeInput.value = 'percentage';
+    if (modInput) modInput.value = '1';
+    calculateBillingTotals({ activeRowId: rowId, activeField: 'sale_pct' });
+}
+
+function onRowSalePriceInput(rowId) {
+    const row = document.getElementById(`row_${rowId}`);
+    if (!row) return;
+    row.dataset.salePriceSource = 'manual';
+    const modeInput = row.querySelector('.item-sale-price-mode');
+    const modInput = row.querySelector('.item-sale-price-modified');
+    if (modeInput) modeInput.value = 'manual';
+    if (modInput) modInput.value = '1';
+    calculateBillingTotals({ activeRowId: rowId, activeField: 'sale_price' });
+}
+
+function syncRowGridSalePrice(row, unitCostBasis, unitCostWithGst, isEditingThisRow, activeField) {
+    const pctInput = row.querySelector('.item-sale-pct');
+    const priceInput = row.querySelector('.item-sale-price');
+    if (!pctInput || !priceInput) return;
+
+    const costBasis = Math.max(0, roundCurrency(unitCostBasis));
+    const costWithGst = Math.max(0, roundCurrency(unitCostWithGst));
+    const source = (row.dataset.salePriceSource === 'percentage' || row.querySelector('.item-sale-price-mode')?.value === 'percentage')
+        ? 'percentage'
+        : 'manual';
+
+    let belowCost = false;
+
+    if (source === 'percentage') {
+        const rawPct = parseFloat(pctInput.value);
+        if (Number.isFinite(rawPct)) {
+            const safePct = rawPct < -100 ? -100 : rawPct;
+            const res = calculateSalePriceTwoWay({
+                costBasis,
+                source: 'percentage',
+                markupPercent: safePct
+            });
+            if (!(isEditingThisRow && activeField === 'sale_price')) {
+                priceInput.value = res.salePrice.toFixed(2);
+            }
+            belowCost = res.belowCost;
+        }
+    } else {
+        const rawPrice = parseFloat(priceInput.value);
+        if (Number.isFinite(rawPrice)) {
+            let safePrice = rawPrice;
+            let clamped = false;
+            if (safePrice < 0) {
+                safePrice = 0;
+                clamped = true;
+            }
+            const res = calculateSalePriceTwoWay({
+                costBasis,
+                source: 'manual',
+                salePrice: safePrice
+            });
+            if (clamped) {
+                priceInput.value = '0.00';
+            }
+            if (!(isEditingThisRow && activeField === 'sale_pct')) {
+                pctInput.value = res.markupPercent.toFixed(2);
+            }
+            belowCost = res.belowCost;
+        }
+    }
+
+    const baseTip = `Cost Basis: ₹${costBasis.toFixed(2)} | Cost + GST: ₹${costWithGst.toFixed(2)}`;
+    const tipText = belowCost ? `${baseTip} — Warning: Sale Price is below Purchase Cost Basis` : baseTip;
+    pctInput.title = tipText;
+    priceInput.title = tipText;
+    priceInput.classList.toggle('border-warning', belowCost);
+    priceInput.classList.toggle('bg-warning-subtle', belowCost);
 }
 
 function onItemSelectChange(selectElem, rowId) {
@@ -1532,6 +1660,12 @@ function calculateBillingTotals(context = null) {
         if (r.querySelector('.item-igst-rate')) r.querySelector('.item-igst-rate').value = lineIgstRate.toFixed(2);
         if (r.querySelector('.item-igst-amt')) r.querySelector('.item-igst-amt').value = lineIgstAmt.toFixed(2);
         if (r.querySelector('.item-total')) r.querySelector('.item-total').value = lineTotal.toFixed(2);
+
+        if (window.IS_PURCHASE === true && window.ENABLE_SET_SALE_PRICE_IN_PURCHASE === true && window.SET_SALE_PRICE_MODE === 'grid') {
+            const unitCostBasis = qty > 0 ? roundCurrency(lineTaxable / qty) : roundCurrency(rate);
+            const unitCostWithGst = qty > 0 ? roundCurrency(lineTotal / qty) : roundCurrency(unitCostBasis);
+            syncRowGridSalePrice(r, unitCostBasis, unitCostWithGst, isEditingThisRow, activeField);
+        }
 
         grossTotal += lineGross;
         itemDiscountTotal += lineDisc;

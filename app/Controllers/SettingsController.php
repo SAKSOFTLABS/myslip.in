@@ -62,7 +62,46 @@ class SettingsController extends Controller
             'voucherTypes' => $voucherTypes,
             'voucherPrefixConfig' => $voucherPrefixConfig,
             'voucherNextSequences' => $voucherNextSequences,
+            'salePriceDisplayMode' => GlobalSettingsService::getSetSalePriceDisplayMode($companyId),
         ]);
+    }
+
+    /**
+     * Save Set Sale Price in Purchase display mode ('popup' | 'grid') from Global Settings modal (AJAX / POST)
+     */
+    public function saveSalePriceConfig(): void
+    {
+        $token = $this->request->input('_token');
+        if (!\App\Core\Security::validateCsrfToken($token)) {
+            $this->jsonError('Invalid or expired security token. Please refresh the page.', [], 419);
+            return;
+        }
+
+        $companyId = (int)(Session::getCompanyId() ?? 0);
+        if ($companyId <= 0) {
+            $this->jsonError('No active company selected.', [], 403);
+            return;
+        }
+
+        $enabled = $this->request->input('enabled', '1');
+        $isEnabled = ($enabled === '1' || $enabled === 1 || $enabled === true || $enabled === 'true' || $enabled === 'on');
+        $displayMode = strtolower(trim((string)$this->request->input('display_mode', GlobalSettingsService::SALE_PRICE_MODE_POPUP)));
+
+        try {
+            $saved = GlobalSettingsService::saveSetSalePriceConfig($companyId, $isEnabled, $displayMode);
+            AuditLog::log('Set Sale Price in Purchase Configured', 'Settings', $companyId, [
+                'enabled' => $saved['enabled'] ? 1 : 0,
+                'display_mode' => $saved['mode'],
+            ]);
+
+            $modeLabel = $saved['mode'] === GlobalSettingsService::SALE_PRICE_MODE_GRID ? 'Item Grid' : 'Popup';
+            $this->jsonSuccess("Set Sale Price in Purchase configured to show in {$modeLabel}.", $saved);
+        } catch (\InvalidArgumentException $e) {
+            $this->jsonError($e->getMessage(), [], 422);
+        } catch (\Throwable $e) {
+            error_log('saveSalePriceConfig failed: ' . $e->getMessage());
+            $this->jsonError('Failed to save Set Sale Price configuration: ' . $e->getMessage(), [], 500);
+        }
     }
 
     /**
@@ -119,12 +158,18 @@ class SettingsController extends Controller
             return;
         }
 
+        $existing = GlobalSettingsService::getAll($companyId, true);
         $payload = [];
         foreach (GlobalSettingsService::DEFAULTS as $key => $defaultVal) {
             if (is_bool($defaultVal)) {
                 $payload[$key] = $this->request->input($key) ? true : false;
+            } elseif ($key === GlobalSettingsService::KEY_SET_SALE_PRICE_DISPLAY_MODE) {
+                $rawMode = strtolower(trim((string)$this->request->input($key, '')));
+                $payload[$key] = in_array($rawMode, [GlobalSettingsService::SALE_PRICE_MODE_POPUP, GlobalSettingsService::SALE_PRICE_MODE_GRID], true)
+                    ? $rawMode
+                    : (string)($existing[$key] ?? $defaultVal);
             } else {
-                $payload[$key] = $this->request->input($key, $defaultVal);
+                $payload[$key] = $this->request->input($key, $existing[$key] ?? $defaultVal);
             }
         }
 

@@ -17,6 +17,11 @@ $taxInclusiveActive = $gstEnabled && $taxInclusive;
 $enableSetSalePrice = isset($enableSetSalePrice)
     ? (bool)$enableSetSalePrice
     : \App\Services\GlobalSettingsService::isSetSalePriceInPurchaseEnabled((int)\App\Core\Session::getCompanyId());
+$setSalePriceMode = isset($setSalePriceMode)
+    ? (string)$setSalePriceMode
+    : \App\Services\GlobalSettingsService::getSetSalePriceDisplayMode((int)\App\Core\Session::getCompanyId());
+$salePriceInPopup = $enableSetSalePrice && $setSalePriceMode !== \App\Services\GlobalSettingsService::SALE_PRICE_MODE_GRID;
+$salePriceInGrid = $enableSetSalePrice && $setSalePriceMode === \App\Services\GlobalSettingsService::SALE_PRICE_MODE_GRID;
 $canEditItemPrice = can('items.edit');
 ?>
 
@@ -143,6 +148,10 @@ $canEditItemPrice = can('items.edit');
                                 <th style="width: 95px;" class="text-center">GST %</th>
                             <?php endif; ?>
                             <th style="width: 130px;" class="text-end">Total (₹)</th>
+                            <?php if ($salePriceInGrid): ?>
+                                <th style="width: 110px;" class="text-end text-success">Sale %</th>
+                                <th style="width: 130px;" class="text-end text-success">Sale Price (₹)</th>
+                            <?php endif; ?>
                             <th style="width: 50px;" class="text-center"><i class="bi bi-trash"></i></th>
                         </tr>
                     </thead>
@@ -394,7 +403,7 @@ $canEditItemPrice = can('items.edit');
     </div>
 </div>
 
-<?php if ($enableSetSalePrice): ?>
+<?php if ($salePriceInPopup): ?>
 <!-- Update Item Sale Price Modal (Global Settings: Set Sale Price in Purchase) -->
 <div class="modal fade" id="updateSalePriceModal" tabindex="-1" aria-labelledby="updateSalePriceModalLabel" aria-hidden="true" data-bs-backdrop="static">
     <div class="modal-dialog modal-dialog-centered">
@@ -514,6 +523,7 @@ window.ENABLE_ITEM_DISCOUNT_PERCENT = <?= $enableItemDiscountPercent ? 'true' : 
 window.ENABLE_AMOUNT_WISE_DISCOUNT = window.ENABLE_ITEM_DISCOUNT;
 window.TAX_INCLUSIVE = <?= $taxInclusiveActive ? 'true' : 'false' ?>;
 window.ENABLE_SET_SALE_PRICE_IN_PURCHASE = <?= $enableSetSalePrice ? 'true' : 'false' ?>;
+window.SET_SALE_PRICE_MODE = "<?= e($setSalePriceMode) ?>";
 window.CAN_EDIT_ITEM_PRICE = <?= $canEditItemPrice ? 'true' : 'false' ?>;
 
 function onVendorSelected(vendor) {
@@ -1007,7 +1017,7 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     window.openSalePriceModalForRow = function(rowId, opts = null) {
-        if (window.ENABLE_SET_SALE_PRICE_IN_PURCHASE !== true) return;
+        if (window.ENABLE_SET_SALE_PRICE_IN_PURCHASE !== true || window.SET_SALE_PRICE_MODE === 'grid') return;
         const row = document.getElementById(`row_${rowId}`);
         if (!row) return;
 
@@ -1115,7 +1125,7 @@ document.addEventListener('DOMContentLoaded', function() {
         gridTbody.addEventListener('keydown', function(e) {
             if (e.key !== 'Enter') return;
             if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-            if (window.ENABLE_SET_SALE_PRICE_IN_PURCHASE !== true) return;
+            if (window.ENABLE_SET_SALE_PRICE_IN_PURCHASE !== true || window.SET_SALE_PRICE_MODE === 'grid') return;
             const target = e.target;
             if (!target || !target.classList || !target.classList.contains('item-rate')) return;
             if (modalEl.classList.contains('show')) return;
