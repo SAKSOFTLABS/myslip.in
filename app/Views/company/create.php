@@ -120,9 +120,14 @@
         </div>
     </div>
 
-    <button type="submit" class="btn btn-primary fw-bold w-100 py-2 shadow-sm">
-        <i class="bi bi-check2-circle me-1"></i> Save Company & Open Dashboard
-    </button>
+    <div class="d-grid gap-2">
+        <button type="submit" class="btn btn-primary fw-bold w-100 py-2 shadow-sm">
+            <i class="bi bi-check2-circle me-1"></i> Save Company & Open Dashboard
+        </button>
+        <a href="<?= url('/logout') ?>" class="btn btn-outline-secondary fw-semibold w-100 py-2">
+            <i class="bi bi-box-arrow-left me-1"></i> Cancel &amp; Return to Login
+        </a>
+    </div>
 </form>
 
 <script>

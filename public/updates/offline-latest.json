@@ -1,17 +1,17 @@
 {
     "app":  "Myslip - Electron",
     "update_type":  "patch",
-    "version":  "1.0.17",
-    "released_at":  "2026-12-13",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.17.zip",
-    "patch_sha256":  "9E38D72C5A6EF311687F097D4F857731CD0FB3A4EBD01608103CFEB65F9F74B1",
-    "patch_size_bytes":  3113902,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.17.zip",
-    "sha256":  "9E38D72C5A6EF311687F097D4F857731CD0FB3A4EBD01608103CFEB65F9F74B1",
-    "size_bytes":  3113902,
+    "version":  "1.0.19",
+    "released_at":  "2026-12-19",
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.19.zip",
+    "patch_sha256":  "A7130D57177E32B4BC137C45B3D657A74D260869D0560FADC7EEC95DAFBF360D",
+    "patch_size_bytes":  3113971,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.19.zip",
+    "sha256":  "A7130D57177E32B4BC137C45B3D657A74D260869D0560FADC7EEC95DAFBF360D",
+    "size_bytes":  3113971,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Fix manual DD-MM-YYYY date entry, calendar validation, and picker consistency across all forms and reports"
+                          "Add Cancel \u0026 Return to Login button on /company/create onboarding page"
                       ]
 }
