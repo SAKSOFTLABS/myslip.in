@@ -1,17 +1,17 @@
 {
     "app":  "Myslip - Electron",
     "update_type":  "patch",
-    "version":  "1.0.20",
+    "version":  "1.0.21",
     "released_at":  "2026-12-19",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.20.zip",
-    "patch_sha256":  "B85C73803A1A41BD1363B91B0DF59081329BC0450DCCF6F943BC25524711B071",
-    "patch_size_bytes":  3117865,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.20.zip",
-    "sha256":  "B85C73803A1A41BD1363B91B0DF59081329BC0450DCCF6F943BC25524711B071",
-    "size_bytes":  3117865,
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.21.zip",
+    "patch_sha256":  "EAE44C7FB46192E6EE1E914C1DB078D391216365EE5AB80E9348BDAEFD07AA87",
+    "patch_size_bytes":  3117881,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.21.zip",
+    "sha256":  "EAE44C7FB46192E6EE1E914C1DB078D391216365EE5AB80E9348BDAEFD07AA87",
+    "size_bytes":  3117881,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Add Configure button to Set Sale Price in Purchase (choose Popup or Item Grid display mode for % and Sale Price)"
+                          "Always show HSN/SAC Code field on Add/Edit Item page (including Non-GST mode)"
                       ]
 }

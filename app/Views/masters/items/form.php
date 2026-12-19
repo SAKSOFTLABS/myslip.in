@@ -57,11 +57,11 @@ $gstEnabled = \App\Core\Session::get('gst_enabled', true);
                                 <?php endforeach; ?>
                             </select>
                         </div>
-                        <?php if ($gstEnabled): ?>
-                        <div class="col-md-2">
+                        <div class="<?= $gstEnabled ? 'col-md-2' : 'col-md-4' ?>">
                             <label class="form-label fw-semibold small">HSN / SAC Code</label>
                             <input type="text" name="hsn_sac" class="form-control text-center" value="<?= e($item['hsn_sac'] ?? '') ?>" placeholder="e.g. 8471">
                         </div>
+                        <?php if ($gstEnabled): ?>
                         <div class="col-md-2">
                             <label class="form-label fw-semibold small">GST Tax Rate</label>
                             <select name="gst_rate" class="form-select text-center">
