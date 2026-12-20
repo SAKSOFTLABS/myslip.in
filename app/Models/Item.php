@@ -46,12 +46,59 @@ class Item extends Model
     public function findByBarcode(string $barcode): ?array
     {
         $companyId = $this->getCompanyId();
+        $barcode = trim($barcode);
+        if ($barcode === '') {
+            return null;
+        }
+
+        // 1. Check per-row / multi-barcode mappings first (most recent batch takes precedence for pricing)
+        try {
+            $batchRow = $this->db->fetchOne(
+                "SELECT i.*, u.short_name as unit_name,
+                        ib.barcode AS matched_barcode,
+                        ib.purchase_rate AS batch_purchase_rate,
+                        ib.selling_rate AS batch_selling_rate,
+                        ib.mrp AS batch_mrp,
+                        COALESCE((SELECT SUM(qty_in - qty_out) FROM `stock_movements` sm WHERE sm.item_id = i.id AND sm.company_id = :comp_id_sm AND sm.is_cancelled = 0), 0) as current_stock
+                 FROM `item_barcodes` ib
+                 JOIN `items` i ON i.id = ib.item_id
+                 LEFT JOIN `units` u ON i.unit_id = u.id
+                 WHERE ib.company_id = :comp_id AND i.company_id = :comp_id_i AND i.is_deleted = 0
+                   AND LOWER(TRIM(ib.barcode)) = LOWER(:barcode)
+                 ORDER BY ib.id DESC
+                 LIMIT 1",
+                [
+                    'comp_id_sm' => $companyId,
+                    'comp_id' => $companyId,
+                    'comp_id_i' => $companyId,
+                    'barcode' => $barcode,
+                ]
+            );
+            if ($batchRow) {
+                $batchRow['barcode'] = $batchRow['matched_barcode'];
+                if ($batchRow['batch_purchase_rate'] !== null && (float)$batchRow['batch_purchase_rate'] > 0) {
+                    $batchRow['purchase_rate'] = $batchRow['batch_purchase_rate'];
+                }
+                if ($batchRow['batch_selling_rate'] !== null && (float)$batchRow['batch_selling_rate'] > 0) {
+                    $batchRow['selling_rate'] = $batchRow['batch_selling_rate'];
+                }
+                if ($batchRow['batch_mrp'] !== null && (float)$batchRow['batch_mrp'] > 0) {
+                    $batchRow['mrp'] = $batchRow['batch_mrp'];
+                }
+                unset($batchRow['matched_barcode'], $batchRow['batch_purchase_rate'], $batchRow['batch_selling_rate'], $batchRow['batch_mrp']);
+                return $batchRow;
+            }
+        } catch (\Throwable $e) {
+            // Fall through to primary items.barcode lookup if item_barcodes table does not exist yet
+        }
+
+        // 2. Fallback to primary item master barcode
         $sql = "SELECT i.*, u.short_name as unit_name,
-                       COALESCE((SELECT SUM(qty_in - qty_out) FROM `stock_movements` sm WHERE sm.item_id = i.id AND sm.is_cancelled = 0), 0) as current_stock
+                       COALESCE((SELECT SUM(qty_in - qty_out) FROM `stock_movements` sm WHERE sm.item_id = i.id AND sm.company_id = :comp_id_sm AND sm.is_cancelled = 0), 0) as current_stock
                 FROM `items` i
                 LEFT JOIN `units` u ON i.unit_id = u.id
-                WHERE i.company_id = :comp_id AND i.barcode = :barcode AND i.is_deleted = 0
+                WHERE i.company_id = :comp_id AND LOWER(TRIM(i.barcode)) = LOWER(:barcode) AND i.is_deleted = 0
                 LIMIT 1";
-        return $this->db->fetchOne($sql, ['comp_id' => $companyId, 'barcode' => $barcode]);
+        return $this->db->fetchOne($sql, ['comp_id_sm' => $companyId, 'comp_id' => $companyId, 'barcode' => $barcode]);
     }
 }

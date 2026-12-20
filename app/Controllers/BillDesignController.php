@@ -11,6 +11,7 @@ use App\Models\Company;
 use App\Models\InvoiceSetting;
 use App\Models\SubscriptionPaymentSetting;
 use App\Services\BillTemplateEngine;
+use App\Services\CustomInvoiceDesignService;
 
 class BillDesignController extends Controller
 {
@@ -56,6 +57,11 @@ class BillDesignController extends Controller
         $activeSetting = $this->companyBillSettingModel->getActiveTemplate($companyId, 'sales_invoice');
         $activeTemplateId = (int)($activeSetting['active_template_id'] ?? 1);
 
+        // Company's custom Drag & Drop invoice designs (coexists alongside built-in templates)
+        $customDesigns = CustomInvoiceDesignService::listByCompany((int)$companyId);
+        $activeCustomSales = CustomInvoiceDesignService::getActiveForDocument((int)$companyId, 'sales_invoice');
+        $usingCustomSalesDesign = ($activeCustomSales !== null);
+
         // Company's unlocked/entitled paid templates
         $entitledTemplateIds = $this->companyAccessModel->getCompanyEntitledTemplateIds($companyId);
 
@@ -63,7 +69,7 @@ class BillDesignController extends Controller
         foreach ($templates as &$tpl) {
             $isPaid = $tpl['pricing_type'] === 'paid';
             $hasAccess = in_array((int)$tpl['id'], $entitledTemplateIds);
-            $isActive = ((int)$tpl['id'] === $activeTemplateId);
+            $isActive = (!$usingCustomSalesDesign && (int)$tpl['id'] === $activeTemplateId);
 
             $tpl['is_active'] = $isActive;
             $tpl['has_access'] = $hasAccess || !$isPaid;
@@ -87,7 +93,12 @@ class BillDesignController extends Controller
             'sort' => $sort,
             'company' => $company,
             'whatsappSettings' => $whatsappSettings,
-            'razorpayAvailable' => $razorpayAvailable
+            'razorpayAvailable' => $razorpayAvailable,
+            'customDesigns' => $customDesigns,
+            'activeCustomSales' => $activeCustomSales,
+            'usingCustomSalesDesign' => $usingCustomSalesDesign,
+            'documentTypes' => CustomInvoiceDesignService::DOCUMENT_TYPES,
+            'paperPresets' => CustomInvoiceDesignService::PAPER_PRESETS,
         ]);
     }
 
@@ -167,6 +178,9 @@ class BillDesignController extends Controller
                 return;
             }
         }
+
+        // Deactivate any custom drag & drop sales invoice design when switching back to an existing built-in template
+        CustomInvoiceDesignService::deactivateAllForDocument((int)$companyId, 'sales_invoice');
 
         $this->companyBillSettingModel->activateTemplate(
             $companyId,

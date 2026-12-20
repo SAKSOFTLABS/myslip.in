@@ -21,6 +21,8 @@ class GlobalSettingsService
     public const KEY_SET_SALE_PRICE_IN_PURCHASE = 'purchase_set_sale_price';
     public const KEY_SET_SALE_PRICE_DISPLAY_MODE = 'purchase_set_sale_price_mode';
     public const KEY_SHOW_PURCHASE_COST_IN_SALES = 'sales_show_purchase_cost';
+    public const KEY_ENABLE_PRE_ORDER = 'enable_pre_order';
+    public const KEY_ENABLE_BARCODE = 'enable_barcode';
     public const KEY_SALES_TAX_INCLUSIVE = 'sales_tax_inclusive';
     public const KEY_PURCHASE_TAX_INCLUSIVE = 'purchase_tax_inclusive';
 
@@ -44,6 +46,8 @@ class GlobalSettingsService
         self::KEY_SET_SALE_PRICE_IN_PURCHASE => false,
         self::KEY_SET_SALE_PRICE_DISPLAY_MODE => self::SALE_PRICE_MODE_POPUP,
         self::KEY_SHOW_PURCHASE_COST_IN_SALES => false,
+        self::KEY_ENABLE_PRE_ORDER => false,
+        self::KEY_ENABLE_BARCODE => false,
         self::KEY_SALES_TAX_INCLUSIVE => false,
         self::KEY_PURCHASE_TAX_INCLUSIVE => false,
     ];
@@ -88,6 +92,10 @@ class GlobalSettingsService
                         'key' => self::KEY_SHOW_PURCHASE_COST_IN_SALES,
                         'label' => 'Show Purchase Cost in Sales',
                     ],
+                    [
+                        'key' => self::KEY_ENABLE_PRE_ORDER,
+                        'label' => 'Enable Pre-Order',
+                    ],
                 ],
             ],
             [
@@ -100,6 +108,17 @@ class GlobalSettingsService
                     [
                         'key' => self::KEY_PURCHASE_TAX_INCLUSIVE,
                         'label' => 'Tax Inclusive Pricing in Purchase',
+                    ],
+                ],
+            ],
+            [
+                'title' => 'PREMIUM FEATURES',
+                'items' => [
+                    [
+                        'key' => self::KEY_ENABLE_BARCODE,
+                        'label' => 'Enable Barcode',
+                        'configure_modal' => 'barcodeConfigModal',
+                        'configure_requires_enabled' => true,
                     ],
                 ],
             ],
@@ -120,6 +139,7 @@ class GlobalSettingsService
             'payment'         => ['label' => 'Payment',          'placeholder' => 'e.g. PAY-', 'default_digits' => 3],
             'journal'         => ['label' => 'Journal',          'placeholder' => 'e.g. JV-',  'default_digits' => 4],
             'opening_stock'   => ['label' => 'Opening Stock',    'placeholder' => 'e.g. OPN-', 'default_digits' => 4],
+            'pre_order'       => ['label' => 'Pre-Order',        'placeholder' => 'e.g. PO-',  'default_digits' => 4],
         ];
     }
 
@@ -330,6 +350,16 @@ class GlobalSettingsService
     public static function isShowPurchaseCostInSalesEnabled(?int $companyId = null): bool
     {
         return self::getBool(self::KEY_SHOW_PURCHASE_COST_IN_SALES, $companyId);
+    }
+
+    public static function isBarcodeEnabled(?int $companyId = null): bool
+    {
+        return self::getBool(self::KEY_ENABLE_BARCODE, $companyId);
+    }
+
+    public static function isPreOrderEnabled(?int $companyId = null): bool
+    {
+        return self::getBool(self::KEY_ENABLE_PRE_ORDER, $companyId);
     }
 
     /**

@@ -10,6 +10,7 @@ use App\Models\ItemGroup;
 use App\Models\Unit;
 use App\Models\AuditLog;
 use App\Services\GlobalSettingsService;
+use App\Services\BarcodeService;
 use App\Services\GstEngine;
 use App\Services\StockEngine;
 
@@ -83,6 +84,14 @@ class ItemController extends Controller
         if (empty($name)) {
             $this->flash('danger', 'Item name is required.');
             $this->redirect('/items/create');
+        }
+
+        if ($barcode !== '' && GlobalSettingsService::isBarcodeEnabled((int)$companyId)) {
+            $bcCheck = BarcodeService::validateBarcodeForItem((int)$companyId, $barcode, null);
+            if (!$bcCheck['valid']) {
+                $this->flash('danger', $bcCheck['error']);
+                $this->redirect('/items/create');
+            }
         }
 
         $itemId = $this->itemModel->create([
@@ -179,6 +188,14 @@ class ItemController extends Controller
         if ($existingItem) {
             $this->jsonError("Product \"{$existingItem['name']}\" already exists. Please select it from the item search list.");
             return;
+        }
+
+        if ($barcode !== '' && GlobalSettingsService::isBarcodeEnabled((int)$companyId)) {
+            $bcCheck = BarcodeService::validateBarcodeForItem((int)$companyId, $barcode, null);
+            if (!$bcCheck['valid']) {
+                $this->jsonError($bcCheck['error'], [], 422);
+                return;
+            }
         }
 
         // Default to first active unit if not provided
@@ -439,6 +456,16 @@ class ItemController extends Controller
         $maxStock = (float)$this->request->input('max_stock', 0.000);
         $reorderLevel = (float)$this->request->input('reorder_level', 0.000);
         $description = trim($this->request->input('description', ''));
+        $companyId = (int)(Session::getCompanyId() ?? 0);
+
+        if ($barcode !== '' && GlobalSettingsService::isBarcodeEnabled($companyId)) {
+            $bcCheck = BarcodeService::validateBarcodeForItem($companyId, $barcode, $id);
+            if (!$bcCheck['valid']) {
+                $this->flash('danger', $bcCheck['error']);
+                $this->redirect('/items/edit/' . $id);
+                return;
+            }
+        }
 
         $this->itemModel->update($id, [
             'name' => $name,

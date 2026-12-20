@@ -2,6 +2,10 @@
 $isEdit = !empty($item);
 $actionUrl = $isEdit ? url('/items/update/' . $item['id']) : url('/items/store');
 $gstEnabled = \App\Core\Session::get('gst_enabled', true);
+$__imCompId = (int)(\App\Core\Session::getCompanyId() ?? 0);
+$__imBcEnabled = $__imCompId > 0 && \App\Services\GlobalSettingsService::isBarcodeEnabled($__imCompId);
+$__imCanPrintBc = $isEdit && $__imBcEnabled && can('barcode.print');
+$__imCanGenBc = $isEdit && $__imBcEnabled && can_any(['barcode.generate', 'items.edit']);
 ?>
 
 <div class="row justify-content-center">
@@ -9,9 +13,16 @@ $gstEnabled = \App\Core\Session::get('gst_enabled', true);
         <div class="card-custom">
             <div class="card-header">
                 <span class="fw-bold"><i class="bi bi-box-seam me-2 text-primary"></i> <?= $isEdit ? 'Edit Item: ' . e($item['name']) : 'Add New Item' ?></span>
-                <a href="<?= url('/items') ?>" class="btn btn-sm btn-outline-secondary">
-                    <i class="bi bi-arrow-left me-1"></i> Back to Items
-                </a>
+                <div class="d-flex gap-2">
+                    <?php if ($__imCanPrintBc): ?>
+                    <button type="button" class="btn btn-sm btn-dark fw-semibold" onclick="openEditItemBarcodePrint()">
+                        <i class="bi bi-upc-scan me-1"></i> Print Barcode
+                    </button>
+                    <?php endif; ?>
+                    <a href="<?= url('/items') ?>" class="btn btn-sm btn-outline-secondary">
+                        <i class="bi bi-arrow-left me-1"></i> Back to Items
+                    </a>
+                </div>
             </div>
             <div class="card-body">
                 <form action="<?= $actionUrl ?>" method="POST">
@@ -30,7 +41,12 @@ $gstEnabled = \App\Core\Session::get('gst_enabled', true);
                             <label class="form-label fw-semibold small">Barcode (EAN/UPC)</label>
                             <div class="input-group">
                                 <span class="input-group-text"><i class="bi bi-upc-scan"></i></span>
-                                <input type="text" name="barcode" class="form-control" value="<?= e($item['barcode'] ?? '') ?>" placeholder="Scan barcode">
+                                <input type="text" name="barcode" id="itemFormBarcodeInput" class="form-control" value="<?= e($item['barcode'] ?? '') ?>" placeholder="Scan barcode">
+                                <?php if ($__imCanGenBc): ?>
+                                <button type="button" class="btn btn-outline-primary btn-sm" id="btnGenerateItemBarcode" onclick="generateBarcodeOnEditForm()" title="Generate Barcode">
+                                    <i class="bi bi-magic"></i>
+                                </button>
+                                <?php endif; ?>
                             </div>
                         </div>
                     </div>
@@ -140,3 +156,60 @@ $gstEnabled = \App\Core\Session::get('gst_enabled', true);
         </div>
     </div>
 </div>
+
+<?php if ($__imCanGenBc || $__imCanPrintBc): ?>
+<script>
+<?php if ($__imCanGenBc): ?>
+async function generateBarcodeOnEditForm() {
+    const inp = document.getElementById('itemFormBarcodeInput');
+    const btn = document.getElementById('btnGenerateItemBarcode');
+    if (!inp || !btn || btn.disabled) return;
+    if (inp.value.trim() !== '' && !confirm('This item already has a barcode. Keep existing barcode? Click Cancel to keep, OK to reuse/generate.')) {
+        return;
+    }
+    btn.disabled = true;
+    try {
+        const fd = new FormData();
+        fd.append('_token', <?= json_encode(\App\Core\Security::generateCsrfToken()) ?>);
+        fd.append('item_id', '<?= (int)($item['id'] ?? 0) ?>');
+        const resp = await fetch('<?= url('/barcode/assign-item') ?>', {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+            body: fd
+        });
+        const res = await resp.json();
+        if (resp.ok && res.success && res.data) {
+            inp.value = res.data.barcode;
+            if (typeof showToast === 'function') showToast(res.message || 'Barcode ready.', 'success');
+        } else {
+            alert(res.message || 'Failed to generate barcode.');
+        }
+    } finally {
+        btn.disabled = false;
+    }
+}
+<?php endif; ?>
+<?php if ($__imCanPrintBc): ?>
+function openEditItemBarcodePrint() {
+    const bc = (document.getElementById('itemFormBarcodeInput')?.value || '').trim();
+    if (typeof window.openBarcodePrintModal === 'function') {
+        window.openBarcodePrintModal([{
+            item_id: <?= (int)($item['id'] ?? 0) ?>,
+            name: <?= json_encode((string)($item['name'] ?? 'Item')) ?>,
+            code: <?= json_encode((string)($item['code'] ?? '')) ?>,
+            barcode: bc,
+            quantity: 1,
+            copies: 1,
+            purchase_rate: <?= (float)($item['purchase_rate'] ?? 0) ?>,
+            selling_rate: <?= (float)($item['selling_rate'] ?? 0) ?>,
+            mrp: <?= (float)($item['mrp'] ?? 0) ?>,
+            gst_rate: <?= (float)($item['gst_rate'] ?? 0) ?>
+        }], { title: 'Print Barcode — <?= e($item['name'] ?? 'Item') ?>' });
+    }
+}
+<?php endif; ?>
+</script>
+<?php if ($__imCanPrintBc): ?>
+<?php require dirname(__DIR__, 2) . '/partials/barcode_print_modal.php'; ?>
+<?php endif; ?>
+<?php endif; ?>

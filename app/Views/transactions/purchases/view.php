@@ -1,3 +1,7 @@
+<?php
+$__purCompanyId = (int)(\App\Core\Session::getCompanyId() ?? 0);
+$__purCanPrintBarcode = $__purCompanyId > 0 && \App\Services\GlobalSettingsService::isBarcodeEnabled($__purCompanyId) && can('barcode.print');
+?>
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
         <h4 class="fw-bold mb-1">Purchase: <?= e($purchase['purchase_number']) ?></h4>
@@ -15,6 +19,11 @@
         <a href="<?= url('/purchases') ?>" class="btn btn-outline-secondary">
             <i class="bi bi-arrow-left me-1"></i> Back to Bills
         </a>
+        <?php if ($__purCanPrintBarcode): ?>
+            <button type="button" class="btn btn-dark fw-semibold" onclick="openSavedPurchaseBarcodes()">
+                <i class="bi bi-upc-scan me-1"></i> Print Barcode
+            </button>
+        <?php endif; ?>
         <a href="<?= url('/purchases/edit/' . $purchase['id']) ?>" class="btn btn-outline-primary">
             <i class="bi bi-pencil me-1"></i> Edit Bill
         </a>
@@ -90,7 +99,16 @@
                     ?>
                         <tr>
                             <td class="text-center"><?= $count++ ?></td>
-                            <td><strong><?= e($item['item_name']) ?></strong></td>
+                            <td>
+                                <strong><?= e($item['item_name']) ?></strong>
+                                <?php if (!empty($item['barcode'])): ?>
+                                    <div class="mt-1">
+                                        <span class="badge bg-light text-dark border font-monospace" style="font-size: 0.72rem;">
+                                            <i class="bi bi-upc me-1 text-primary"></i><?= e($item['barcode']) ?>
+                                        </span>
+                                    </div>
+                                <?php endif; ?>
+                            </td>
                             <td><?= e($item['hsn_sac'] ?: '-') ?></td>
                             <td class="text-center fw-bold"><?= formatQty($item['quantity']) ?> <?= e($item['unit_name']) ?></td>
                             <td class="text-end"><?= formatCurrency($item['rate'], false) ?></td>
@@ -180,3 +198,49 @@
         </div>
     </div>
 </div>
+
+<?php if ($__purCanPrintBarcode):
+    $__db = \App\Core\Database::getInstance();
+    $__purBcItems = [];
+    foreach (($purchase['items'] ?? []) as $__pi) {
+        $__itRow = $__db->fetchOne(
+            "SELECT `code`, `barcode`, `selling_rate`, `mrp`, `gst_rate` FROM `items` WHERE `id` = :id AND `company_id` = :cid LIMIT 1",
+            ['id' => (int)$__pi['item_id'], 'cid' => $__purCompanyId]
+        ) ?: [];
+        $__rowBc = trim((string)($__pi['barcode'] ?? ''));
+        $__batchSale = null;
+        if ($__rowBc !== '' && !empty($__pi['id'])) {
+            try {
+                $__ibRow = $__db->fetchOne(
+                    "SELECT `selling_rate`, `mrp` FROM `item_barcodes` WHERE `company_id` = :cid AND `purchase_item_id` = :piid LIMIT 1",
+                    ['cid' => $__purCompanyId, 'piid' => (int)$__pi['id']]
+                );
+                if ($__ibRow && $__ibRow['selling_rate'] !== null && (float)$__ibRow['selling_rate'] > 0) {
+                    $__batchSale = (float)$__ibRow['selling_rate'];
+                }
+            } catch (\Throwable $__e) {}
+        }
+        $__purBcItems[] = [
+            'item_id' => (int)$__pi['item_id'],
+            'name' => (string)($__pi['item_name'] ?? 'Item'),
+            'code' => (string)($__itRow['code'] ?? ''),
+            'barcode' => $__rowBc !== '' ? $__rowBc : trim((string)($__itRow['barcode'] ?? '')),
+            'quantity' => (float)($__pi['quantity'] ?? 1),
+            'copies' => max(1, (int)round((float)($__pi['quantity'] ?? 1))),
+            'purchase_rate' => (float)($__pi['rate'] ?? 0),
+            'selling_rate' => $__batchSale !== null ? $__batchSale : (float)($__itRow['selling_rate'] ?? 0),
+            'mrp' => (float)($__itRow['mrp'] ?? 0),
+            'gst_rate' => (float)($__pi['gst_rate'] ?? $__itRow['gst_rate'] ?? 0),
+        ];
+    }
+?>
+<script>
+function openSavedPurchaseBarcodes() {
+    const items = <?= json_encode($__purBcItems) ?>;
+    if (typeof window.openBarcodePrintModal === 'function') {
+        window.openBarcodePrintModal(items, { title: 'Print Barcodes — <?= e($purchase['purchase_number']) ?>' });
+    }
+}
+</script>
+<?php require dirname(__DIR__, 2) . '/partials/barcode_print_modal.php'; ?>
+<?php endif; ?>

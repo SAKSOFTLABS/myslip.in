@@ -16,6 +16,8 @@ use App\Services\StockEngine;
 use App\Services\AccountingEngine;
 use App\Services\NumberingEngine;
 use App\Services\GlobalSettingsService;
+use App\Services\BarcodeService;
+use App\Services\PreOrderService;
 use Exception;
 
 class PurchaseController extends Controller
@@ -81,6 +83,10 @@ class PurchaseController extends Controller
         $groupModel = new ItemGroup();
         $groups = $groupModel->all([], 'name ASC');
 
+        $barcodeAutoPerRow = BarcodeService::isPurchaseAutoRowBarcodeEnabled((int)$companyId);
+        $bcCfg = $barcodeAutoPerRow ? BarcodeService::getConfig((int)$companyId) : BarcodeService::DEFAULT_CONFIG;
+        $bcPreview = $barcodeAutoPerRow ? BarcodeService::previewNextBarcode((int)$companyId) : ['number' => 1000, 'barcode' => '1000'];
+
         $this->view('transactions.purchases.form', [
             'pageTitle' => 'New Purchase Bill',
             'vendors' => $vendors,
@@ -93,7 +99,11 @@ class PurchaseController extends Controller
             'enableItemDiscountPercent' => GlobalSettingsService::isPurchaseItemDiscountPercentEnabled((int)$companyId),
             'taxInclusive' => GlobalSettingsService::isPurchaseTaxInclusive((int)$companyId),
             'enableSetSalePrice' => GlobalSettingsService::isSetSalePriceInPurchaseEnabled((int)$companyId),
-            'setSalePriceMode' => GlobalSettingsService::getSetSalePriceDisplayMode((int)$companyId)
+            'setSalePriceMode' => GlobalSettingsService::getSetSalePriceDisplayMode((int)$companyId),
+            'barcodeAutoPerRow' => $barcodeAutoPerRow,
+            'barcodeNextNumber' => (int)($bcPreview['next_number'] ?? $bcCfg['next_number'] ?? 1000),
+            'barcodeUsePrefix' => !empty($bcCfg['use_prefix']),
+            'barcodePrefix' => (string)($bcCfg['prefix'] ?? ''),
         ]);
     }
 
@@ -130,13 +140,18 @@ class PurchaseController extends Controller
 
         $taxInclusive = $gstEnabled && GlobalSettingsService::isPurchaseTaxInclusive((int)$companyId);
         $hasTaxInclusiveCol = GlobalSettingsService::ensureTransactionTaxInclusiveColumn('purchases');
+        $autoRowBarcode = BarcodeService::isPurchaseAutoRowBarcodeEnabled((int)$companyId);
+        if ($autoRowBarcode || GlobalSettingsService::isBarcodeEnabled((int)$companyId)) {
+            BarcodeService::ensureSchemaAndPermissions();
+        }
+        $hasPurchaseBarcodeCol = BarcodeService::hasPurchaseItemBarcodeColumn();
         $db = Database::getInstance();
 
         try {
             $purchaseId = $db->transaction(function(Database $db) use (
                 $companyId, $fyId, $userId, $gstEnabled, $vendorId, $vendor, $supplierInvoiceNo,
                 $purchaseDate, $dueDate, $paymentMode, $notes, $isInterstate, $rawItems, $vendorStateCode,
-                $taxInclusive, $hasTaxInclusiveCol
+                $taxInclusive, $hasTaxInclusiveCol, $autoRowBarcode, $hasPurchaseBarcodeCol
             ) {
                 $purchaseNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'purchase');
 
@@ -194,9 +209,29 @@ class PurchaseController extends Controller
                     $sgstTotal += $computed['sgst_amount'];
                     $igstTotal += $computed['igst_amount'];
 
+                    $submittedBarcode = trim((string)($raw['barcode'] ?? ''));
+                    $isAutoRowBarcode = !empty($raw['barcode_auto']) && (string)$raw['barcode_auto'] === '1';
+                    $rowBarcode = null;
+                    if ($autoRowBarcode) {
+                        if ($isAutoRowBarcode || $submittedBarcode === '') {
+                            $genBc = BarcodeService::claimOrGenerateRowBarcode((int)$companyId, $submittedBarcode, isset($id) ? (int)$id : null);
+                            $rowBarcode = $genBc['barcode'];
+                        } else {
+                            $rowBarcode = $submittedBarcode;
+                        }
+                    } elseif ($submittedBarcode !== '') {
+                        $rowBarcode = $submittedBarcode;
+                    }
+
+                    $rowSellingRate = ($allowGridSalePriceSync && isset($raw['sale_price']) && is_numeric($raw['sale_price']) && (float)$raw['sale_price'] > 0)
+                        ? round((float)$raw['sale_price'], 2)
+                        : (float)($itemRecord['selling_rate'] ?? 0);
+                    $rowMrp = (float)($itemRecord['mrp'] ?? 0);
+
                     $processedItems[] = [
                         'item_id' => $itemId,
                         'item_name' => $itemName,
+                        'barcode' => $rowBarcode,
                         'hsn_sac' => $hsnSac,
                         'quantity' => $qty,
                         'unit_name' => $unitName,
@@ -211,7 +246,9 @@ class PurchaseController extends Controller
                         'sgst_amount' => $computed['sgst_amount'],
                         'igst_rate' => $computed['igst_rate'],
                         'igst_amount' => $computed['igst_amount'],
-                        'total_amount' => $computed['total_amount']
+                        'total_amount' => $computed['total_amount'],
+                        '_row_selling_rate' => $rowSellingRate,
+                        '_row_mrp' => $rowMrp,
                     ];
 
                     if ($allowGridSalePriceSync && !empty($raw['sale_price_modified']) && (string)$raw['sale_price_modified'] === '1') {
@@ -295,16 +332,47 @@ class PurchaseController extends Controller
                 $purchaseId = $db->lastInsertId();
 
                 // 2. Insert Purchase Items & Record Inward Stock Movement
-                $stmtItem = $db->getConnection()->prepare(
-                    "INSERT INTO `purchase_items` 
-                     (`company_id`, `purchase_id`, `item_id`, `item_name`, `hsn_sac`, `quantity`, `unit_name`, `rate`, `discount_percent`, `discount_amount`, `taxable_amount`, `gst_rate`, `cgst_rate`, `cgst_amount`, `sgst_rate`, `sgst_amount`, `igst_rate`, `igst_amount`, `total_amount`) 
-                     VALUES 
-                     (:company_id, :purchase_id, :item_id, :item_name, :hsn_sac, :quantity, :unit_name, :rate, :discount_percent, :discount_amount, :taxable_amount, :gst_rate, :cgst_rate, :cgst_amount, :sgst_rate, :sgst_amount, :igst_rate, :igst_amount, :total_amount)"
-                );
+                if ($hasPurchaseBarcodeCol) {
+                    $stmtItem = $db->getConnection()->prepare(
+                        "INSERT INTO `purchase_items` 
+                         (`company_id`, `purchase_id`, `item_id`, `item_name`, `barcode`, `hsn_sac`, `quantity`, `unit_name`, `rate`, `discount_percent`, `discount_amount`, `taxable_amount`, `gst_rate`, `cgst_rate`, `cgst_amount`, `sgst_rate`, `sgst_amount`, `igst_rate`, `igst_amount`, `total_amount`) 
+                         VALUES 
+                         (:company_id, :purchase_id, :item_id, :item_name, :barcode, :hsn_sac, :quantity, :unit_name, :rate, :discount_percent, :discount_amount, :taxable_amount, :gst_rate, :cgst_rate, :cgst_amount, :sgst_rate, :sgst_amount, :igst_rate, :igst_amount, :total_amount)"
+                    );
+                } else {
+                    $stmtItem = $db->getConnection()->prepare(
+                        "INSERT INTO `purchase_items` 
+                         (`company_id`, `purchase_id`, `item_id`, `item_name`, `hsn_sac`, `quantity`, `unit_name`, `rate`, `discount_percent`, `discount_amount`, `taxable_amount`, `gst_rate`, `cgst_rate`, `cgst_amount`, `sgst_rate`, `sgst_amount`, `igst_rate`, `igst_amount`, `total_amount`) 
+                         VALUES 
+                         (:company_id, :purchase_id, :item_id, :item_name, :hsn_sac, :quantity, :unit_name, :rate, :discount_percent, :discount_amount, :taxable_amount, :gst_rate, :cgst_rate, :cgst_amount, :sgst_rate, :sgst_amount, :igst_rate, :igst_amount, :total_amount)"
+                    );
+                }
 
                 foreach ($processedItems as $pItem) {
-                    $stmtItem->execute(array_merge(['company_id' => $companyId, 'purchase_id' => $purchaseId], $pItem));
+                    $rowSellingRate = (float)($pItem['_row_selling_rate'] ?? 0);
+                    $rowMrp = (float)($pItem['_row_mrp'] ?? 0);
+                    $rowBarcode = $pItem['barcode'] ?? null;
+                    $insertData = $pItem;
+                    unset($insertData['_row_selling_rate'], $insertData['_row_mrp']);
+                    if (!$hasPurchaseBarcodeCol) {
+                        unset($insertData['barcode']);
+                    }
+                    $stmtItem->execute(array_merge(['company_id' => $companyId, 'purchase_id' => $purchaseId], $insertData));
                     $purchaseItemId = $db->lastInsertId();
+
+                    if ($autoRowBarcode && !empty($rowBarcode)) {
+                        BarcodeService::recordItemBarcode(
+                            $db,
+                            (int)$companyId,
+                            (int)$pItem['item_id'],
+                            (string)$rowBarcode,
+                            (int)$purchaseId,
+                            (int)$purchaseItemId,
+                            (float)$pItem['rate'],
+                            $rowSellingRate > 0 ? $rowSellingRate : null,
+                            $rowMrp > 0 ? $rowMrp : null
+                        );
+                    }
 
                     // Record Inward Stock Movement (net unit cost excludes Input GST ITC)
                     $effectiveUnitCost = $pItem['quantity'] > 0
@@ -393,7 +461,19 @@ class PurchaseController extends Controller
                 return $purchaseId;
             });
 
-            $this->flash('success', "Purchase Bill recorded successfully. Inventory stock has been updated.");
+            $allocMsg = '';
+            if (GlobalSettingsService::isPreOrderEnabled((int)$companyId)) {
+                try {
+                    $allocRes = PreOrderService::allocateFromPurchase((int)$companyId, (int)$purchaseId, (int)$userId);
+                    if (!empty($allocRes['allocated_count'])) {
+                        $allocMsg = " {$allocRes['allocated_qty']} unit(s) automatically allocated to {$allocRes['allocated_count']} Pre-Order booking(s).";
+                    }
+                } catch (\Throwable $allocErr) {
+                    error_log('PreOrder auto-allocation after purchase store warning: ' . $allocErr->getMessage());
+                }
+            }
+
+            $this->flash('success', "Purchase Bill recorded successfully. Inventory stock has been updated." . $allocMsg);
             $this->redirect('/purchases/view/' . $purchaseId);
 
         } catch (Exception $e) {
@@ -441,21 +521,28 @@ class PurchaseController extends Controller
         }
 
         $db = Database::getInstance();
-        $db->transaction(function(Database $db) use ($companyId, $userId, $id, $purchase, $reason) {
-            $db->execute(
-                "UPDATE `purchases` 
-                 SET `status` = 'cancelled', `cancelled_reason` = :reason, `cancelled_by` = :uid, `cancelled_at` = NOW() 
-                 WHERE `id` = :id AND `company_id` = :comp_id",
-                ['reason' => $reason, 'uid' => $userId, 'id' => $id, 'comp_id' => $companyId]
-            );
+        try {
+            $db->transaction(function(Database $db) use ($companyId, $userId, $id, $purchase, $reason) {
+                PreOrderService::reconcilePurchaseReversal($db, (int)$companyId, (int)$id, (int)$userId);
 
-            StockEngine::cancelTransactionMovements($companyId, 'purchase', $id);
-            AccountingEngine::cancelVoucher($companyId, 'purchase', $id);
+                $db->execute(
+                    "UPDATE `purchases` 
+                     SET `status` = 'cancelled', `cancelled_reason` = :reason, `cancelled_by` = :uid, `cancelled_at` = NOW() 
+                     WHERE `id` = :id AND `company_id` = :comp_id",
+                    ['reason' => $reason, 'uid' => $userId, 'id' => $id, 'comp_id' => $companyId]
+                );
 
-            AuditLog::log('Purchase Cancelled', 'Purchases', $id, ['purchase_number' => $purchase['purchase_number']]);
-        });
+                StockEngine::cancelTransactionMovements($companyId, 'purchase', $id);
+                AccountingEngine::cancelVoucher($companyId, 'purchase', $id);
+                BarcodeService::deletePurchaseItemBarcodes($db, (int)$companyId, (int)$id);
 
-        $this->flash('success', "Purchase [{$purchase['purchase_number']}] cancelled. Inward stock and ledger entries have been reversed.");
+                AuditLog::log('Purchase Cancelled', 'Purchases', $id, ['purchase_number' => $purchase['purchase_number']]);
+            });
+
+            $this->flash('success', "Purchase [{$purchase['purchase_number']}] cancelled. Inward stock and ledger entries have been reversed.");
+        } catch (\Throwable $e) {
+            $this->flash('danger', $e->getMessage());
+        }
         $this->redirect('/purchases/view/' . $id);
     }
 
@@ -479,6 +566,10 @@ class PurchaseController extends Controller
         $groupModel = new ItemGroup();
         $groups = $groupModel->all([], 'name ASC');
 
+        $barcodeAutoPerRow = BarcodeService::isPurchaseAutoRowBarcodeEnabled((int)$companyId);
+        $bcCfg = $barcodeAutoPerRow ? BarcodeService::getConfig((int)$companyId) : BarcodeService::DEFAULT_CONFIG;
+        $bcPreview = $barcodeAutoPerRow ? BarcodeService::previewNextBarcode((int)$companyId) : ['number' => 1000, 'barcode' => '1000'];
+
         $this->view('transactions.purchases.form', [
             'pageTitle' => 'Edit Purchase Bill: ' . $purchase['purchase_number'],
             'purchase' => $purchase,
@@ -492,7 +583,11 @@ class PurchaseController extends Controller
             'enableItemDiscountPercent' => GlobalSettingsService::isPurchaseItemDiscountPercentEnabled((int)$companyId),
             'taxInclusive' => !empty($purchase['tax_inclusive']),
             'enableSetSalePrice' => GlobalSettingsService::isSetSalePriceInPurchaseEnabled((int)$companyId),
-            'setSalePriceMode' => GlobalSettingsService::getSetSalePriceDisplayMode((int)$companyId)
+            'setSalePriceMode' => GlobalSettingsService::getSetSalePriceDisplayMode((int)$companyId),
+            'barcodeAutoPerRow' => $barcodeAutoPerRow,
+            'barcodeNextNumber' => (int)($bcPreview['next_number'] ?? $bcCfg['next_number'] ?? 1000),
+            'barcodeUsePrefix' => !empty($bcCfg['use_prefix']),
+            'barcodePrefix' => (string)($bcCfg['prefix'] ?? ''),
         ]);
     }
 
@@ -541,13 +636,18 @@ class PurchaseController extends Controller
 
         // Preserve original purchase bill's tax_inclusive pricing basis when editing historical bills
         $taxInclusive = $gstEnabled && !empty($purchase['tax_inclusive']);
+        $autoRowBarcode = BarcodeService::isPurchaseAutoRowBarcodeEnabled((int)$companyId);
+        if ($autoRowBarcode || GlobalSettingsService::isBarcodeEnabled((int)$companyId)) {
+            BarcodeService::ensureSchemaAndPermissions();
+        }
+        $hasPurchaseBarcodeCol = BarcodeService::hasPurchaseItemBarcodeColumn();
         $db = Database::getInstance();
 
         try {
             $db->transaction(function(Database $db) use (
                 $companyId, $fyId, $userId, $gstEnabled, $id, $purchase, $vendorId, $vendor, $supplierInvoiceNo,
                 $purchaseDate, $dueDate, $paymentMode, $notes, $isInterstate, $rawItems, $vendorStateCode,
-                $taxInclusive
+                $taxInclusive, $autoRowBarcode, $hasPurchaseBarcodeCol
             ) {
                 $purchaseNumber = $purchase['purchase_number'];
 
@@ -605,9 +705,29 @@ class PurchaseController extends Controller
                     $sgstTotal += $computed['sgst_amount'];
                     $igstTotal += $computed['igst_amount'];
 
+                    $submittedBarcode = trim((string)($raw['barcode'] ?? ''));
+                    $isAutoRowBarcode = !empty($raw['barcode_auto']) && (string)$raw['barcode_auto'] === '1';
+                    $rowBarcode = null;
+                    if ($autoRowBarcode) {
+                        if ($isAutoRowBarcode || $submittedBarcode === '') {
+                            $genBc = BarcodeService::claimOrGenerateRowBarcode((int)$companyId, $submittedBarcode, isset($id) ? (int)$id : null);
+                            $rowBarcode = $genBc['barcode'];
+                        } else {
+                            $rowBarcode = $submittedBarcode;
+                        }
+                    } elseif ($submittedBarcode !== '') {
+                        $rowBarcode = $submittedBarcode;
+                    }
+
+                    $rowSellingRate = ($allowGridSalePriceSync && isset($raw['sale_price']) && is_numeric($raw['sale_price']) && (float)$raw['sale_price'] > 0)
+                        ? round((float)$raw['sale_price'], 2)
+                        : (float)($itemRecord['selling_rate'] ?? 0);
+                    $rowMrp = (float)($itemRecord['mrp'] ?? 0);
+
                     $processedItems[] = [
                         'item_id' => $itemId,
                         'item_name' => $itemName,
+                        'barcode' => $rowBarcode,
                         'hsn_sac' => $hsnSac,
                         'quantity' => $qty,
                         'unit_name' => $unitName,
@@ -622,7 +742,9 @@ class PurchaseController extends Controller
                         'sgst_amount' => $computed['sgst_amount'],
                         'igst_rate' => $computed['igst_rate'],
                         'igst_amount' => $computed['igst_amount'],
-                        'total_amount' => $computed['total_amount']
+                        'total_amount' => $computed['total_amount'],
+                        '_row_selling_rate' => $rowSellingRate,
+                        '_row_mrp' => $rowMrp,
                     ];
 
                     if ($allowGridSalePriceSync && !empty($raw['sale_price_modified']) && (string)$raw['sale_price_modified'] === '1') {
@@ -656,7 +778,10 @@ class PurchaseController extends Controller
                 $balanceAmount = max(0, round($grandTotal - $paidAmount, 2));
                 $paymentStatus = ($balanceAmount == 0) ? 'paid' : (($paidAmount > 0) ? 'partial' : 'unpaid');
 
-                // Clear old stock movements, ledger entries, and purchase items
+                // Reconcile any Pre-Order allocations before replacing purchase line items
+                PreOrderService::reconcilePurchaseReversal($db, (int)$companyId, (int)$id, (int)$userId);
+
+                // Clear old stock movements, ledger entries, item barcodes, and purchase items
                 $db->execute(
                     "DELETE FROM `stock_movements` 
                      WHERE `company_id` = :comp_id AND `transaction_type` = 'purchase' AND `transaction_id` = :id",
@@ -667,6 +792,7 @@ class PurchaseController extends Controller
                      WHERE `company_id` = :comp_id AND `voucher_type` = 'purchase' AND `voucher_id` = :id",
                     ['comp_id' => $companyId, 'id' => $id]
                 );
+                BarcodeService::deletePurchaseItemBarcodes($db, (int)$companyId, (int)$id);
                 $db->execute(
                     "DELETE FROM `purchase_items` 
                      WHERE `company_id` = :comp_id AND `purchase_id` = :id",
@@ -733,16 +859,47 @@ class PurchaseController extends Controller
                 ]);
 
                 // Insert Purchase Items & Record Inward Stock Movement
-                $stmtItem = $db->getConnection()->prepare(
-                    "INSERT INTO `purchase_items` 
-                     (`company_id`, `purchase_id`, `item_id`, `item_name`, `hsn_sac`, `quantity`, `unit_name`, `rate`, `discount_percent`, `discount_amount`, `taxable_amount`, `gst_rate`, `cgst_rate`, `cgst_amount`, `sgst_rate`, `sgst_amount`, `igst_rate`, `igst_amount`, `total_amount`) 
-                     VALUES 
-                     (:company_id, :purchase_id, :item_id, :item_name, :hsn_sac, :quantity, :unit_name, :rate, :discount_percent, :discount_amount, :taxable_amount, :gst_rate, :cgst_rate, :cgst_amount, :sgst_rate, :sgst_amount, :igst_rate, :igst_amount, :total_amount)"
-                );
+                if ($hasPurchaseBarcodeCol) {
+                    $stmtItem = $db->getConnection()->prepare(
+                        "INSERT INTO `purchase_items` 
+                         (`company_id`, `purchase_id`, `item_id`, `item_name`, `barcode`, `hsn_sac`, `quantity`, `unit_name`, `rate`, `discount_percent`, `discount_amount`, `taxable_amount`, `gst_rate`, `cgst_rate`, `cgst_amount`, `sgst_rate`, `sgst_amount`, `igst_rate`, `igst_amount`, `total_amount`) 
+                         VALUES 
+                         (:company_id, :purchase_id, :item_id, :item_name, :barcode, :hsn_sac, :quantity, :unit_name, :rate, :discount_percent, :discount_amount, :taxable_amount, :gst_rate, :cgst_rate, :cgst_amount, :sgst_rate, :sgst_amount, :igst_rate, :igst_amount, :total_amount)"
+                    );
+                } else {
+                    $stmtItem = $db->getConnection()->prepare(
+                        "INSERT INTO `purchase_items` 
+                         (`company_id`, `purchase_id`, `item_id`, `item_name`, `hsn_sac`, `quantity`, `unit_name`, `rate`, `discount_percent`, `discount_amount`, `taxable_amount`, `gst_rate`, `cgst_rate`, `cgst_amount`, `sgst_rate`, `sgst_amount`, `igst_rate`, `igst_amount`, `total_amount`) 
+                         VALUES 
+                         (:company_id, :purchase_id, :item_id, :item_name, :hsn_sac, :quantity, :unit_name, :rate, :discount_percent, :discount_amount, :taxable_amount, :gst_rate, :cgst_rate, :cgst_amount, :sgst_rate, :sgst_amount, :igst_rate, :igst_amount, :total_amount)"
+                    );
+                }
 
                 foreach ($processedItems as $pItem) {
-                    $stmtItem->execute(array_merge(['company_id' => $companyId, 'purchase_id' => $id], $pItem));
+                    $rowSellingRate = (float)($pItem['_row_selling_rate'] ?? 0);
+                    $rowMrp = (float)($pItem['_row_mrp'] ?? 0);
+                    $rowBarcode = $pItem['barcode'] ?? null;
+                    $insertData = $pItem;
+                    unset($insertData['_row_selling_rate'], $insertData['_row_mrp']);
+                    if (!$hasPurchaseBarcodeCol) {
+                        unset($insertData['barcode']);
+                    }
+                    $stmtItem->execute(array_merge(['company_id' => $companyId, 'purchase_id' => $id], $insertData));
                     $purchaseItemId = $db->lastInsertId();
+
+                    if (($autoRowBarcode || !empty($rowBarcode)) && !empty($rowBarcode)) {
+                        BarcodeService::recordItemBarcode(
+                            $db,
+                            (int)$companyId,
+                            (int)$pItem['item_id'],
+                            (string)$rowBarcode,
+                            (int)$id,
+                            (int)$purchaseItemId,
+                            (float)$pItem['rate'],
+                            $rowSellingRate > 0 ? $rowSellingRate : null,
+                            $rowMrp > 0 ? $rowMrp : null
+                        );
+                    }
 
                     $effectiveUnitCost = $pItem['quantity'] > 0
                         ? round($pItem['taxable_amount'] / $pItem['quantity'], 2)
@@ -824,7 +981,19 @@ class PurchaseController extends Controller
                 AuditLog::log('Purchase Updated', 'Purchases', $id, ['purchase_number' => $purchaseNumber, 'grand_total' => $grandTotal]);
             });
 
-            $this->flash('success', "Purchase Bill [{$purchase['purchase_number']}] updated successfully.");
+            $allocMsg = '';
+            if (GlobalSettingsService::isPreOrderEnabled((int)$companyId)) {
+                try {
+                    $allocRes = PreOrderService::allocateFromPurchase((int)$companyId, (int)$id, (int)$userId);
+                    if (!empty($allocRes['allocated_count'])) {
+                        $allocMsg = " {$allocRes['allocated_qty']} unit(s) allocated to {$allocRes['allocated_count']} Pre-Order booking(s).";
+                    }
+                } catch (\Throwable $allocErr) {
+                    error_log('PreOrder auto-allocation after purchase update warning: ' . $allocErr->getMessage());
+                }
+            }
+
+            $this->flash('success', "Purchase Bill [{$purchase['purchase_number']}] updated successfully." . $allocMsg);
             $this->redirect('/purchases/view/' . $id);
         } catch (\Throwable $e) {
             $this->flash('danger', $e->getMessage());
@@ -869,7 +1038,9 @@ class PurchaseController extends Controller
                     ['comp_id' => $companyId, 'id' => $id]
                 );
 
-                // 4. Delete purchase line items
+                // 4. Reconcile Pre-Order allocations & delete purchase item barcodes + line items
+                PreOrderService::reconcilePurchaseReversal($db, (int)$companyId, (int)$id, (int)(Session::getUserId() ?? 0));
+                BarcodeService::deletePurchaseItemBarcodes($db, (int)$companyId, (int)$id);
                 $db->execute(
                     "DELETE FROM `purchase_items` 
                      WHERE `company_id` = :comp_id AND `purchase_id` = :id",

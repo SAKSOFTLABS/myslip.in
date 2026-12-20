@@ -1,6 +1,8 @@
 <?php
 $entryNumber = $entry['entry_number'] ?? 'OPN-ENTRY';
 $entryDate = !empty($entry['entry_date']) ? date('d M Y', strtotime($entry['entry_date'])) : date('d M Y');
+$__osCompanyId = (int)(\App\Core\Session::getCompanyId() ?? 0);
+$__osCanPrintBarcode = $__osCompanyId > 0 && \App\Services\GlobalSettingsService::isBarcodeEnabled($__osCompanyId) && can('barcode.print');
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4 d-print-none">
@@ -17,6 +19,11 @@ $entryDate = !empty($entry['entry_date']) ? date('d M Y', strtotime($entry['entr
         <button type="button" class="btn btn-outline-dark btn-sm" onclick="window.print()">
             <i class="bi bi-printer me-1"></i> Print Voucher
         </button>
+        <?php if ($__osCanPrintBarcode): ?>
+        <button type="button" class="btn btn-dark btn-sm fw-semibold" onclick="openSavedOpeningStockBarcodes()">
+            <i class="bi bi-upc-scan me-1"></i> Print Barcode
+        </button>
+        <?php endif; ?>
         <a href="<?= url('/settings/opening-stock/edit/' . $entry['id']) ?>" class="btn btn-outline-success btn-sm">
             <i class="bi bi-pencil me-1"></i> Edit Entry
         </a>
@@ -164,4 +171,36 @@ function confirmDeleteOpeningStock(id, entryNumber) {
     document.getElementById('deleteOpeningStockForm').action = '<?= url('/settings/opening-stock/delete/') ?>' + id;
     new bootstrap.Modal(document.getElementById('deleteOpeningStockModal')).show();
 }
+<?php if ($__osCanPrintBarcode):
+    $__db = \App\Core\Database::getInstance();
+    $__osBcItems = [];
+    foreach (($entry['items'] ?? []) as $__oi) {
+        $__itRow = $__db->fetchOne(
+            "SELECT `code`, `barcode`, `selling_rate`, `mrp`, `gst_rate` FROM `items` WHERE `id` = :id AND `company_id` = :cid LIMIT 1",
+            ['id' => (int)$__oi['item_id'], 'cid' => $__osCompanyId]
+        ) ?: [];
+        $__osBcItems[] = [
+            'item_id' => (int)$__oi['item_id'],
+            'name' => (string)($__oi['item_name'] ?? 'Item'),
+            'code' => (string)($__itRow['code'] ?? $__oi['item_code'] ?? ''),
+            'barcode' => trim((string)($__itRow['barcode'] ?? $__oi['item_barcode'] ?? '')),
+            'quantity' => (float)($__oi['quantity'] ?? 1),
+            'copies' => max(1, (int)round((float)($__oi['quantity'] ?? 1))),
+            'purchase_rate' => (float)($__oi['rate'] ?? 0),
+            'selling_rate' => (float)($__itRow['selling_rate'] ?? 0),
+            'mrp' => (float)($__itRow['mrp'] ?? 0),
+            'gst_rate' => (float)($__itRow['gst_rate'] ?? 0),
+        ];
+    }
+?>
+function openSavedOpeningStockBarcodes() {
+    const items = <?= json_encode($__osBcItems) ?>;
+    if (typeof window.openBarcodePrintModal === 'function') {
+        window.openBarcodePrintModal(items, { title: 'Print Barcodes — <?= e($entryNumber) ?>' });
+    }
+}
+<?php endif; ?>
 </script>
+<?php if ($__osCanPrintBarcode): ?>
+<?php require dirname(__DIR__, 2) . '/partials/barcode_print_modal.php'; ?>
+<?php endif; ?>

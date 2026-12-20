@@ -25,6 +25,7 @@ class NumberingEngine
         'payment'         => ['table' => 'payments',              'column' => 'payment_number'],
         'journal'         => ['table' => 'journals',              'column' => 'journal_number'],
         'opening_stock'   => ['table' => 'opening_stock_entries', 'column' => 'entry_number'],
+        'pre_order'       => ['table' => 'pre_orders',            'column' => 'voucher_number'],
     ];
 
     /**

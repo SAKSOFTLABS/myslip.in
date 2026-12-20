@@ -11,6 +11,8 @@ use App\Models\InvoiceSetting;
 use App\Models\CompanyBillSetting;
 use App\Models\BillTemplate;
 use App\Services\BillTemplateEngine;
+use App\Services\CustomInvoiceDesignService;
+use App\Services\CustomInvoiceRendererService;
 use App\Services\WhatsAppTemplateEngine;
 
 class InvoicePrintController extends Controller
@@ -62,6 +64,54 @@ class InvoicePrintController extends Controller
         // Check if specific template_key or format is requested
         $templateKey = $this->request->input('template_key');
         $format = $this->request->input('format');
+        $customDesignIdReq = (int)$this->request->input('custom_design_id', 0);
+
+        $token = substr(hash('sha256', $sale['id'] . $sale['invoice_number'] . ($sale['created_at'] ?? 'myslip')), 0, 16);
+        $publicInvoiceUrl = full_url('/invoices/view/' . $sale['id'] . '?token=' . $token);
+        $whatsappMessage = WhatsAppTemplateEngine::renderForInvoice(
+            $settings['whatsapp_message_template'] ?? null,
+            $sale,
+            $company,
+            $publicInvoiceUrl
+        );
+
+        // If no explicit legacy template_key/format override is requested, check for an active Custom Drag & Drop Design
+        $activeCustom = null;
+        if ($customDesignIdReq > 0) {
+            $activeCustom = CustomInvoiceDesignService::findById((int)$companyId, $customDesignIdReq);
+        } elseif (!$templateKey && !$format) {
+            $activeCustom = CustomInvoiceDesignService::getActiveForDocument((int)$companyId, 'sales_invoice');
+        }
+
+        if ($activeCustom && !empty($activeCustom['design'])) {
+            $customerRow = !empty($sale['customer_id']) ? ($this->customerModel->find((int)$sale['customer_id']) ?: null) : null;
+            $ctx = CustomInvoiceRendererService::buildDataContext(
+                $company ?: [],
+                $sale,
+                $settings ?: [],
+                $customerRow,
+                'sales_invoice',
+                $publicInvoiceUrl
+            );
+            $renderedHtml = CustomInvoiceRendererService::renderHtml($activeCustom['design'], $ctx, false);
+
+            $this->view('invoices.templates.custom_design', [
+                'pageTitle' => 'Invoice ' . $sale['invoice_number'],
+                'sale' => $sale,
+                'company' => $company,
+                'settings' => $settings,
+                'format' => !empty($activeCustom['is_thermal']) ? 'thermal' : strtolower((string)$activeCustom['paper_format']),
+                'customDesign' => $activeCustom['design'],
+                'customRenderedHtml' => $renderedHtml,
+                'documentType' => 'sales_invoice',
+                'isPreview' => false,
+                'isPublicView' => false,
+                'customerMobile' => $sale['customer_mobile'] ?? '',
+                'publicInvoiceUrl' => $publicInvoiceUrl,
+                'whatsappMessage' => $whatsappMessage
+            ], 'print');
+            return;
+        }
 
         if (!$templateKey) {
             if ($format) {
@@ -90,15 +140,6 @@ class InvoicePrintController extends Controller
         }
 
         $viewFile = BillTemplateEngine::getViewPath($templateKey);
-
-        $token = substr(hash('sha256', $sale['id'] . $sale['invoice_number'] . ($sale['created_at'] ?? 'myslip')), 0, 16);
-        $publicInvoiceUrl = full_url('/invoices/view/' . $sale['id'] . '?token=' . $token);
-        $whatsappMessage = WhatsAppTemplateEngine::renderForInvoice(
-            $settings['whatsapp_message_template'] ?? null,
-            $sale,
-            $company,
-            $publicInvoiceUrl
-        );
 
         $this->view($viewFile, [
             'pageTitle' => 'Invoice ' . $sale['invoice_number'],
@@ -139,6 +180,37 @@ class InvoicePrintController extends Controller
         $companyId = (int)$sale['company_id'];
         $company = $this->companyModel->find($companyId);
         $settings = $this->invoiceSettingModel->getSettingsForCompany($companyId);
+
+        // Check for active Custom Drag & Drop Invoice Design first (for public guest view parity)
+        $activeCustom = CustomInvoiceDesignService::getActiveForDocument($companyId, 'sales_invoice');
+        if ($activeCustom && !empty($activeCustom['design'])) {
+            $publicUrl = full_url('/invoices/view/' . $sale['id'] . '?token=' . $providedToken);
+            $ctx = CustomInvoiceRendererService::buildDataContext(
+                $company ?: [],
+                $sale,
+                $settings ?: [],
+                null,
+                'sales_invoice',
+                $publicUrl
+            );
+            $renderedHtml = CustomInvoiceRendererService::renderHtml($activeCustom['design'], $ctx, false);
+
+            $this->view('invoices.templates.custom_design', [
+                'pageTitle' => 'Invoice ' . $sale['invoice_number'],
+                'sale' => $sale,
+                'company' => $company,
+                'settings' => $settings,
+                'format' => !empty($activeCustom['is_thermal']) ? 'thermal' : strtolower((string)$activeCustom['paper_format']),
+                'customDesign' => $activeCustom['design'],
+                'customRenderedHtml' => $renderedHtml,
+                'documentType' => 'sales_invoice',
+                'isPreview' => false,
+                'isPublicView' => true,
+                'customerMobile' => $sale['customer_mobile'] ?? '',
+                'publicInvoiceUrl' => $publicUrl
+            ], 'print');
+            return;
+        }
 
         // Read company's active bill design setting
         $templateKey = 'classic-gst';

@@ -116,6 +116,29 @@ Router::post('/sales/cancel/{id}', 'SalesController@cancel', $perm('sales.cancel
 
 // Purchase Bills
 Router::get('/purchases', 'PurchaseController@index', $perm('purchases.view'));
+
+// Pre-Order Management (Gated by Global Settings -> Enable Pre-Order + RBAC)
+Router::get('/pre-orders', 'PreOrderController@index', $perm('pre_order.view'));
+Router::get('/pre-orders/create', 'PreOrderController@create', $perm('pre_order.create'));
+Router::post('/pre-orders/store', 'PreOrderController@store', $perm('pre_order.create'));
+Router::get('/pre-orders/view/{id}', 'PreOrderController@show', $perm('pre_order.view'));
+Router::get('/pre-orders/edit/{id}', 'PreOrderController@edit', $perm('pre_order.edit'));
+Router::post('/pre-orders/update/{id}', 'PreOrderController@update', $perm('pre_order.edit'));
+Router::post('/pre-orders/cancel/{id}', 'PreOrderController@cancel', $perm('pre_order.cancel'));
+Router::post('/pre-orders/{id}/bookings/store', 'PreOrderController@addBooking', $perm('pre_order.add_booking'));
+Router::post('/pre-orders/bookings/update/{id}', 'PreOrderController@updateBooking', $perm('pre_order.add_booking'));
+Router::post('/pre-orders/bookings/cancel/{id}', 'PreOrderController@cancelBooking', $perm('pre_order.cancel_booking'));
+Router::get('/pre-orders/bookings/{id}', 'PreOrderController@bookingShow', $perm('pre_order.view'));
+Router::post('/pre-orders/bookings/{id}/payments', 'PreOrderController@recordPayment', $perm('pre_order.record_payment'));
+Router::post('/pre-orders/payments/reverse/{id}', 'PreOrderController@reversePayment', $perm('pre_order.record_payment'));
+Router::post('/pre-orders/{id}/allocate', 'PreOrderController@allocateStock', $perm('pre_order.allocate_stock'));
+Router::post('/pre-orders/{id}/generate-drafts', 'PreOrderController@generateDrafts', $perm('pre_order.generate_draft'));
+Router::post('/pre-orders/customers/{customerId}/generate-draft', 'PreOrderController@generateCustomerDraft', $perm('pre_order.generate_draft'));
+Router::get('/pre-orders/drafts', 'PreOrderController@draftsIndex', $perm('pre_order.view'));
+Router::get('/pre-orders/drafts/{id}', 'PreOrderController@draftShow', $perm('pre_order.view'));
+Router::post('/pre-orders/drafts/{id}/finalise', 'PreOrderController@draftFinalise', $perm('sales.create'));
+Router::post('/pre-orders/drafts/{id}/cancel', 'PreOrderController@draftCancel', $perm('pre_order.generate_draft'));
+Router::get('/pre-orders/reports', 'PreOrderController@reports', $perm('pre_order.view_reports'));
 Router::get('/purchases/create', 'PurchaseController@create', $perm('purchases.create'));
 Router::post('/purchases/store', 'PurchaseController@store', $perm('purchases.create'));
 Router::get('/purchases/view/{id}', 'PurchaseController@viewBill', $perm('purchases.view'));
@@ -234,6 +257,19 @@ Router::get('/settings/bill-designs', 'BillDesignController@gallery', $perm('set
 Router::get('/settings/bill-designs/preview/{id}', 'BillDesignController@preview', $perm('settings.manage_bill_designs'));
 Router::post('/settings/bill-designs/activate/{id}', 'BillDesignController@activate', $perm('settings.manage_bill_designs'));
 
+// Custom Drag & Drop Invoice Designer & Portable .myslipdesign Import / Export
+Router::get('/settings/bill-designs/designer', 'CustomBillDesignController@designer', $permAny(['settings.manage_bill_designs', 'settings.manage']));
+Router::post('/settings/bill-designs/custom/save', 'CustomBillDesignController@save', $permAny(['settings.manage_bill_designs', 'settings.manage']));
+Router::post('/settings/bill-designs/custom/activate/{id}', 'CustomBillDesignController@activate', $permAny(['settings.manage_bill_designs', 'settings.manage']));
+Router::post('/settings/bill-designs/custom/deactivate', 'CustomBillDesignController@deactivate', $permAny(['settings.manage_bill_designs', 'settings.manage']));
+Router::post('/settings/bill-designs/custom/duplicate/{id}', 'CustomBillDesignController@duplicate', $permAny(['settings.manage_bill_designs', 'settings.manage']));
+Router::post('/settings/bill-designs/custom/delete/{id}', 'CustomBillDesignController@delete', $permAny(['settings.manage_bill_designs', 'settings.manage']));
+Router::get('/settings/bill-designs/custom/export/{id}', 'CustomBillDesignController@export', $permAny(['settings.manage_bill_designs', 'settings.manage']));
+Router::post('/settings/bill-designs/custom/import/preview', 'CustomBillDesignController@importPreview', $permAny(['settings.manage_bill_designs', 'settings.manage']));
+Router::post('/settings/bill-designs/custom/import/confirm', 'CustomBillDesignController@importConfirm', $permAny(['settings.manage_bill_designs', 'settings.manage']));
+Router::get('/settings/bill-designs/custom/preview/{id}', 'CustomBillDesignController@preview', $permAny(['settings.manage_bill_designs', 'settings.manage']));
+Router::post('/settings/bill-designs/custom/preview-draft', 'CustomBillDesignController@previewDraft', $permAny(['settings.manage_bill_designs', 'settings.manage']));
+
 // Bill Designs Tenant APIs
 Router::get('/api/bill-designs', 'BillDesignApiController@index', $perm('settings.manage_bill_designs'));
 Router::get('/api/bill-designs/{id}', 'BillDesignApiController@show', $perm('settings.manage_bill_designs'));
@@ -252,6 +288,20 @@ Router::get('/settings/global', 'SettingsController@globalSettings', $perm('sett
 Router::post('/settings/global/update', 'SettingsController@updateGlobalSettings', $perm('settings.manage'));
 Router::post('/settings/global/voucher-prefix', 'SettingsController@saveVoucherPrefixConfig', $perm('settings.manage'));
 Router::post('/settings/global/sale-price-config', 'SettingsController@saveSalePriceConfig', $perm('settings.manage'));
+
+// Premium Barcode Management, Printer Configuration, Visual Designer & Print Engine
+Router::get('/settings/barcode/config', 'BarcodeController@getConfig', $permAny(['barcode.view_config', 'barcode.manage_config', 'settings.manage']));
+Router::post('/settings/barcode/config', 'BarcodeController@saveConfig', $permAny(['barcode.manage_config', 'settings.manage']));
+Router::post('/settings/barcode/printer-config', 'BarcodeController@savePrinterConfig', $permAny(['barcode.manage_config', 'settings.manage']));
+Router::post('/settings/barcode/printer-config/reset', 'BarcodeController@resetPrinterConfig', $permAny(['barcode.manage_config', 'settings.manage']));
+Router::get('/settings/barcode/designer', 'BarcodeController@designer', $permAny(['barcode.design', 'barcode.manage_config', 'settings.manage']));
+Router::post('/settings/barcode/templates/save', 'BarcodeController@saveTemplate', $permAny(['barcode.design', 'barcode.manage_config', 'settings.manage']));
+Router::post('/settings/barcode/templates/duplicate', 'BarcodeController@duplicateTemplate', $permAny(['barcode.design', 'barcode.manage_config', 'settings.manage']));
+Router::post('/settings/barcode/templates/default', 'BarcodeController@setDefaultTemplate', $permAny(['barcode.design', 'barcode.manage_config', 'settings.manage']));
+Router::post('/settings/barcode/templates/delete', 'BarcodeController@deleteTemplate', $permAny(['barcode.design', 'barcode.manage_config', 'settings.manage']));
+Router::post('/barcode/assign-item', 'BarcodeController@assignItemBarcode', $permAny(['barcode.generate', 'items.edit', 'settings.manage']));
+Router::post('/barcode/print', 'BarcodeController@printLabels', $permAny(['barcode.print', 'settings.manage']));
+Router::get('/barcode/print-test', 'BarcodeController@printTest', $permAny(['barcode.print', 'barcode.design', 'barcode.manage_config', 'settings.manage']));
 Router::get('/settings/opening-stock', 'SettingsController@openingStock', $perm('items.adjust_stock'));
 Router::get('/settings/opening-stock/create', 'SettingsController@openingStockCreate', $perm('items.adjust_stock'));
 Router::post('/settings/opening-stock/store', 'SettingsController@saveOpeningStock', $perm('items.adjust_stock'));

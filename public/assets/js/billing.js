@@ -692,6 +692,86 @@ function initAccountSearch(config) {
 }
 
 /**
+ * Per-Row Auto Barcode Helpers (Purchase Entry when Enable Barcode + Allow Duplicate Barcodes are enabled)
+ */
+function isPurchaseAutoRowBarcodeActive() {
+    return window.IS_PURCHASE === true && window.PURCHASE_AUTO_ROW_BARCODE === true;
+}
+
+function formatPurchaseRowBarcode(seqNum) {
+    const cfg = window.BARCODE_SEQ_CONFIG || {};
+    const prefix = (cfg.usePrefix && cfg.prefix) ? String(cfg.prefix).trim() : '';
+    return prefix + String(Math.max(1, parseInt(seqNum, 10) || 1));
+}
+
+function getUsedPurchaseRowBarcodes(excludeRowId = null) {
+    const used = new Set();
+    document.querySelectorAll('#billingItemsBody tr.billing-row').forEach(r => {
+        if (excludeRowId && r.id === `row_${excludeRowId}`) return;
+        const val = (r.querySelector('.item-barcode-input')?.value || '').trim();
+        if (val) used.add(val.toLowerCase());
+    });
+    return used;
+}
+
+function allocateNextPurchaseRowBarcode(excludeRowId = null) {
+    const cfg = window.BARCODE_SEQ_CONFIG || {};
+    let seq = Math.max(1, parseInt(cfg.nextNumber || 1000, 10) || 1000);
+    const used = getUsedPurchaseRowBarcodes(excludeRowId);
+    let candidate = formatPurchaseRowBarcode(seq);
+    let guard = 0;
+    while (used.has(candidate.toLowerCase()) && guard < 10000) {
+        seq++;
+        candidate = formatPurchaseRowBarcode(seq);
+        guard++;
+    }
+    return candidate;
+}
+
+function resequenceUnsavedPurchaseRowBarcodes() {
+    if (!isPurchaseAutoRowBarcodeActive()) return;
+    const cfg = window.BARCODE_SEQ_CONFIG || {};
+    let seq = Math.max(1, parseInt(cfg.nextNumber || 1000, 10) || 1000);
+
+    // Collect fixed (saved or manually edited) barcodes first so auto rows never collide with them
+    const fixed = new Set();
+    const rows = Array.from(document.querySelectorAll('#billingItemsBody tr.billing-row'));
+    rows.forEach(r => {
+        const isAuto = r.dataset.barcodeAuto === '1' && r.dataset.barcodeSaved !== '1' && r.dataset.barcodeManual !== '1';
+        if (!isAuto) {
+            const v = (r.querySelector('.item-barcode-input')?.value || '').trim();
+            if (v) fixed.add(v.toLowerCase());
+        }
+    });
+
+    rows.forEach(r => {
+        const itemId = (r.querySelector('.item-id-input')?.value || '').trim();
+        const isAuto = r.dataset.barcodeAuto === '1' && r.dataset.barcodeSaved !== '1' && r.dataset.barcodeManual !== '1';
+        if (!itemId || !isAuto) return;
+        let candidate = formatPurchaseRowBarcode(seq);
+        let guard = 0;
+        while (fixed.has(candidate.toLowerCase()) && guard < 10000) {
+            seq++;
+            candidate = formatPurchaseRowBarcode(seq);
+            guard++;
+        }
+        const bcInput = r.querySelector('.item-barcode-input');
+        if (bcInput) bcInput.value = candidate;
+        fixed.add(candidate.toLowerCase());
+        seq++;
+    });
+}
+
+function onPurchaseRowBarcodeManualInput(inputEl) {
+    const row = inputEl ? inputEl.closest('tr.billing-row') : null;
+    if (!row) return;
+    row.dataset.barcodeAuto = '0';
+    row.dataset.barcodeManual = '1';
+    const autoFlag = row.querySelector('.item-barcode-auto');
+    if (autoFlag) autoFlag.value = '0';
+}
+
+/**
  * Add a dynamic item billing row with Type & Select
  */
 function addBillingRow(itemData = null, options = null) {
@@ -709,6 +789,7 @@ function addBillingRow(itemData = null, options = null) {
     const isItemDiscountPct = (window.ENABLE_ITEM_DISCOUNT_PERCENT !== false);
     const showSetSalePriceBtn = (window.IS_PURCHASE === true && window.ENABLE_SET_SALE_PRICE_IN_PURCHASE === true && window.SET_SALE_PRICE_MODE !== 'grid');
     const showSetSalePriceGrid = (window.IS_PURCHASE === true && window.ENABLE_SET_SALE_PRICE_IN_PURCHASE === true && window.SET_SALE_PRICE_MODE === 'grid');
+    const showPurchaseBarcodeCol = isPurchaseAutoRowBarcodeActive();
     const canEditSalePrice = (window.CAN_EDIT_ITEM_PRICE !== false);
     const defaultDiscSource = (!isItemDiscountPct && isItemDiscount) ? 'amount' : 'percent';
     row.dataset.discSource = defaultDiscSource;
@@ -719,7 +800,7 @@ function addBillingRow(itemData = null, options = null) {
         <td class="position-relative item-cell">
             <input type="hidden" name="items[${itemRowCount}][item_id]" class="item-select item-id-input" value="">
             <input type="hidden" name="items[${itemRowCount}][item_name]" class="item-name-input" value="">
-            <input type="hidden" name="items[${itemRowCount}][barcode]" class="item-barcode-input" value="">
+            ${showPurchaseBarcodeCol ? '' : `<input type="hidden" name="items[${itemRowCount}][barcode]" class="item-barcode-input" value="">`}
 
             <div class="input-group input-group-sm">
                 <input type="text" 
@@ -739,6 +820,11 @@ function addBillingRow(itemData = null, options = null) {
             </div>
             <div class="item-dropdown-menu shadow-lg rounded-2 border d-none" id="itemDropdown_${itemRowCount}"></div>
         </td>
+        ${showPurchaseBarcodeCol ? `
+        <td>
+            <input type="text" name="items[${itemRowCount}][barcode]" class="form-control form-control-sm text-center font-monospace fw-semibold text-primary item-barcode-input" data-enter-skip="true" placeholder="Auto" value="" oninput="onPurchaseRowBarcodeManualInput(this)" title="Auto-generated unique barcode for this row (click to customize)">
+            <input type="hidden" name="items[${itemRowCount}][barcode_auto]" class="item-barcode-auto" value="0">
+        </td>` : ''}
         ${isGst ? `
         <td>
             <input type="text" name="items[${itemRowCount}][hsn_sac]" class="form-control form-control-sm text-center item-hsn" placeholder="HSN/SAC">
@@ -1116,7 +1202,19 @@ function selectRowItem(rowId, itemId) {
 
     row.querySelector('.item-id-input').value = item.id;
     row.querySelector('.item-name-input').value = item.name;
-    row.querySelector('.item-barcode-input').value = item.barcode || '';
+    const bcInput = row.querySelector('.item-barcode-input');
+    if (isPurchaseAutoRowBarcodeActive()) {
+        if (row.dataset.barcodeSaved !== '1' && row.dataset.barcodeManual !== '1') {
+            if (!bcInput.value.trim()) {
+                bcInput.value = allocateNextPurchaseRowBarcode(rowId);
+            }
+            row.dataset.barcodeAuto = '1';
+            const autoFlag = row.querySelector('.item-barcode-auto');
+            if (autoFlag) autoFlag.value = '1';
+        }
+    } else if (bcInput) {
+        bcInput.value = item.barcode || '';
+    }
 
     const searchInput = row.querySelector('.item-search-input');
     searchInput.value = item.name;
@@ -1184,6 +1282,12 @@ function clearItemRowSelection(rowId) {
     row.querySelector('.item-id-input').value = '';
     row.querySelector('.item-name-input').value = '';
     row.querySelector('.item-barcode-input').value = '';
+    row.dataset.barcodeAuto = '0';
+    row.dataset.barcodeManual = '0';
+    row.dataset.barcodeSaved = '0';
+    const autoFlagClear = row.querySelector('.item-barcode-auto');
+    if (autoFlagClear) autoFlagClear.value = '0';
+    resequenceUnsavedPurchaseRowBarcodes();
 
     const searchInput = row.querySelector('.item-search-input');
     searchInput.value = '';
@@ -1245,11 +1349,16 @@ function clearItemRowSelection(rowId) {
 
 function populateRowWithItem(rowId, itemData) {
     if (!itemData) return;
+    const row = document.getElementById(`row_${rowId}`);
+    if (row && itemData.barcode) {
+        row.dataset.barcodeSaved = '1';
+        row.dataset.barcodeAuto = '0';
+        row.dataset.barcodeManual = '0';
+    }
     const itemId = itemData.item_id || itemData.id;
     if (itemId) {
         selectRowItem(rowId, itemId);
     }
-    const row = document.getElementById(`row_${rowId}`);
     if (!row) return;
 
     if (itemId && row.querySelector('.item-id-input')) {
@@ -1262,6 +1371,11 @@ function populateRowWithItem(rowId, itemData) {
     }
     if (itemData.barcode && row.querySelector('.item-barcode-input')) {
         row.querySelector('.item-barcode-input').value = itemData.barcode;
+        row.dataset.barcodeSaved = '1';
+        row.dataset.barcodeAuto = '0';
+        row.dataset.barcodeManual = '0';
+        const autoFlagPop = row.querySelector('.item-barcode-auto');
+        if (autoFlagPop) autoFlagPop.value = '0';
     }
     if (itemData.hsn_sac !== undefined && row.querySelector('.item-hsn')) {
         row.querySelector('.item-hsn').value = itemData.hsn_sac || '';
@@ -1421,6 +1535,7 @@ function removeBillingRow(rowId) {
     if (row) {
         row.remove();
         updateRowIndices();
+        resequenceUnsavedPurchaseRowBarcodes();
         calculateBillingTotals();
     }
 }
@@ -1788,7 +1903,41 @@ function handleBarcodeScan(barcode) {
         }
     }
 
-    showToast(`No item found matching barcode [${barcode}]`, 'warning');
+    // Fallback to server lookup (resolves per-row Purchase auto-generated barcodes stored in item_barcodes)
+    const lookupBase = (window.APP_URL || '').replace(/\/$/, '');
+    fetch(`${lookupBase}/items/barcode/${encodeURIComponent(barcode)}`, {
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+    })
+    .then(r => r.json())
+    .then(res => {
+        if (res && res.success && res.item) {
+            const matched = res.item;
+            if (Array.isArray(window.AVAILABLE_ITEMS) && !window.AVAILABLE_ITEMS.find(i => parseInt(i.id, 10) === parseInt(matched.id, 10))) {
+                window.AVAILABLE_ITEMS.push(matched);
+            }
+            addBillingRow();
+            const newRow = document.querySelector('#billingItemsBody tr:last-child');
+            const rowId = parseInt(newRow.id.replace('row_', ''));
+            selectRowItem(rowId, matched.id);
+            // Apply matched batch barcode & batch rate if present
+            const bcEl = newRow.querySelector('.item-barcode-input');
+            if (bcEl && !isPurchaseAutoRowBarcodeActive()) {
+                bcEl.value = matched.barcode || barcode;
+            }
+            const rateEl = newRow.querySelector('.item-rate');
+            const batchRate = window.IS_PURCHASE === true ? parseFloat(matched.purchase_rate || 0) : parseFloat(matched.selling_rate || 0);
+            if (rateEl && batchRate > 0) {
+                rateEl.value = batchRate.toFixed(2);
+                calculateBillingTotals();
+            }
+            showToast(`Added: ${matched.name} [${barcode}]`, 'success');
+        } else {
+            showToast(`No item found matching barcode [${barcode}]`, 'warning');
+        }
+    })
+    .catch(() => {
+        showToast(`No item found matching barcode [${barcode}]`, 'warning');
+    });
 }
 
 // Global click to close item dropdowns

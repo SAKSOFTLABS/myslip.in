@@ -280,6 +280,22 @@ class PermissionService
             return true;
         }
 
+        // Auto-refresh stale session RBAC cache when checking newly added barcode.* or pre_order.* permissions for Company Admins
+        if (str_starts_with($permission, 'barcode.') && !empty($ctx['is_company_admin'])) {
+            BarcodeService::ensureSchemaAndPermissions();
+            $freshCtx = self::getContext($user, $companyId, true);
+            if (!empty($freshCtx['permissions'][$permission])) {
+                return true;
+            }
+        }
+        if (str_starts_with($permission, 'pre_order.') && !empty($ctx['is_company_admin'])) {
+            PreOrderService::ensureSchemaAndPermissions();
+            $freshCtx = self::getContext($user, $companyId, true);
+            if (!empty($freshCtx['permissions'][$permission])) {
+                return true;
+            }
+        }
+
         // Legacy `users.manage` grants sub-permissions under `users.*` if not explicitly denied
         if (str_starts_with($permission, 'users.') && $permission !== 'users.manage' && !empty($ctx['permissions']['users.manage'])) {
             // Verify it wasn't explicitly denied

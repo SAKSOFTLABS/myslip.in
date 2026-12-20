@@ -13,6 +13,7 @@ use App\Models\ItemGroup;
 use App\Models\AuditLog;
 use App\Models\OpeningStockEntry;
 use App\Services\GlobalSettingsService;
+use App\Services\BarcodeService;
 use App\Services\NumberingEngine;
 use App\Services\StockEngine;
 use App\Services\WhatsAppTemplateEngine;
@@ -44,6 +45,7 @@ class SettingsController extends Controller
         $companyId = (int)(Session::getCompanyId() ?? 0);
         $fyId = (int)(Session::getFinancialYearId() ?? 0);
         GlobalSettingsService::ensureNumberingSeriesSchema();
+        BarcodeService::ensureSchemaAndPermissions();
 
         $settings = GlobalSettingsService::getAll($companyId, true);
         $voucherTypes = GlobalSettingsService::getSupportedVoucherTypes();
@@ -55,6 +57,11 @@ class SettingsController extends Controller
                 : 1;
         }
 
+        $barcodeConfig = BarcodeService::getConfig($companyId);
+        $barcodePreview = BarcodeService::previewNextBarcode($companyId);
+        $barcodePrinterConfig = BarcodeService::getActivePrinterConfig($companyId);
+        $barcodeTemplates = BarcodeService::getTemplates($companyId);
+
         $this->view('settings.global', [
             'pageTitle' => 'Global Settings',
             'globalSettings' => $settings,
@@ -63,6 +70,11 @@ class SettingsController extends Controller
             'voucherPrefixConfig' => $voucherPrefixConfig,
             'voucherNextSequences' => $voucherNextSequences,
             'salePriceDisplayMode' => GlobalSettingsService::getSetSalePriceDisplayMode($companyId),
+            'barcodeConfig' => $barcodeConfig,
+            'barcodePreview' => $barcodePreview,
+            'barcodePrinterConfig' => $barcodePrinterConfig,
+            'barcodeTemplates' => $barcodeTemplates,
+            'barcodeLabelPresets' => BarcodeService::LABEL_PRESETS,
         ]);
     }
 

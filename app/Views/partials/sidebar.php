@@ -40,6 +40,7 @@ $isTransactionsActive = !$isReportsActive && (
     str_starts_with($path, '/purchases') ||
     str_starts_with($path, '/returns') ||
     str_starts_with($path, '/purchase-returns') ||
+    str_starts_with($path, '/pre-orders') ||
     str_starts_with($path, '/vouchers')
 );
 
@@ -51,7 +52,8 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
 
 // Dynamic permission-driven menu visibility (backed by strict server-side route enforcement)
 $showMasterMenu = can_any(['items.view', 'customers.view', 'vendors.view', 'accounts.view', 'items.manage_units']);
-$showTransactionsMenu = can_any(['sales.view', 'purchases.view', 'returns.view', 'returns.view_purchase', 'receipts.view', 'payments.view', 'journals.view']);
+$preOrderModuleEnabled = \App\Services\GlobalSettingsService::isPreOrderEnabled((int)(\App\Core\Session::getCompanyId() ?? 0));
+$showTransactionsMenu = can_any(['sales.view', 'purchases.view', 'returns.view', 'returns.view_purchase', 'receipts.view', 'payments.view', 'journals.view']) || ($preOrderModuleEnabled && can('pre_order.view'));
 $showSalesReportsMenu = can_any(['reports.view_sales', 'reports.view_profit', 'sales.view_profit_margin']);
 $showPurchaseReportsMenu = can('reports.view_purchases');
 $showAccountsReportsMenu = can_any(['reports.view_cash_book', 'reports.view_bank_book', 'reports.view_day_book', 'reports.view_ledger', 'reports.view_profit_loss', 'reports.view_trial_balance', 'reports.view_balance_sheet']);
@@ -417,6 +419,14 @@ $showSettingsMenu = can_any(['settings.manage', 'items.adjust_stock', 'settings.
                         <a href="<?= url('/purchases') ?>" class="submenu-link">
                             <i class="bi bi-bag-check submenu-icon"></i>
                             <span class="submenu-title">Purchase</span>
+                        </a>
+                    </li>
+                    <?php endif; ?>
+                    <?php if ($preOrderModuleEnabled && can('pre_order.view')): ?>
+                    <li class="submenu-item <?= (!$isReportsActive && str_starts_with($path, '/pre-orders')) ? 'active' : '' ?>">
+                        <a href="<?= url('/pre-orders') ?>" class="submenu-link">
+                            <i class="bi bi-calendar2-check submenu-icon text-info"></i>
+                            <span class="submenu-title">Pre-Orders</span>
                         </a>
                     </li>
                     <?php endif; ?>

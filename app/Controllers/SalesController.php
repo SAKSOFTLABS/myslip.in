@@ -200,7 +200,8 @@ class SalesController extends Controller
 
                     $itemRecord = $this->itemModel->find($itemId);
                     $itemName = $itemRecord ? $itemRecord['name'] : ($raw['item_name'] ?? 'Item');
-                    $barcode = $itemRecord ? $itemRecord['barcode'] : null;
+                    $submittedBc = trim((string)($raw['barcode'] ?? ''));
+                    $barcode = $submittedBc !== '' ? $submittedBc : ($itemRecord ? $itemRecord['barcode'] : null);
                     $hsnSac = $itemRecord ? $itemRecord['hsn_sac'] : null;
                     $unitName = $raw['unit_name'] ?? 'PCS';
                     $costRate = StockEngine::getItemCostRate($companyId, $itemId);
@@ -240,6 +241,9 @@ class SalesController extends Controller
                 if (empty($processedItems)) {
                     throw new Exception("Invoice must contain at least one valid line item.");
                 }
+
+                // Prevent ordinary Sales Entry from selling stock reserved for Pre-Orders
+                \App\Services\PreOrderService::validateOrdinarySaleStockAvailability((int)$companyId, $processedItems, isset($id) ? (int)$id : null);
 
                 $totalTax = round($cgstTotal + $sgstTotal + $igstTotal, 2);
                 $preRound = round($taxableTotal + $totalTax, 2);
@@ -663,7 +667,8 @@ class SalesController extends Controller
 
                     $itemRecord = $this->itemModel->find($itemId);
                     $itemName = $itemRecord ? $itemRecord['name'] : ($raw['item_name'] ?? 'Item');
-                    $barcode = $itemRecord ? $itemRecord['barcode'] : null;
+                    $submittedBc = trim((string)($raw['barcode'] ?? ''));
+                    $barcode = $submittedBc !== '' ? $submittedBc : ($itemRecord ? $itemRecord['barcode'] : null);
                     $hsnSac = $itemRecord ? $itemRecord['hsn_sac'] : null;
                     $unitName = $raw['unit_name'] ?? 'PCS';
                     $costRate = StockEngine::getItemCostRate($companyId, $itemId);
@@ -703,6 +708,9 @@ class SalesController extends Controller
                 if (empty($processedItems)) {
                     throw new Exception("Invoice must contain at least one valid line item.");
                 }
+
+                // Prevent ordinary Sales Entry from selling stock reserved for Pre-Orders
+                \App\Services\PreOrderService::validateOrdinarySaleStockAvailability((int)$companyId, $processedItems, isset($id) ? (int)$id : null);
 
                 $totalTax = round($cgstTotal + $sgstTotal + $igstTotal, 2);
                 $preRound = round($taxableTotal + $totalTax, 2);

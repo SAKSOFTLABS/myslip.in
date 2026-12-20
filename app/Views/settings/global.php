@@ -9,6 +9,14 @@ $salePriceFeatureEnabled = !empty($currentSettings[\App\Services\GlobalSettingsS
 $salePriceMode = isset($salePriceDisplayMode)
     ? (string)$salePriceDisplayMode
     : \App\Services\GlobalSettingsService::getSetSalePriceDisplayMode();
+$barcodeFeatureEnabled = !empty($currentSettings[\App\Services\GlobalSettingsService::KEY_ENABLE_BARCODE]);
+$bcCfg = $barcodeConfig ?? \App\Services\BarcodeService::DEFAULT_CONFIG;
+$bcPreview = $barcodePreview ?? ['barcode' => '1000', 'symbology' => 'CODE128', 'valid' => true, 'error' => null];
+$bcPrinter = $barcodePrinterConfig ?? \App\Services\BarcodeService::DEFAULT_PRINTER_CONFIG;
+$bcTemplates = $barcodeTemplates ?? [];
+$bcPresets = $barcodeLabelPresets ?? \App\Services\BarcodeService::LABEL_PRESETS;
+$canManageBarcode = can_any(['barcode.manage_config', 'settings.manage']);
+$canDesignBarcode = can_any(['barcode.design', 'barcode.manage_config', 'settings.manage']);
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -48,10 +56,12 @@ $salePriceMode = isset($salePriceDisplayMode)
                                         <span class="fw-semibold text-dark"><?= e($item['label']) ?></span>
                                     </label>
                                     <div class="d-flex align-items-center gap-3 flex-shrink-0">
-                                        <?php if ($configModalId): ?>
+                                        <?php if ($configModalId):
+                                            $hideWhenOff = !empty($item['configure_requires_enabled']) && !$isChecked;
+                                        ?>
                                             <button type="button"
                                                     id="btnConfigure_<?= e($key) ?>"
-                                                    class="btn btn-sm btn-outline-primary fw-semibold px-3"
+                                                    class="btn btn-sm btn-outline-primary fw-semibold px-3 <?= $hideWhenOff ? 'd-none' : '' ?>"
                                                     data-bs-toggle="modal"
                                                     data-bs-target="#<?= e($configModalId) ?>">
                                                 <i class="bi bi-gear me-1"></i> Configure
@@ -210,6 +220,564 @@ $salePriceMode = isset($salePriceDisplayMode)
         </div>
     </div>
 </div>
+
+<!-- Barcode Configuration Modal (Numbering, Printer Settings & Sticker Templates) -->
+<div class="modal fade" id="barcodeConfigModal" tabindex="-1" aria-labelledby="barcodeConfigModalLabel" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered modal-xl">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header bg-dark text-white py-3">
+                <h5 class="modal-title fw-bold fs-6" id="barcodeConfigModalLabel">
+                    <i class="bi bi-upc-scan text-warning me-2"></i> Barcode Configuration
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-0">
+                <ul class="nav nav-tabs px-3 pt-2 bg-light border-bottom" id="barcodeConfigTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active fw-semibold small" id="tab-bc-numbering" data-bs-toggle="tab" data-bs-target="#pane-bc-numbering" type="button" role="tab">
+                            <i class="bi bi-123 me-1"></i> Numbering &amp; Prefix
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link fw-semibold small" id="tab-bc-printer" data-bs-toggle="tab" data-bs-target="#pane-bc-printer" type="button" role="tab">
+                            <i class="bi bi-printer me-1"></i> Printer Settings
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link fw-semibold small" id="tab-bc-templates" data-bs-toggle="tab" data-bs-target="#pane-bc-templates" type="button" role="tab">
+                            <i class="bi bi-bounding-box me-1"></i> Sticker Designer &amp; Templates
+                        </button>
+                    </li>
+                </ul>
+
+                <div class="tab-content p-3">
+                    <!-- TAB 1: Numbering, Prefix & Duplicate Policy -->
+                    <div class="tab-pane fade show active" id="pane-bc-numbering" role="tabpanel">
+                        <form id="barcodeNumberingForm">
+                            <?= csrf_field() ?>
+                            <div id="bcNumberingAlert" class="alert alert-danger d-none py-2 small mb-3"></div>
+                            <div class="row g-3">
+                                <div class="col-lg-7">
+                                    <!-- A. Duplicate Barcode Settings -->
+                                    <div class="border rounded-3 p-3 mb-3 bg-white">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <div>
+                                                <div class="fw-bold small text-dark">Allow Duplicate Barcodes</div>
+                                                <div class="text-muted" style="font-size: 0.78rem;">When disabled, prevents assigning a barcode already used by another item in this company.</div>
+                                            </div>
+                                            <div class="form-check form-switch mb-0 ms-3">
+                                                <input class="form-check-input" type="checkbox" role="switch" id="bcAllowDuplicate" name="allow_duplicate" value="1" <?= !empty($bcCfg['allow_duplicate']) ? 'checked' : '' ?> style="width: 2.5rem; height: 1.3rem;">
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- B. Starting Number & Symbology -->
+                                    <div class="border rounded-3 p-3 mb-3 bg-white">
+                                        <div class="row g-3">
+                                            <div class="col-md-6">
+                                                <label class="form-label fw-semibold small" for="bcStartingNumber">Barcode Starting Number</label>
+                                                <input type="number" class="form-control form-control-sm font-monospace" id="bcStartingNumber" name="starting_number" min="1" step="1" value="<?= (int)($bcCfg['starting_number'] ?? 1000) ?>" required>
+                                                <div class="form-text" style="font-size: 0.74rem;">
+                                                    Current next sequence: <strong class="font-monospace" id="bcCurrentNextSeq"><?= (int)($bcCfg['next_number'] ?? ($bcCfg['starting_number'] ?? 1000)) ?></strong>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label fw-semibold small" for="bcSymbology">Barcode Symbology</label>
+                                                <select class="form-select form-select-sm" id="bcSymbology" name="symbology">
+                                                    <?php $curSym = strtoupper((string)($bcCfg['symbology'] ?? 'CODE128')); ?>
+                                                    <option value="CODE128" <?= $curSym === 'CODE128' ? 'selected' : '' ?>>Code 128 (Default — Alphanumeric)</option>
+                                                    <option value="CODE39" <?= $curSym === 'CODE39' ? 'selected' : '' ?>>Code 39 (0-9, A-Z)</option>
+                                                    <option value="EAN13" <?= $curSym === 'EAN13' ? 'selected' : '' ?>>EAN-13 (12/13 Digits)</option>
+                                                    <option value="EAN8" <?= $curSym === 'EAN8' ? 'selected' : '' ?>>EAN-8 (7/8 Digits)</option>
+                                                    <option value="UPCA" <?= $curSym === 'UPCA' ? 'selected' : '' ?>>UPC-A (11/12 Digits)</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div class="form-check mt-2">
+                                            <input class="form-check-input" type="checkbox" id="bcResetSequence" name="reset_sequence" value="1">
+                                            <label class="form-check-label small text-muted" for="bcResetSequence">
+                                                Explicitly reset next sequence to Starting Number (existing item barcodes are never changed)
+                                            </label>
+                                        </div>
+                                    </div>
+
+                                    <!-- C. Prefix Settings -->
+                                    <div class="border rounded-3 p-3 bg-white">
+                                        <div class="d-flex justify-content-between align-items-center mb-2">
+                                            <div>
+                                                <div class="fw-bold small text-dark">Use Barcode Prefix</div>
+                                                <div class="text-muted" style="font-size: 0.78rem;">Prepend a custom prefix (e.g. MSP → MSP1000). Existing barcodes remain untouched.</div>
+                                            </div>
+                                            <div class="form-check form-switch mb-0 ms-3">
+                                                <input class="form-check-input" type="checkbox" role="switch" id="bcUsePrefix" name="use_prefix" value="1" <?= !empty($bcCfg['use_prefix']) ? 'checked' : '' ?> style="width: 2.5rem; height: 1.3rem;">
+                                            </div>
+                                        </div>
+                                        <div id="bcPrefixRow" class="<?= !empty($bcCfg['use_prefix']) ? '' : 'd-none' ?> mt-2">
+                                            <label class="form-label fw-semibold small" for="bcPrefixInput">Barcode Prefix</label>
+                                            <input type="text" class="form-control form-control-sm text-uppercase font-monospace" id="bcPrefixInput" name="prefix" maxlength="20" placeholder="e.g. MSP" value="<?= e($bcCfg['prefix'] ?? '') ?>">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Live Barcode Preview -->
+                                <div class="col-lg-5">
+                                    <div class="border rounded-3 p-3 bg-light h-100 d-flex flex-column justify-content-between">
+                                        <div>
+                                            <div class="fw-bold small text-uppercase text-muted mb-2">Live Barcode Preview</div>
+                                            <div class="bg-white border rounded-3 p-3 text-center">
+                                                <div id="bcLiveSvgBox" style="height: 68px; max-width: 260px; margin: 0 auto;"></div>
+                                                <div class="font-monospace fw-bold fs-5 mt-2 text-dark" id="bcLiveTextPreview"><?= e($bcPreview['barcode'] ?? '1000') ?></div>
+                                                <div class="small text-danger mt-1 d-none" id="bcLiveErrorPreview"></div>
+                                            </div>
+                                            <div class="small text-muted mt-3">
+                                                <div><i class="bi bi-shield-check text-success me-1"></i> Atomic server-side sequence prevents duplicates under concurrent billing.</div>
+                                                <div class="mt-1"><i class="bi bi-lock text-primary me-1"></i> Scoped strictly to active company.</div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex justify-content-end gap-2 mt-3 pt-2 border-top">
+                                            <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Close</button>
+                                            <button type="submit" class="btn btn-sm btn-primary fw-bold px-4" id="btnSaveBcNumbering" <?= !$canManageBarcode ? 'disabled' : '' ?>>
+                                                <i class="bi bi-check2-circle me-1"></i> Save Numbering Settings
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- TAB 2: Barcode Printer Configuration -->
+                    <div class="tab-pane fade" id="pane-bc-printer" role="tabpanel">
+                        <form id="barcodePrinterForm">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="id" id="bpId" value="<?= (int)($bcPrinter['id'] ?? 0) ?>">
+                            <div id="bcPrinterAlert" class="alert alert-danger d-none py-2 small mb-3"></div>
+
+                            <div class="row g-3">
+                                <!-- Left: Printer Settings -->
+                                <div class="col-lg-6">
+                                    <div class="border rounded-3 p-3 bg-white h-100">
+                                        <h6 class="fw-bold small text-uppercase text-primary border-bottom pb-2 mb-3">
+                                            <i class="bi bi-printer me-1"></i> Printer Settings
+                                        </h6>
+
+                                        <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                                            <label class="form-check-label fw-semibold small" for="bpEnabled">Set Printer Configuration</label>
+                                            <div class="form-check form-switch mb-0">
+                                                <input class="form-check-input" type="checkbox" role="switch" id="bpEnabled" name="enabled" value="1" <?= !empty($bcPrinter['enabled']) ? 'checked' : '' ?>>
+                                            </div>
+                                        </div>
+
+                                        <div class="mb-2">
+                                            <label class="form-label fw-semibold small" for="bpName">Configuration Profile Name</label>
+                                            <input type="text" class="form-control form-control-sm" id="bpName" name="name" value="<?= e($bcPrinter['name'] ?? 'Default Barcode Printer') ?>" required>
+                                        </div>
+
+                                        <div class="mb-2">
+                                            <label class="form-label fw-semibold small" for="bpPrinterName">Printer Driver / Printer Name</label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="text" class="form-control" id="bpPrinterName" name="printer_name" list="bpPrinterList" placeholder="System Default / Select Printer..." value="<?= e($bcPrinter['printer_name'] ?? '') ?>">
+                                                <button type="button" class="btn btn-outline-secondary" id="btnDetectPrinters" title="Detect Local Printers (Desktop Edition)">
+                                                    <i class="bi bi-arrow-clockwise"></i>
+                                                </button>
+                                            </div>
+                                            <datalist id="bpPrinterList"></datalist>
+                                            <div class="form-text" style="font-size: 0.72rem;" id="bpPrinterHint">In Cloud/browser mode, select your printer in the OS print dialog. In Myslip - Electron, click refresh to detect local Windows printers.</div>
+                                        </div>
+
+                                        <div class="row g-2 mb-2">
+                                            <div class="col-6">
+                                                <label class="form-label fw-semibold small" for="bpStyle">Printing Style</label>
+                                                <select class="form-select form-select-sm" id="bpStyle" name="printing_style">
+                                                    <option value="browser" <?= ($bcPrinter['printing_style'] ?? 'browser') === 'browser' ? 'selected' : '' ?>>Browser / OS Print</option>
+                                                    <option value="windows" <?= ($bcPrinter['printing_style'] ?? '') === 'windows' ? 'selected' : '' ?>>Windows (Desktop)</option>
+                                                    <option value="pdf" <?= ($bcPrinter['printing_style'] ?? '') === 'pdf' ? 'selected' : '' ?>>PDF Output</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-6">
+                                                <label class="form-label fw-semibold small" for="bpPaperType">Select Paper Type</label>
+                                                <select class="form-select form-select-sm" id="bpPaperType" name="paper_type">
+                                                    <option value="continuous_roll" <?= ($bcPrinter['paper_type'] ?? 'continuous_roll') === 'continuous_roll' ? 'selected' : '' ?>>Continuous Roll</option>
+                                                    <option value="sheet_labels" <?= ($bcPrinter['paper_type'] ?? '') === 'sheet_labels' ? 'selected' : '' ?>>Sheet Labels (A4)</option>
+                                                    <option value="custom" <?= ($bcPrinter['paper_type'] ?? '') === 'custom' ? 'selected' : '' ?>>Custom</option>
+                                                </select>
+                                            </div>
+                                        </div>
+
+                                        <div class="row g-2">
+                                            <div class="col-6">
+                                                <label class="form-label fw-semibold small" for="bpLabelsPerRow">Number of Labels in One Row</label>
+                                                <input type="number" class="form-control form-control-sm text-end" id="bpLabelsPerRow" name="labels_per_row" min="1" max="12" value="<?= (int)($bcPrinter['labels_per_row'] ?? 2) ?>" required>
+                                            </div>
+                                            <div class="col-6">
+                                                <label class="form-label fw-semibold small" for="bpRowsPerPage">Number of Rows in One Page</label>
+                                                <input type="number" class="form-control form-control-sm text-end" id="bpRowsPerPage" name="rows_per_page" min="1" max="50" value="<?= (int)($bcPrinter['rows_per_page'] ?? 1) ?>" required>
+                                            </div>
+                                            <div class="col-6">
+                                                <label class="form-label fw-semibold small" for="bpTopMargin">Top Margin (mm)</label>
+                                                <input type="number" class="form-control form-control-sm text-end" id="bpTopMargin" name="top_margin_mm" step="0.001" min="0" value="<?= e((string)($bcPrinter['top_margin_mm'] ?? 0)) ?>">
+                                            </div>
+                                            <div class="col-6">
+                                                <label class="form-label fw-semibold small" for="bpLeftMargin">Left Margin (mm)</label>
+                                                <input type="number" class="form-control form-control-sm text-end" id="bpLeftMargin" name="left_margin_mm" step="0.001" min="0" value="<?= e((string)($bcPrinter['left_margin_mm'] ?? 0)) ?>">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Right: Label Physical Dimensions -->
+                                <div class="col-lg-6">
+                                    <div class="border rounded-3 p-3 bg-white h-100 d-flex flex-column justify-content-between">
+                                        <div>
+                                            <h6 class="fw-bold small text-uppercase text-success border-bottom pb-2 mb-3">
+                                                <i class="bi bi-aspect-ratio me-1"></i> Label Settings (mm)
+                                            </h6>
+
+                                            <div class="mb-3">
+                                                <label class="form-label fw-semibold small">Quick Size Preset</label>
+                                                <div class="d-flex flex-wrap gap-1">
+                                                    <?php foreach ($bcPresets as $pr): ?>
+                                                        <button type="button" class="btn btn-xs btn-outline-secondary bp-preset-btn"
+                                                                data-w="<?= $pr['width_mm'] ?>"
+                                                                data-h="<?= $pr['height_mm'] ?>"
+                                                                data-cols="<?= $pr['labels_per_row'] ?>"
+                                                                style="font-size: 0.74rem; padding: 2px 8px;">
+                                                            <?= e($pr['width_mm'] . '×' . $pr['height_mm'] . ' mm') ?>
+                                                        </button>
+                                                    <?php endforeach; ?>
+                                                </div>
+                                            </div>
+
+                                            <div class="row g-2 mb-3">
+                                                <div class="col-6">
+                                                    <label class="form-label fw-semibold small" for="bpLabelHeight">Label Height (mm)</label>
+                                                    <input type="number" class="form-control form-control-sm text-end fw-semibold" id="bpLabelHeight" name="label_height_mm" step="0.001" min="10" max="300" value="<?= e((string)($bcPrinter['label_height_mm'] ?? 25)) ?>" required>
+                                                </div>
+                                                <div class="col-6">
+                                                    <label class="form-label fw-semibold small" for="bpLabelWidth">Label Width (mm)</label>
+                                                    <input type="number" class="form-control form-control-sm text-end fw-semibold" id="bpLabelWidth" name="label_width_mm" step="0.001" min="10" max="300" value="<?= e((string)($bcPrinter['label_width_mm'] ?? 38)) ?>" required>
+                                                </div>
+                                                <div class="col-6">
+                                                    <label class="form-label fw-semibold small" for="bpHGap">Horizontal Gap Between Labels (mm)</label>
+                                                    <input type="number" class="form-control form-control-sm text-end" id="bpHGap" name="horizontal_gap_mm" step="0.001" min="0" max="50" value="<?= e((string)($bcPrinter['horizontal_gap_mm'] ?? 2)) ?>">
+                                                </div>
+                                                <div class="col-6">
+                                                    <label class="form-label fw-semibold small" for="bpVGap">Vertical Gap Between Labels (mm)</label>
+                                                    <input type="number" class="form-control form-control-sm text-end" id="bpVGap" name="vertical_gap_mm" step="0.001" min="0" max="50" value="<?= e((string)($bcPrinter['vertical_gap_mm'] ?? 2)) ?>">
+                                                </div>
+                                            </div>
+
+                                            <div class="p-2 px-3 rounded bg-light border small text-muted" id="bpTotalRollSummary">
+                                                Total Row Width: <strong class="text-dark" id="bpCalcRowWidth">—</strong> mm
+                                            </div>
+                                        </div>
+
+                                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-3 border-top">
+                                            <div class="d-flex gap-2">
+                                                <a href="<?= url('/settings/barcode/designer') ?>" class="btn btn-sm btn-outline-primary fw-semibold <?= !$canDesignBarcode ? 'disabled' : '' ?>">
+                                                    <i class="bi bi-bounding-box me-1"></i> Configure Label
+                                                </a>
+                                                <a href="<?= url('/barcode/print-test') ?>" target="_blank" class="btn btn-sm btn-outline-dark fw-semibold">
+                                                    <i class="bi bi-printer me-1"></i> Test Print
+                                                </a>
+                                            </div>
+                                            <div class="d-flex gap-2">
+                                                <button type="button" class="btn btn-sm btn-outline-danger" id="btnResetPrinterConfig" <?= !$canManageBarcode ? 'disabled' : '' ?>>Reset</button>
+                                                <button type="submit" class="btn btn-sm btn-success fw-bold px-3" id="btnSaveBcPrinter" <?= !$canManageBarcode ? 'disabled' : '' ?>>
+                                                    <i class="bi bi-check2-circle me-1"></i> Save
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- TAB 3: Visual Sticker Designer & Saved Templates -->
+                    <div class="tab-pane fade" id="pane-bc-templates" role="tabpanel">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <div>
+                                <div class="fw-bold text-dark">Saved Barcode Sticker Templates</div>
+                                <div class="small text-muted">Design custom labels with drag-and-drop positioning in millimetres and live database fields.</div>
+                            </div>
+                            <a href="<?= url('/settings/barcode/designer') ?>" class="btn btn-sm btn-primary fw-bold px-3 <?= !$canDesignBarcode ? 'disabled' : '' ?>">
+                                <i class="bi bi-palette2 me-1"></i> Open Visual Barcode Label Designer
+                            </a>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table table-bordered table-sm align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Template Name</th>
+                                        <th class="text-center">Dimensions (W × H)</th>
+                                        <th class="text-center">Status</th>
+                                        <th class="text-end">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bcTemplatesTableBody">
+                                    <?php foreach ($bcTemplates as $tpl): ?>
+                                        <tr>
+                                            <td class="fw-semibold text-dark px-2"><?= e($tpl['name']) ?></td>
+                                            <td class="text-center font-monospace small"><?= e((string)$tpl['label_width_mm']) ?> × <?= e((string)$tpl['label_height_mm']) ?> mm</td>
+                                            <td class="text-center">
+                                                <?php if (!empty($tpl['is_default'])): ?>
+                                                    <span class="badge bg-success">Default</span>
+                                                <?php else: ?>
+                                                    <span class="badge bg-light text-muted border">Saved</span>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td class="text-end px-2">
+                                                <a href="<?= url('/settings/barcode/designer?template_id=' . (int)$tpl['id']) ?>" class="btn btn-xs btn-outline-primary py-0 px-2 small">
+                                                    <i class="bi bi-pencil-square me-1"></i> Edit Design
+                                                </a>
+                                                <a href="<?= url('/barcode/print-test?template_id=' . (int)$tpl['id']) ?>" target="_blank" class="btn btn-xs btn-outline-dark py-0 px-2 small ms-1">
+                                                    <i class="bi bi-printer"></i> Test
+                                                </a>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="<?= asset('js/barcode-encoder.js') ?>"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // 3. Premium Features -> Enable Barcode Toggle & Configuration Modal
+    (function() {
+        const toggleEl = document.getElementById('globalSetting_enable_barcode');
+        const configBtn = document.getElementById('btnConfigure_enable_barcode');
+        const modalEl = document.getElementById('barcodeConfigModal');
+        const numForm = document.getElementById('barcodeNumberingForm');
+        const numAlert = document.getElementById('bcNumberingAlert');
+        const printerForm = document.getElementById('barcodePrinterForm');
+        const printerAlert = document.getElementById('bcPrinterAlert');
+
+        if (!toggleEl || !modalEl) return;
+
+        function syncConfigButtonVisibility() {
+            if (configBtn) {
+                configBtn.classList.toggle('d-none', !toggleEl.checked);
+            }
+        }
+        syncConfigButtonVisibility();
+
+        toggleEl.addEventListener('change', async function() {
+            syncConfigButtonVisibility();
+            // Persist toggle immediately via AJAX so Configure -> Designer/Test Print work right away
+            if (numForm) {
+                try {
+                    const fd = new FormData(numForm);
+                    fd.set('enable_barcode', toggleEl.checked ? '1' : '0');
+                    const r = await fetch('<?= url('/settings/barcode/config') ?>', {
+                        method: 'POST',
+                        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+                        body: fd
+                    });
+                    const res = await r.json();
+                    if (res && res.success && typeof showToast === 'function') {
+                        showToast(toggleEl.checked ? 'Barcode module enabled.' : 'Barcode module disabled.', 'success');
+                    }
+                } catch (e) {}
+            }
+        });
+
+        // Live Barcode SVG Preview inside Numbering tab
+        const startInp = document.getElementById('bcStartingNumber');
+        const usePrefixInp = document.getElementById('bcUsePrefix');
+        const prefixRow = document.getElementById('bcPrefixRow');
+        const prefixInp = document.getElementById('bcPrefixInput');
+        const symSel = document.getElementById('bcSymbology');
+        const resetSeqInp = document.getElementById('bcResetSequence');
+        const nextSeqEl = document.getElementById('bcCurrentNextSeq');
+        const svgBox = document.getElementById('bcLiveSvgBox');
+        const textPreview = document.getElementById('bcLiveTextPreview');
+        const errPreview = document.getElementById('bcLiveErrorPreview');
+
+        const seqInitialized = <?= !empty($bcCfg['sequence_initialized']) ? 'true' : 'false' ?>;
+        let currentNextSeq = <?= (int)($bcCfg['next_number'] ?? ($bcCfg['starting_number'] ?? 1000)) ?>;
+
+        function refreshBarcodePreview() {
+            if (!svgBox || !window.MyslipBarcodeEncoder) return;
+            if (prefixRow && usePrefixInp) {
+                prefixRow.classList.toggle('d-none', !usePrefixInp.checked);
+            }
+            const startNum = Math.max(1, parseInt(startInp?.value || '1000', 10) || 1000);
+            const useNum = (!seqInitialized || (resetSeqInp && resetSeqInp.checked)) ? startNum : currentNextSeq;
+            const pfx = (usePrefixInp && usePrefixInp.checked) ? String(prefixInp?.value || '').trim() : '';
+            const sym = symSel ? symSel.value : 'CODE128';
+            const rawVal = pfx + String(useNum);
+            const check = window.MyslipBarcodeEncoder.validate(rawVal, sym);
+
+            if (check.valid) {
+                if (textPreview) textPreview.textContent = check.normalized;
+                if (errPreview) { errPreview.classList.add('d-none'); errPreview.textContent = ''; }
+                svgBox.innerHTML = window.MyslipBarcodeEncoder.renderSvg(check.normalized, sym, { barColor: '#000000' });
+            } else {
+                if (textPreview) textPreview.textContent = rawVal;
+                if (errPreview) { errPreview.textContent = check.error; errPreview.classList.remove('d-none'); }
+                svgBox.innerHTML = window.MyslipBarcodeEncoder.renderSvg(rawVal, sym, { barColor: '#000000' });
+            }
+        }
+
+        [startInp, usePrefixInp, prefixInp, symSel, resetSeqInp].forEach(el => {
+            if (!el) return;
+            el.addEventListener('input', refreshBarcodePreview);
+            el.addEventListener('change', refreshBarcodePreview);
+        });
+        modalEl.addEventListener('shown.bs.modal', refreshBarcodePreview);
+        refreshBarcodePreview();
+
+        // Save Numbering Config
+        numForm?.addEventListener('submit', async function(e) {
+            e.preventDefault();
+            if (numAlert) { numAlert.classList.add('d-none'); numAlert.textContent = ''; }
+            const btn = document.getElementById('btnSaveBcNumbering');
+            const orig = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Saving...';
+            try {
+                const fd = new FormData(numForm);
+                fd.set('enable_barcode', toggleEl.checked ? '1' : '0');
+                const resp = await fetch('<?= url('/settings/barcode/config') ?>', {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+                    body: fd
+                });
+                const res = await resp.json();
+                if (!resp.ok || !res.success) {
+                    if (numAlert) { numAlert.textContent = res.message || 'Failed to save configuration.'; numAlert.classList.remove('d-none'); }
+                    return;
+                }
+                if (res.data && res.data.config) {
+                    currentNextSeq = parseInt(res.data.config.next_number || currentNextSeq, 10);
+                    if (nextSeqEl) nextSeqEl.textContent = String(currentNextSeq);
+                    if (resetSeqInp) resetSeqInp.checked = false;
+                }
+                refreshBarcodePreview();
+                if (typeof showToast === 'function') showToast(res.message || 'Barcode configuration saved.', 'success');
+            } catch (err) {
+                if (numAlert) { numAlert.textContent = 'Network error. Please try again.'; numAlert.classList.remove('d-none'); }
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = orig;
+            }
+        });
+
+        // Printer Settings Helpers (Total Roll Width, Presets, Electron Printer Detection)
+        function updateRollWidthSummary() {
+            const w = parseFloat(document.getElementById('bpLabelWidth')?.value || '0') || 0;
+            const cols = Math.max(1, parseInt(document.getElementById('bpLabelsPerRow')?.value || '1', 10) || 1);
+            const hg = parseFloat(document.getElementById('bpHGap')?.value || '0') || 0;
+            const lm = parseFloat(document.getElementById('bpLeftMargin')?.value || '0') || 0;
+            const totalW = lm + (cols * w) + (Math.max(0, cols - 1) * hg);
+            const out = document.getElementById('bpCalcRowWidth');
+            if (out) out.textContent = totalW.toFixed(2);
+        }
+        ['bpLabelWidth', 'bpLabelsPerRow', 'bpHGap', 'bpLeftMargin'].forEach(id => {
+            document.getElementById(id)?.addEventListener('input', updateRollWidthSummary);
+        });
+        updateRollWidthSummary();
+
+        modalEl.querySelectorAll('.bp-preset-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+                document.getElementById('bpLabelWidth').value = this.dataset.w;
+                document.getElementById('bpLabelHeight').value = this.dataset.h;
+                document.getElementById('bpLabelsPerRow').value = this.dataset.cols;
+                updateRollWidthSummary();
+            });
+        });
+
+        async function detectLocalPrinters() {
+            const listEl = document.getElementById('bpPrinterList');
+            const hintEl = document.getElementById('bpPrinterHint');
+            if (window.myslipDesktop && typeof window.myslipDesktop.getPrinters === 'function') {
+                try {
+                    const printers = await window.myslipDesktop.getPrinters();
+                    if (Array.isArray(printers) && listEl) {
+                        listEl.innerHTML = printers.map(p => `<option value="${String(p.name || '').replace(/"/g, '&quot;')}"></option>`).join('');
+                        if (hintEl) hintEl.textContent = `Detected ${printers.length} local Windows printer(s).`;
+                    }
+                } catch (e) {}
+            }
+        }
+        document.getElementById('btnDetectPrinters')?.addEventListener('click', detectLocalPrinters);
+        detectLocalPrinters();
+
+        printerForm?.addEventListener('submit', async function(e) {
+            e.preventDefault();
+            if (printerAlert) { printerAlert.classList.add('d-none'); printerAlert.textContent = ''; }
+            const btn = document.getElementById('btnSaveBcPrinter');
+            const orig = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Saving...';
+            try {
+                const fd = new FormData(printerForm);
+                const resp = await fetch('<?= url('/settings/barcode/printer-config') ?>', {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+                    body: fd
+                });
+                const res = await resp.json();
+                if (!resp.ok || !res.success) {
+                    if (printerAlert) { printerAlert.textContent = res.message || 'Failed to save printer configuration.'; printerAlert.classList.remove('d-none'); }
+                    return;
+                }
+                if (res.data && res.data.active_printer) {
+                    document.getElementById('bpId').value = String(res.data.active_printer.id || 0);
+                }
+                if (typeof showToast === 'function') showToast(res.message || 'Printer configuration saved.', 'success');
+            } catch (err) {
+                if (printerAlert) { printerAlert.textContent = 'Network error. Please try again.'; printerAlert.classList.remove('d-none'); }
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = orig;
+            }
+        });
+
+        document.getElementById('btnResetPrinterConfig')?.addEventListener('click', async function() {
+            if (!confirm('Reset barcode printer configuration to default values?')) return;
+            try {
+                const fd = new FormData();
+                fd.append('_token', printerForm.querySelector('input[name="_token"]')?.value || '');
+                const resp = await fetch('<?= url('/settings/barcode/printer-config/reset') ?>', {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+                    body: fd
+                });
+                const res = await resp.json();
+                if (res && res.success && res.data && res.data.active_printer) {
+                    const p = res.data.active_printer;
+                    document.getElementById('bpId').value = p.id || 0;
+                    document.getElementById('bpName').value = p.name || 'Default Barcode Printer';
+                    document.getElementById('bpEnabled').checked = !!p.enabled;
+                    document.getElementById('bpPrinterName').value = p.printer_name || '';
+                    document.getElementById('bpStyle').value = p.printing_style || 'browser';
+                    document.getElementById('bpPaperType').value = p.paper_type || 'continuous_roll';
+                    document.getElementById('bpLabelsPerRow').value = p.labels_per_row || 2;
+                    document.getElementById('bpRowsPerPage').value = p.rows_per_page || 1;
+                    document.getElementById('bpTopMargin').value = p.top_margin_mm || 0;
+                    document.getElementById('bpLeftMargin').value = p.left_margin_mm || 0;
+                    document.getElementById('bpLabelWidth').value = p.label_width_mm || 38;
+                    document.getElementById('bpLabelHeight').value = p.label_height_mm || 25;
+                    document.getElementById('bpHGap').value = p.horizontal_gap_mm || 2;
+                    document.getElementById('bpVGap').value = p.vertical_gap_mm || 2;
+                    updateRollWidthSummary();
+                    if (typeof showToast === 'function') showToast('Printer configuration reset to defaults.', 'success');
+                }
+            } catch (e) {}
+        });
+    })();
+});
+</script>
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {

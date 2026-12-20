@@ -1,13 +1,146 @@
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
-        <h4 class="fw-bold mb-1"><i class="bi bi-palette text-primary me-2"></i> Predesigned Bill Designs Gallery</h4>
-        <p class="text-muted small mb-0">Browse, preview, and select high-quality invoice layouts tailored for your business printing needs.</p>
+        <h4 class="fw-bold mb-1"><i class="bi bi-palette text-primary me-2"></i> Bill Designs &amp; Custom Invoice Designer</h4>
+        <p class="text-muted small mb-0">Choose an existing predesigned template or build your own visual Drag &amp; Drop invoice design with local <code>.myslipdesign</code> import/export.</p>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="<?= url('/settings/bill-designs/designer') ?>" class="btn btn-primary btn-sm fw-bold shadow-sm">
+            <i class="bi bi-layout-text-window-reverse me-1"></i> Create Custom Invoice Design
+        </a>
+        <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" onclick="if(typeof openImportInvoiceDesignModal==='function') openImportInvoiceDesignModal();">
+            <i class="bi bi-upload me-1"></i> Import Design
+        </button>
         <a href="<?= url('/settings') ?>" class="btn btn-outline-secondary btn-sm">
             <i class="bi bi-arrow-left me-1"></i> Company Settings
         </a>
     </div>
+</div>
+
+<!-- Active Design System Indicator & Custom Drag & Drop Designs Section -->
+<?php
+$__customDesigns = $customDesigns ?? [];
+$__usingCustomSales = !empty($usingCustomSalesDesign);
+$__activeCustomSales = $activeCustomSales ?? null;
+$__docTypesMap = $documentTypes ?? \App\Services\CustomInvoiceDesignService::DOCUMENT_TYPES;
+$__paperPresetsMap = $paperPresets ?? \App\Services\CustomInvoiceDesignService::PAPER_PRESETS;
+?>
+<div class="card-custom mb-4 bg-white overflow-hidden">
+    <div class="card-header bg-light py-3 px-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <span class="fw-bold text-dark"><i class="bi bi-brush-fill text-primary me-2"></i>Custom Drag &amp; Drop Invoice Designs</span>
+            <?php if ($__usingCustomSales && $__activeCustomSales): ?>
+                <span class="badge bg-success ms-2"><i class="bi bi-check-circle-fill me-1"></i>Active Mode: Custom Design (<?= e($__activeCustomSales['name']) ?>)</span>
+            <?php else: ?>
+                <span class="badge bg-secondary-subtle text-secondary border ms-2">Active Mode: Existing Built-In Design</span>
+            <?php endif; ?>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+            <?php if ($__usingCustomSales): ?>
+                <form method="POST" action="<?= url('/settings/bill-designs/custom/deactivate') ?>" class="d-inline" onsubmit="return confirm('Switch Sales Invoice printing back to your Existing Built-In Bill Design?');">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="document_type" value="sales_invoice">
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i> Use Existing Built-In Design
+                    </button>
+                </form>
+            <?php endif; ?>
+            <div class="dropdown">
+                <button class="btn btn-sm btn-outline-primary dropdown-toggle fw-semibold" type="button" data-bs-toggle="dropdown">
+                    <i class="bi bi-plus-circle me-1"></i> Quick New Starter
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end shadow-sm small">
+                    <li><a class="dropdown-item" href="<?= url('/settings/bill-designs/designer?preset=a4_gst') ?>"><i class="bi bi-file-earmark-text me-2 text-primary"></i>A4 Portrait (210×297 mm)</a></li>
+                    <li><a class="dropdown-item" href="<?= url('/settings/bill-designs/designer?preset=a4_landscape') ?>"><i class="bi bi-file-earmark-spreadsheet me-2 text-primary"></i>A4 Landscape (297×210 mm)</a></li>
+                    <li><a class="dropdown-item" href="<?= url('/settings/bill-designs/designer?preset=a5_compact') ?>"><i class="bi bi-file-earmark me-2 text-info"></i>A5 Compact (148×210 mm)</a></li>
+                    <li><a class="dropdown-item" href="<?= url('/settings/bill-designs/designer?preset=thermal_80mm') ?>"><i class="bi bi-receipt me-2 text-dark"></i>Thermal 80 mm Receipt</a></li>
+                    <li><a class="dropdown-item" href="<?= url('/settings/bill-designs/designer?preset=thermal_58mm') ?>"><i class="bi bi-receipt-cutoff me-2 text-dark"></i>Thermal 58 mm Mini</a></li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><a class="dropdown-item" href="<?= url('/settings/bill-designs/designer?preset=blank') ?>"><i class="bi bi-square me-2 text-muted"></i>Blank Custom Canvas</a></li>
+                </ul>
+            </div>
+        </div>
+    </div>
+    <div class="card-body p-3">
+        <?php if (empty($__customDesigns)): ?>
+            <div class="text-center py-3">
+                <div class="text-muted small mb-2">
+                    You have not created or imported any custom Drag &amp; Drop invoice designs yet. Your existing built-in bill designs continue working as usual.
+                </div>
+                <div class="d-flex justify-content-center gap-2 flex-wrap">
+                    <a href="<?= url('/settings/bill-designs/designer?preset=a4_gst') ?>" class="btn btn-sm btn-primary fw-semibold">
+                        <i class="bi bi-magic me-1"></i> Design Your Own Bill
+                    </a>
+                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="if(typeof openImportInvoiceDesignModal==='function') openImportInvoiceDesignModal();">
+                        <i class="bi bi-upload me-1"></i> Import .myslipdesign File
+                    </button>
+                </div>
+            </div>
+        <?php else: ?>
+            <div class="row g-3">
+                <?php foreach ($__customDesigns as $cd):
+                    $cdActive = !empty($cd['is_active']);
+                    $cdDocLabel = $__docTypesMap[$cd['document_type']] ?? $cd['document_type'];
+                    $cdPaperLabel = $__paperPresetsMap[$cd['paper_format']]['label'] ?? ($cd['paper_width_mm'] . '×' . $cd['paper_height_mm'] . ' mm');
+                    $elCount = is_array($cd['design']['elements'] ?? null) ? count($cd['design']['elements']) : 0;
+                ?>
+                    <div class="col-xl-4 col-md-6">
+                        <div class="border rounded-3 p-3 h-100 d-flex flex-column justify-content-between <?= $cdActive ? 'border-success bg-success-subtle bg-opacity-10 shadow-sm' : 'bg-white' ?>">
+                            <div>
+                                <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                                    <h6 class="fw-bold text-dark mb-0"><?= e($cd['name']) ?></h6>
+                                    <?php if ($cdActive): ?>
+                                        <span class="badge bg-success"><i class="bi bi-check2-circle me-1"></i>ACTIVE</span>
+                                    <?php endif; ?>
+                                </div>
+                                <div class="d-flex flex-wrap gap-1 mb-2">
+                                    <span class="badge bg-primary-subtle text-primary border" style="font-size: 0.7rem;"><?= e($cdDocLabel) ?></span>
+                                    <span class="badge bg-light text-dark border" style="font-size: 0.7rem;"><?= e($cdPaperLabel) ?></span>
+                                    <span class="badge bg-light text-muted border" style="font-size: 0.7rem;"><?= $elCount ?> elements</span>
+                                </div>
+                            </div>
+                            <div class="border-top pt-2 mt-2 d-flex flex-column gap-2">
+                                <div class="d-flex gap-1 flex-wrap">
+                                    <a href="<?= url('/settings/bill-designs/designer?id=' . (int)$cd['id']) ?>" class="btn btn-sm btn-primary flex-grow-1 fw-semibold">
+                                        <i class="bi bi-pencil-square me-1"></i> Edit
+                                    </a>
+                                    <a href="<?= url('/settings/bill-designs/custom/preview/' . (int)$cd['id']) ?>" target="_blank" class="btn btn-sm btn-outline-dark" title="Preview & Print Test">
+                                        <i class="bi bi-printer"></i>
+                                    </a>
+                                    <a href="<?= url('/settings/bill-designs/custom/export/' . (int)$cd['id']) ?>" class="btn btn-sm btn-outline-secondary" title="Export .myslipdesign">
+                                        <i class="bi bi-download"></i>
+                                    </a>
+                                    <form method="POST" action="<?= url('/settings/bill-designs/custom/duplicate/' . (int)$cd['id']) ?>" class="d-inline">
+                                        <?= csrf_field() ?>
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary" title="Duplicate"><i class="bi bi-files"></i></button>
+                                    </form>
+                                    <form method="POST" action="<?= url('/settings/bill-designs/custom/delete/' . (int)$cd['id']) ?>" class="d-inline" onsubmit="return confirm('Delete custom design <?= e(addslashes($cd['name'])) ?>?');">
+                                        <?= csrf_field() ?>
+                                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete"><i class="bi bi-trash"></i></button>
+                                    </form>
+                                </div>
+                                <?php if ($cdActive): ?>
+                                    <button type="button" class="btn btn-sm btn-success w-100 fw-bold" disabled>
+                                        <i class="bi bi-check-circle-fill me-1"></i> Active Default for <?= e($cdDocLabel) ?>
+                                    </button>
+                                <?php else: ?>
+                                    <form method="POST" action="<?= url('/settings/bill-designs/custom/activate/' . (int)$cd['id']) ?>" onsubmit="return confirm('Activate <?= e(addslashes($cd['name'])) ?> as your default <?= e($cdDocLabel) ?> design?');">
+                                        <?= csrf_field() ?>
+                                        <button type="submit" class="btn btn-sm btn-outline-success w-100 fw-bold">
+                                            <i class="bi bi-lightning-charge-fill me-1"></i> Set as Default Design
+                                        </button>
+                                    </form>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </div>
+</div>
+
+<div class="d-flex justify-content-between align-items-center mb-2">
+    <h6 class="fw-bold text-uppercase text-muted small mb-0"><i class="bi bi-grid-1x2 me-1"></i> Existing Predesigned Bill Templates</h6>
 </div>
 
 <!-- Filters Bar & Search -->
@@ -326,3 +459,5 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 <?php endif; ?>
+
+<?php require __DIR__ . '/partials/import_design_modal.php'; ?>

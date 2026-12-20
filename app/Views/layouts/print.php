@@ -471,13 +471,30 @@ function downloadInvoicePDF() {
         return;
     }
 
-    const isA5 = element.classList.contains('invoice-a5-box') || element.classList.contains('invoice-retail-a5') || element.classList.contains('format-a5');
+    const isCustom = element.classList.contains('cid-invoice-root');
+    let jsPdfFormat = (element.classList.contains('invoice-a5-box') || element.classList.contains('invoice-retail-a5') || element.classList.contains('format-a5')) ? 'a5' : 'a4';
+    let jsPdfOrientation = 'portrait';
+
+    if (isCustom) {
+        const wMm = parseFloat(element.dataset.pdfWidthMm || '210') || 210;
+        const hMm = parseFloat(element.dataset.pdfHeightMm || '297') || 297;
+        const isTh = element.dataset.isThermal === '1';
+        jsPdfOrientation = (element.dataset.pdfOrientation === 'landscape' && !isTh) ? 'landscape' : 'portrait';
+        if (isTh) {
+            const pxToMm = 25.4 / 96;
+            const dynH = Math.max(80, Math.ceil((element.scrollHeight || 400) * pxToMm) + 6);
+            jsPdfFormat = [wMm, dynH];
+        } else {
+            jsPdfFormat = [Math.min(wMm, hMm), Math.max(wMm, hMm)];
+        }
+    }
+
     const opt = {
         margin:       [0, 0, 0, 0],
         filename:     filename,
         image:        { type: 'jpeg', quality: 0.98 },
         html2canvas:  { scale: 2, useCORS: true, letterRendering: true, logging: false },
-        jsPDF:        { unit: 'mm', format: isA5 ? 'a5' : 'a4', orientation: 'portrait' }
+        jsPDF:        { unit: 'mm', format: jsPdfFormat, orientation: jsPdfOrientation }
     };
 
     html2pdf().set(opt).from(element).save().then(() => {

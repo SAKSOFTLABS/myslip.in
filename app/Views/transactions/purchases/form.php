@@ -23,6 +23,22 @@ $setSalePriceMode = isset($setSalePriceMode)
 $salePriceInPopup = $enableSetSalePrice && $setSalePriceMode !== \App\Services\GlobalSettingsService::SALE_PRICE_MODE_GRID;
 $salePriceInGrid = $enableSetSalePrice && $setSalePriceMode === \App\Services\GlobalSettingsService::SALE_PRICE_MODE_GRID;
 $canEditItemPrice = can('items.edit');
+$enableBarcode = \App\Services\GlobalSettingsService::isBarcodeEnabled((int)\App\Core\Session::getCompanyId());
+$canPrintBarcode = $enableBarcode && can('barcode.print');
+$barcodeAutoPerRow = isset($barcodeAutoPerRow)
+    ? (bool)$barcodeAutoPerRow
+    : \App\Services\BarcodeService::isPurchaseAutoRowBarcodeEnabled((int)\App\Core\Session::getCompanyId());
+if ($barcodeAutoPerRow && (!isset($barcodeNextNumber) || !isset($barcodeUsePrefix) || !isset($barcodePrefix))) {
+    $__bcCfgInit = \App\Services\BarcodeService::getConfig((int)\App\Core\Session::getCompanyId());
+    $__bcPrevInit = \App\Services\BarcodeService::previewNextBarcode((int)\App\Core\Session::getCompanyId());
+    $barcodeNextNumber = (int)($__bcPrevInit['next_number'] ?? $__bcCfgInit['next_number'] ?? 1000);
+    $barcodeUsePrefix = !empty($__bcCfgInit['use_prefix']);
+    $barcodePrefix = (string)($__bcCfgInit['prefix'] ?? '');
+} else {
+    $barcodeNextNumber = (int)($barcodeNextNumber ?? 1000);
+    $barcodeUsePrefix = !empty($barcodeUsePrefix);
+    $barcodePrefix = (string)($barcodePrefix ?? '');
+}
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -112,6 +128,11 @@ $canEditItemPrice = can('items.edit');
                     </div>
                 </div>
                 <div class="col-md-7 text-end d-flex justify-content-end gap-2">
+                    <?php if ($canPrintBarcode): ?>
+                    <button type="button" class="btn btn-sm btn-outline-dark fw-bold" onclick="openPurchaseBarcodePrint()" title="Print Barcodes for Purchase Items">
+                        <i class="bi bi-upc-scan me-1"></i> Print Barcode
+                    </button>
+                    <?php endif; ?>
                     <button type="button" class="btn btn-sm btn-outline-success fw-bold" data-bs-toggle="modal" data-bs-target="#quickProductModal" title="Quick Add New Product">
                         <i class="bi bi-box-seam me-1"></i> + Add Product
                     </button>
@@ -132,6 +153,9 @@ $canEditItemPrice = can('items.edit');
                         <tr class="align-middle">
                             <th style="width: 40px;" class="text-center">#</th>
                             <th style="min-width: 240px;">Item Description</th>
+                            <?php if ($barcodeAutoPerRow): ?>
+                                <th style="width: 140px;" class="text-center"><i class="bi bi-upc me-1 text-primary"></i>Barcode</th>
+                            <?php endif; ?>
                             <?php if ($gstEnabled): ?>
                                 <th style="width: 110px;" class="text-center">HSN/SAC</th>
                             <?php endif; ?>
@@ -525,6 +549,12 @@ window.TAX_INCLUSIVE = <?= $taxInclusiveActive ? 'true' : 'false' ?>;
 window.ENABLE_SET_SALE_PRICE_IN_PURCHASE = <?= $enableSetSalePrice ? 'true' : 'false' ?>;
 window.SET_SALE_PRICE_MODE = "<?= e($setSalePriceMode) ?>";
 window.CAN_EDIT_ITEM_PRICE = <?= $canEditItemPrice ? 'true' : 'false' ?>;
+window.PURCHASE_AUTO_ROW_BARCODE = <?= $barcodeAutoPerRow ? 'true' : 'false' ?>;
+window.BARCODE_SEQ_CONFIG = {
+    nextNumber: <?= (int)$barcodeNextNumber ?>,
+    usePrefix: <?= $barcodeUsePrefix ? 'true' : 'false' ?>,
+    prefix: <?= json_encode($barcodePrefix) ?>
+};
 
 function onVendorSelected(vendor) {
     if (!vendor) return;
@@ -1235,4 +1265,43 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     });
 })();
+
+<?php if ($canPrintBarcode): ?>
+function openPurchaseBarcodePrint() {
+    const rows = document.querySelectorAll('#billingItemsBody tr.billing-row');
+    const items = [];
+    rows.forEach(r => {
+        const itemId = parseInt(r.querySelector('.item-id-input')?.value || '0', 10);
+        if (!itemId) return;
+        const catalog = (window.AVAILABLE_ITEMS || []).find(it => parseInt(it.id, 10) === itemId) || {};
+        const qty = parseFloat(r.querySelector('.item-qty')?.value || '1') || 1;
+        const rate = parseFloat(r.querySelector('.item-rate')?.value || catalog.purchase_rate || '0') || 0;
+        const gridSaleInp = r.querySelector('.item-sale-price');
+        const salePrice = gridSaleInp ? (parseFloat(gridSaleInp.value || '0') || 0) : (parseFloat(catalog.selling_rate || '0') || 0);
+        const gstRate = parseFloat(r.querySelector('.item-gst-rate')?.value || catalog.gst_rate || '0') || 0;
+        const barcode = (r.querySelector('.item-barcode-input')?.value || catalog.barcode || '').trim();
+        items.push({
+            item_id: itemId,
+            name: r.querySelector('.item-name-input')?.value || catalog.name || 'Item',
+            code: catalog.code || '',
+            barcode,
+            quantity: qty,
+            copies: Math.max(1, Math.round(qty)),
+            purchase_rate: rate,
+            selling_rate: salePrice,
+            mrp: parseFloat(catalog.mrp || '0') || 0,
+            gst_rate: gstRate
+        });
+    });
+    if (!items.length) {
+        if (typeof showToast === 'function') showToast('Please add at least one item to the Purchase grid first.', 'warning');
+        else alert('Please add at least one item to the Purchase grid first.');
+        return;
+    }
+    if (typeof window.openBarcodePrintModal === 'function') {
+        window.openBarcodePrintModal(items, { title: 'Print Purchase Item Barcodes' });
+    }
+}
+<?php endif; ?>
 </script>
+<?php require dirname(__DIR__, 2) . '/partials/barcode_print_modal.php'; ?>

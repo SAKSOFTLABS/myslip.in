@@ -4,6 +4,8 @@ $companyId = \App\Core\Session::getCompanyId() ?? 0;
 $availableUnits = $units ?? (new \App\Models\Unit())->getAvailableUnits($companyId);
 $availableGroups = $groups ?? (new \App\Models\ItemGroup())->all([], 'name ASC');
 $existingItemsJson = !empty($entry['items']) ? json_encode($entry['items']) : '[]';
+$enableBarcode = \App\Services\GlobalSettingsService::isBarcodeEnabled((int)$companyId);
+$canPrintBarcode = $enableBarcode && can('barcode.print');
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -66,6 +68,11 @@ $existingItemsJson = !empty($entry['items']) ? json_encode($entry['items']) : '[
                     </div>
                 </div>
                 <div class="col-md-7 text-end d-flex justify-content-end gap-2">
+                    <?php if ($canPrintBarcode): ?>
+                    <button type="button" class="btn btn-sm btn-outline-dark fw-bold" onclick="openOpeningStockBarcodePrint()" title="Print Barcodes for Opening Stock Items">
+                        <i class="bi bi-upc-scan me-1"></i> Print Barcode
+                    </button>
+                    <?php endif; ?>
                     <button type="button" class="btn btn-sm btn-outline-success fw-bold" data-bs-toggle="modal" data-bs-target="#quickProductModal" title="Quick Add New Product">
                         <i class="bi bi-box-seam me-1"></i> + Add Product
                     </button>
@@ -923,4 +930,40 @@ function escapeHtml(text) {
                .replace(/"/g, "&quot;")
                .replace(/'/g, "&#039;");
 }
+
+<?php if ($canPrintBarcode): ?>
+function openOpeningStockBarcodePrint() {
+    const tbody = document.getElementById('openingStockItemsBody');
+    const rows = tbody ? tbody.querySelectorAll('tr') : [];
+    const items = [];
+    rows.forEach(r => {
+        const itemId = parseInt(r.querySelector('.row-item-id')?.value || '0', 10);
+        if (!itemId) return;
+        const catalog = (typeof catalogItems !== 'undefined' ? catalogItems : []).find(i => parseInt(i.id, 10) === itemId) || {};
+        const qty = parseFloat(r.querySelector('.row-add-qty')?.value || '1') || 1;
+        const rate = parseFloat(r.querySelector('.row-rate')?.value || catalog.purchase_rate || '0') || 0;
+        items.push({
+            item_id: itemId,
+            name: catalog.name || r.querySelector('.row-item-search')?.value || 'Item',
+            code: catalog.code || '',
+            barcode: (catalog.barcode || '').trim(),
+            quantity: qty,
+            copies: Math.max(1, Math.round(qty)),
+            purchase_rate: rate,
+            selling_rate: parseFloat(catalog.selling_rate || '0') || 0,
+            mrp: parseFloat(catalog.mrp || '0') || 0,
+            gst_rate: parseFloat(catalog.gst_rate || '0') || 0
+        });
+    });
+    if (!items.length) {
+        if (typeof showToast === 'function') showToast('Please add at least one item to Opening Stock first.', 'warning');
+        else alert('Please add at least one item to Opening Stock first.');
+        return;
+    }
+    if (typeof window.openBarcodePrintModal === 'function') {
+        window.openBarcodePrintModal(items, { title: 'Print Opening Stock Barcodes' });
+    }
+}
+<?php endif; ?>
 </script>
+<?php require dirname(__DIR__, 2) . '/partials/barcode_print_modal.php'; ?>
