@@ -11,8 +11,9 @@ use App\Services\BarcodeLicenseService;
 /**
  * Cloud Super Admin — Offline Barcode Feature License Generator & Ledger (/sakadmin/barcode-licenses)
  *
- * Decodes a customer's System+Company Unique Barcode Request Key (`MSBC1-...`) from Myslip Offline
- * to show full company details, then issues a 26-char signed Barcode License Key (`MYBCL1-XXXX-XXXX-XXXX-XXXX`).
+ * Accepts a customer's 26-char Barcode System Key (`MYSLPB-XXXX-XXXX-XXXX-XXXX`, with fixed `MYSLPB` prefix)
+ * or pasted WhatsApp snippet, auto-resolves company details from Super Admin ledgers, and issues
+ * a 26-char HMAC-SHA256 signed Barcode License Key (`MYBCL1-XXXX-XXXX-XXXX-XXXX`).
  */
 class SuperAdminBarcodeLicenseController extends Controller
 {
@@ -28,8 +29,8 @@ class SuperAdminBarcodeLicenseController extends Controller
         $params = [];
         if ($search !== '') {
             $like = '%' . $search . '%';
-            $sql .= " WHERE bl.system_id LIKE :s1 OR bl.company_name LIKE :s2 OR bl.license_id LIKE :s3 OR bl.mobile LIKE :s4 OR bl.gstin LIKE :s5 OR bl.license_key LIKE :s6";
-            $params = ['s1' => $like, 's2' => $like, 's3' => $like, 's4' => $like, 's5' => $like, 's6' => $like];
+            $sql .= " WHERE bl.request_code LIKE :s1 OR bl.system_id LIKE :s2 OR bl.company_name LIKE :s3 OR bl.license_id LIKE :s4 OR bl.mobile LIKE :s5 OR bl.gstin LIKE :s6 OR bl.license_key LIKE :s7";
+            $params = ['s1' => $like, 's2' => $like, 's3' => $like, 's4' => $like, 's5' => $like, 's6' => $like, 's7' => $like];
         }
         $sql .= " ORDER BY bl.id DESC LIMIT 200";
         $licenses = $db->fetchAll($sql, $params);
@@ -54,7 +55,7 @@ class SuperAdminBarcodeLicenseController extends Controller
     }
 
     /**
-     * POST /sakadmin/barcode-licenses/decode — Live AJAX decode of Unique Request Key (`MSBC1-...`)
+     * POST /sakadmin/barcode-licenses/decode — Live AJAX lookup & parsing of `MYSLPB-XXXX-XXXX-XXXX-XXXX`
      */
     public function decode(): void
     {
@@ -64,26 +65,15 @@ class SuperAdminBarcodeLicenseController extends Controller
             return;
         }
 
-        BarcodeLicenseService::ensureSuperAdminTable();
         $rawCode = trim((string)$this->request->input('request_code', ''));
         if ($rawCode === '') {
-            $this->jsonError('Please paste the customer Unique Barcode Request Key.', [], 422);
+            $this->jsonError('Please enter the customer Barcode System Key (MYSLPB-XXXX-XXXX-XXXX-XXXX).', [], 422);
             return;
         }
 
         try {
-            $decoded = BarcodeLicenseService::decodeCompanyRequestKey($rawCode);
-            $db = Database::getInstance();
-            $previous = $db->fetchAll(
-                "SELECT `id`, `license_id`, `validity_type`, `expiry_date`, `license_key`, `status`, `created_at`
-                 FROM `offline_barcode_licenses`
-                 WHERE `system_id` = :sid AND `company_local_id` = :cid
-                 ORDER BY `id` DESC LIMIT 5",
-                ['sid' => $decoded['system_id'], 'cid' => (int)$decoded['company_id']]
-            );
-            $decoded['existing_licenses'] = $previous;
-
-            $this->jsonSuccess('Company details decoded successfully.', $decoded);
+            $resolved = BarcodeLicenseService::resolveKeyForSuperAdmin($rawCode);
+            $this->jsonSuccess('Barcode System Key validated.', $resolved);
         } catch (\Throwable $e) {
             $this->jsonError($e->getMessage(), [], 422);
         }
@@ -100,18 +90,32 @@ class SuperAdminBarcodeLicenseController extends Controller
 
         $rawCode = trim((string)$this->request->input('request_code', ''));
         if ($rawCode === '') {
-            $this->flash('danger', 'Please paste the customer Unique Barcode Request Key (MSBC1-...).');
+            $this->flash('danger', 'Please enter the customer Barcode System Key (MYSLPB-XXXX-XXXX-XXXX-XXXX).');
             $this->redirect('/sakadmin/barcode-licenses');
             return;
         }
 
         try {
-            $decoded = BarcodeLicenseService::decodeCompanyRequestKey($rawCode);
+            $resolved = BarcodeLicenseService::resolveKeyForSuperAdmin($rawCode);
         } catch (\Throwable $e) {
             $this->flash('danger', $e->getMessage());
             $this->redirect('/sakadmin/barcode-licenses');
             return;
         }
+
+        $barcodeKey = $resolved['barcode_system_key'];
+        $companyName = trim((string)$this->request->input('company_name', $resolved['company_name']));
+        if ($companyName === '') {
+            $this->flash('danger', 'Company Name is required to record this Barcode license.');
+            $this->redirect('/sakadmin/barcode-licenses');
+            return;
+        }
+        $mobile = preg_replace('/[^0-9+]/', '', trim((string)$this->request->input('mobile', $resolved['mobile'])));
+        $gstin = strtoupper(trim((string)$this->request->input('gstin', $resolved['gstin'])));
+        $city = trim((string)$this->request->input('city', $resolved['city']));
+        $state = trim((string)$this->request->input('state', $resolved['state']));
+        $companyLocalId = max(1, (int)$this->request->input('company_local_id', $resolved['company_id']));
+        $hardwareSysId = $resolved['hardware_system_id'] !== '' ? $resolved['hardware_system_id'] : $barcodeKey;
 
         $validityType = trim((string)$this->request->input('validity_type', 'lifetime'));
         if (!in_array($validityType, ['lifetime', '1_month', '6_months', '1_year', 'custom'], true)) {
@@ -139,12 +143,7 @@ class SuperAdminBarcodeLicenseController extends Controller
         $notes = trim((string)$this->request->input('notes', ''));
 
         try {
-            $licenseKey = BarcodeLicenseService::generateBarcodeLicenseKey(
-                $decoded['system_id'],
-                (int)$decoded['company_id'],
-                $expiryDate
-            );
-
+            $licenseKey = BarcodeLicenseService::generateBarcodeLicenseKey($barcodeKey, $expiryDate);
             $licenseId = 'BCL-' . date('Ymd') . '-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 6));
 
             $db->execute(
@@ -154,14 +153,14 @@ class SuperAdminBarcodeLicenseController extends Controller
                  (:lid, :rc, :sid, :cid, :cname, :mob, :gst, :ct, :st, :vtype, :exp, :amt, :pref, :lkey, 'active', :notes, :uid, NOW())",
                 [
                     'lid' => $licenseId,
-                    'rc' => $decoded['request_key'],
-                    'sid' => $decoded['system_id'],
-                    'cid' => (int)$decoded['company_id'],
-                    'cname' => $decoded['company_name'],
-                    'mob' => $decoded['mobile'] !== '' ? $decoded['mobile'] : null,
-                    'gst' => $decoded['gstin'] !== '' ? $decoded['gstin'] : null,
-                    'ct' => $decoded['city'] !== '' ? $decoded['city'] : null,
-                    'st' => $decoded['state'] !== '' ? $decoded['state'] : null,
+                    'rc' => $barcodeKey,
+                    'sid' => $hardwareSysId,
+                    'cid' => $companyLocalId,
+                    'cname' => $companyName,
+                    'mob' => $mobile !== '' ? $mobile : null,
+                    'gst' => $gstin !== '' ? $gstin : null,
+                    'ct' => $city !== '' ? $city : null,
+                    'st' => $state !== '' ? $state : null,
                     'vtype' => $validityType,
                     'exp' => $expiryDate,
                     'amt' => $amountCollected,
@@ -175,9 +174,8 @@ class SuperAdminBarcodeLicenseController extends Controller
             $newId = (int)$db->lastInsertId();
             AuditLog::log('Offline Barcode License Generated', 'SuperAdmin', $newId, [
                 'license_id' => $licenseId,
-                'system_id' => $decoded['system_id'],
-                'company_local_id' => (int)$decoded['company_id'],
-                'company_name' => $decoded['company_name'],
+                'barcode_system_key' => $barcodeKey,
+                'company_name' => $companyName,
                 'validity_type' => $validityType,
                 'expiry_date' => $expiryDate,
                 'amount_collected' => $amountCollected,
@@ -186,20 +184,21 @@ class SuperAdminBarcodeLicenseController extends Controller
             Session::set('_last_generated_barcode_license', [
                 'id' => $newId,
                 'license_id' => $licenseId,
-                'system_id' => $decoded['system_id'],
-                'company_id' => (int)$decoded['company_id'],
-                'company_name' => $decoded['company_name'],
-                'mobile' => $decoded['mobile'],
-                'gstin' => $decoded['gstin'],
-                'city' => $decoded['city'],
-                'state' => $decoded['state'],
+                'barcode_system_key' => $barcodeKey,
+                'system_id' => $hardwareSysId,
+                'company_id' => $companyLocalId,
+                'company_name' => $companyName,
+                'mobile' => $mobile,
+                'gstin' => $gstin,
+                'city' => $city,
+                'state' => $state,
                 'validity_type' => $validityType,
                 'expiry_date' => $expiryDate,
                 'amount_collected' => $amountCollected,
                 'license_key' => $licenseKey,
             ]);
 
-            $this->flash('success', "Offline Barcode License [{$licenseId}] generated for {$decoded['company_name']}.");
+            $this->flash('success', "Offline Barcode License [{$licenseId}] generated for {$companyName}.");
         } catch (\Throwable $e) {
             $this->flash('danger', 'Failed to generate Barcode License: ' . $e->getMessage());
         }
@@ -207,9 +206,6 @@ class SuperAdminBarcodeLicenseController extends Controller
         $this->redirect('/sakadmin/barcode-licenses');
     }
 
-    /**
-     * POST /sakadmin/barcode-licenses/revoke/{id}
-     */
     public function revoke(int $id): void
     {
         $this->validateCsrf();

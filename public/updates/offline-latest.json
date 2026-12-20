@@ -1,17 +1,17 @@
 {
     "app":  "Myslip - Electron",
     "update_type":  "patch",
-    "version":  "1.0.32",
+    "version":  "1.0.33",
     "released_at":  "2026-12-20",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.32.zip",
-    "patch_sha256":  "E416893CDFBD5890EE75F95EE44B7499B71F2EDC40A8ED17D579461F98A2C047",
-    "patch_size_bytes":  3305430,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.32.zip",
-    "sha256":  "E416893CDFBD5890EE75F95EE44B7499B71F2EDC40A8ED17D579461F98A2C047",
-    "size_bytes":  3305430,
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.33.zip",
+    "patch_sha256":  "E229A688A946B5AF093BA53FC395098E9829423B3B796625870582A239F4CE86",
+    "patch_size_bytes":  3306354,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.33.zip",
+    "sha256":  "E229A688A946B5AF093BA53FC395098E9829423B3B796625870582A239F4CE86",
+    "size_bytes":  3306354,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Add Offline Barcode Premium Add-On License Key Activation (System+Company bound) and Cloud Premium Enterprise plan gating"
+                          "Update Offline Barcode System Key format to 26-char MYSLPB-XXXX-XXXX-XXXX-XXXX"
                       ]
 }

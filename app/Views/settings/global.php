@@ -617,33 +617,31 @@ $canDesignBarcode = can_any(['barcode.design', 'barcode.manage_config', 'setting
                         <div class="bg-light border rounded-3 p-3 mb-3">
                             <div class="row g-2 small mb-2">
                                 <div class="col-md-6">
-                                    <span class="text-muted">System ID:</span>
-                                    <div class="fw-bold font-monospace text-dark"><?= e($bcReq['system_id']) ?></div>
-                                </div>
-                                <div class="col-md-6">
                                     <span class="text-muted">Company:</span>
                                     <div class="fw-bold text-dark"><?= e($bcReq['company_name']) ?> <span class="badge bg-secondary-subtle text-dark border">#<?= (int)$bcReq['company_id'] ?></span></div>
                                 </div>
-                                <?php if (!empty($bcReq['mobile']) || !empty($bcReq['gstin'])): ?>
-                                    <div class="col-md-6">
-                                        <span class="text-muted">Mobile:</span> <strong><?= e($bcReq['mobile'] ?: '—') ?></strong>
-                                    </div>
-                                    <div class="col-md-6">
-                                        <span class="text-muted">GSTIN:</span> <strong><?= e($bcReq['gstin'] ?: '—') ?></strong>
-                                    </div>
-                                <?php endif; ?>
+                                <div class="col-md-6">
+                                    <span class="text-muted">Mobile / GSTIN:</span>
+                                    <div class="fw-semibold text-dark"><?= e($bcReq['mobile'] ?: '—') ?><?= !empty($bcReq['gstin']) ? ' · ' . e($bcReq['gstin']) : '' ?></div>
+                                </div>
                             </div>
 
                             <label class="form-label small fw-bold text-dark mb-1">
-                                Step 1: Copy Unique Barcode Request Key (System + Company Code)
+                                Step 1: Your Unique Barcode System Key (26 Characters &mdash; System + Company)
                             </label>
-                            <div class="input-group">
-                                <textarea id="bcUniqueRequestKeyBox" class="form-control form-control-sm font-monospace bg-white" rows="2" readonly><?= e($bcReq['request_key']) ?></textarea>
+                            <div class="input-group mb-2">
+                                <input type="text" id="bcUniqueRequestKeyBox" class="form-control form-control-lg font-monospace fw-bold text-primary text-center bg-white" value="<?= e($bcReq['barcode_system_key']) ?>" readonly>
                                 <button type="button" class="btn btn-primary fw-semibold px-3" id="btnCopyBcRequestKey">
                                     <i class="bi bi-clipboard me-1"></i> Copy Key
                                 </button>
                             </div>
-                            <div class="form-text">This unique code automatically carries your System ID and Company details for Super Admin verification.</div>
+                            <textarea id="bcShareDetailsBox" class="d-none" readonly><?= e($bcReq['share_text'] ?? $bcReq['barcode_system_key']) ?></textarea>
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <span class="form-text m-0">Share this <code>MYSLPB</code> key with MYSLIP Super Admin after payment.</span>
+                                <button type="button" class="btn btn-xs btn-outline-success py-1 px-2 small fw-semibold" id="btnCopyBcWithDetails">
+                                    <i class="bi bi-whatsapp me-1"></i> Copy Key + Company Details
+                                </button>
+                            </div>
                         </div>
                     <?php endif; ?>
 
@@ -723,6 +721,21 @@ document.addEventListener('DOMContentLoaded', function() {
                 } else {
                     document.execCommand('copy');
                     done();
+                }
+            });
+        }
+
+        const copyDetailsBtn = document.getElementById('btnCopyBcWithDetails');
+        if (copyDetailsBtn) {
+            copyDetailsBtn.addEventListener('click', function() {
+                const box = document.getElementById('bcShareDetailsBox');
+                if (!box) return;
+                const done = () => {
+                    copyDetailsBtn.innerHTML = '<i class="bi bi-check2 me-1"></i> Copied Key + Details!';
+                    setTimeout(() => { copyDetailsBtn.innerHTML = '<i class="bi bi-whatsapp me-1"></i> Copy Key + Company Details'; }, 1800);
+                };
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(box.value).then(done);
                 }
             });
         }

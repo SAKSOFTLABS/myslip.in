@@ -16,17 +16,16 @@ use RuntimeException;
  *
  *  2. Offline Edition (Standalone / LAN Server / LAN Client):
  *     - Barcode is a paid add-on activated via a System-ID + Company-ID bound license key.
- *     - Offline software generates a self-describing, integrity-checked Unique Request Key
- *       (`MSBC1-<base64url>.<checksum>`) embedding the hardware System ID AND company details
- *       (Company ID, Name, Mobile, GSTIN, City, State) so Cloud Super Admin immediately sees
- *       full company details when the key is entered — with ZERO internet required on Offline.
- *     - Super Admin issues a compact 26-character HMAC-SHA256 Barcode License Key:
- *       `MYBCL1-XXXX-XXXX-XXXX-XXXX` (exact same 26-char length as `MYSLIP-...` & `MYLIC1-...`)
- *       cryptographically bound to (System ID + Company ID + Expiry/Lifetime).
+ *     - Offline software generates a deterministic 26-character System+Company Unique Key:
+ *       `MYSLPB-XXXX-XXXX-XXXX-XXXX` (`MYSLPB` fixed + 16 uppercase hex chars bound to Hardware System ID + Company ID).
+ *     - Cloud Super Admin enters `MYSLPB-XXXX-XXXX-XXXX-XXXX` (or pastes the key + company details snippet)
+ *       at `/sakadmin/barcode-licenses`, automatically resolves/displays Company Details, and generates
+ *       a matching 26-character HMAC-SHA256 Barcode License Key:
+ *       `MYBCL1-XXXX-XXXX-XXXX-XXXX` strictly locked to that exact `MYSLPB-...` key.
  */
 class BarcodeLicenseService
 {
-    public const REQUEST_PREFIX = 'MSBC1';
+    public const BARCODE_SYSTEM_KEY_PREFIX = 'MYSLPB';
     public const LICENSE_PREFIX = 'MYBCL1';
     public const SETTING_LICENSE_KEY = 'barcode_offline_license_key';
     public const SETTING_LICENSE_META = 'barcode_offline_license_meta';
@@ -38,7 +37,7 @@ class BarcodeLicenseService
     private static array $entitlementCache = [];
 
     /* =========================================================================
-     * 1. EDITION DETECTION & SYSTEM ID
+     * 1. EDITION DETECTION & HARDWARE SYSTEM ID
      * ========================================================================= */
 
     public static function isOfflineEdition(): bool
@@ -62,7 +61,6 @@ class BarcodeLicenseService
         if (class_exists('\App\Adapters\License\OfflineLicenseAdapter')) {
             return \App\Adapters\License\OfflineLicenseAdapter::getSystemId();
         }
-        // Fallback deterministic fingerprint (matches OfflineLicenseAdapter::getSystemId exactly)
         $parts = [
             'MYSLIP-SYS-V1',
             php_uname('m'),
@@ -83,7 +81,7 @@ class BarcodeLicenseService
     }
 
     /* =========================================================================
-     * 2. CRYPTOGRAPHIC PRIMITIVES (SHARED BETWEEN CLOUD SUPER ADMIN & OFFLINE)
+     * 2. CRYPTOGRAPHIC PRIMITIVES & KEY NORMALIZATION
      * ========================================================================= */
 
     private static function getBarcodeHmacSecret(): string
@@ -100,11 +98,6 @@ class BarcodeLicenseService
             hash('sha256', OfflineLicenseCrypto::DEFAULT_PUBLIC_KEY_PEM),
         ];
         return hash('sha256', implode('#', $parts), true);
-    }
-
-    private static function computeRequestChecksum(string $b64Payload): string
-    {
-        return strtoupper(substr(hash_hmac('sha256', self::REQUEST_PREFIX . '|REQ|' . $b64Payload, self::getBarcodeHmacSecret()), 0, 8));
     }
 
     private static function base32Encode10(string $bytes10): string
@@ -145,6 +138,44 @@ class BarcodeLicenseService
         return $bytes;
     }
 
+    /**
+     * Deterministically generate the 26-char System + Company Barcode Key:
+     * Format: MYSLPB-XXXX-XXXX-XXXX-XXXX (`MYSLPB` is fixed).
+     */
+    public static function buildBarcodeSystemKey(string $hardwareSystemId, int $companyId): string
+    {
+        $normSysId = OfflineLicenseCrypto::normalizeSystemId($hardwareSystemId);
+        if (!OfflineLicenseCrypto::isValidSystemId($normSysId)) {
+            throw new RuntimeException('Invalid local System ID.');
+        }
+        if ($companyId <= 0) {
+            throw new RuntimeException('Invalid Company ID.');
+        }
+        $hex16 = strtoupper(substr(hash('sha256', self::BARCODE_SYSTEM_KEY_PREFIX . '|V1|' . $normSysId . '|' . $companyId), 0, 16));
+        return self::BARCODE_SYSTEM_KEY_PREFIX . '-' . implode('-', str_split($hex16, 4));
+    }
+
+    public static function normalizeBarcodeSystemKey(string $raw): string
+    {
+        $clean = strtoupper(trim($raw));
+        if (preg_match('/MYSLPB[-\s]?([A-F0-9]{4})[-\s]?([A-F0-9]{4})[-\s]?([A-F0-9]{4})[-\s]?([A-F0-9]{4})/i', $clean, $m)) {
+            return self::BARCODE_SYSTEM_KEY_PREFIX . '-' . strtoupper($m[1] . '-' . $m[2] . '-' . $m[3] . '-' . $m[4]);
+        }
+        $alnum = strtoupper(preg_replace('/[^A-Z0-9]/i', '', $clean));
+        if (str_starts_with($alnum, self::BARCODE_SYSTEM_KEY_PREFIX)) {
+            $body = substr($alnum, strlen(self::BARCODE_SYSTEM_KEY_PREFIX));
+            if (preg_match('/^[A-F0-9]{16}$/', $body)) {
+                return self::BARCODE_SYSTEM_KEY_PREFIX . '-' . implode('-', str_split($body, 4));
+            }
+        }
+        return $clean;
+    }
+
+    public static function isValidBarcodeSystemKey(string $key): bool
+    {
+        return (bool)preg_match('/^MYSLPB-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}$/', self::normalizeBarcodeSystemKey($key));
+    }
+
     public static function normalizeBarcodeLicenseKey(string $raw): string
     {
         $alnum = strtoupper(preg_replace('/[^A-Z0-9]/i', '', trim($raw)));
@@ -161,17 +192,17 @@ class BarcodeLicenseService
     }
 
     /* =========================================================================
-     * 3. UNIQUE SYSTEM + COMPANY REQUEST KEY (GENERATED OFFLINE, DECODED IN CLOUD)
+     * 3. OFFLINE COMPANY BARCODE KEY + SUPER ADMIN LOOKUP / SMART PARSING
      * ========================================================================= */
 
     /**
-     * Build a self-describing, integrity-checked Unique Barcode Request Key for an Offline company.
-     * Format: MSBC1-<base64url(deflated_json)>.<8-char-checksum>
+     * Build the active company's fixed-prefix `MYSLPB-XXXX-XXXX-XXXX-XXXX` Barcode System Key
+     * along with company metadata and a ready-to-share WhatsApp snippet.
      */
     public static function buildCompanyRequestKey(int $companyId, ?string $systemIdOverride = null): array
     {
         if ($companyId <= 0) {
-            throw new RuntimeException('Active company is required to generate Barcode Request Key.');
+            throw new RuntimeException('Active company is required to generate Barcode System Key.');
         }
 
         $db = Database::getInstance();
@@ -184,93 +215,179 @@ class BarcodeLicenseService
             throw new RuntimeException('Company profile not found.');
         }
 
-        $systemId = OfflineLicenseCrypto::normalizeSystemId($systemIdOverride ?: self::getLocalSystemId());
-        if (!OfflineLicenseCrypto::isValidSystemId($systemId)) {
+        $hardwareSysId = OfflineLicenseCrypto::normalizeSystemId($systemIdOverride ?: self::getLocalSystemId());
+        if (!OfflineLicenseCrypto::isValidSystemId($hardwareSysId)) {
             throw new RuntimeException('Unable to read a valid Local System ID.');
         }
 
+        $barcodeSystemKey = self::buildBarcodeSystemKey($hardwareSysId, (int)$company['id']);
         $companyName = trim((string)($company['company_name'] ?: ($company['business_name'] ?: 'Company #' . $companyId)));
-        $payload = [
-            'v'   => 1,
-            's'   => $systemId,
-            'cid' => (int)$company['id'],
-            'cn'  => mb_substr($companyName, 0, 80),
-            'mob' => mb_substr(preg_replace('/[^0-9+]/', '', (string)($company['mobile'] ?? '')), 0, 16),
-            'gst' => mb_substr(strtoupper(trim((string)($company['gstin'] ?? ''))), 0, 18),
-            'ct'  => mb_substr(trim((string)($company['city'] ?? '')), 0, 40),
-            'st'  => mb_substr(trim((string)($company['state'] ?? '')), 0, 40),
-        ];
+        $mobile = preg_replace('/[^0-9+]/', '', (string)($company['mobile'] ?? ''));
+        $gstin = strtoupper(trim((string)($company['gstin'] ?? '')));
+        $city = trim((string)($company['city'] ?? ''));
+        $state = trim((string)($company['state'] ?? ''));
+        $location = implode(', ', array_filter([$city, $state], fn($v) => $v !== ''));
 
-        $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $rawBytes = function_exists('gzdeflate') ? gzdeflate((string)$json, 9) : (string)$json;
-        $b64 = OfflineLicenseCrypto::base64UrlEncode((string)$rawBytes);
-        $chk = self::computeRequestChecksum($b64);
-        $requestKey = self::REQUEST_PREFIX . '-' . $b64 . '.' . $chk;
+        $shareLines = [
+            "Barcode Key: {$barcodeSystemKey}",
+            "Company: {$companyName} (#{$company['id']})",
+        ];
+        if ($mobile !== '') $shareLines[] = "Mobile: {$mobile}";
+        if ($gstin !== '') $shareLines[] = "GSTIN: {$gstin}";
+        if ($location !== '') $shareLines[] = "Location: {$location}";
 
         return [
-            'request_key' => $requestKey,
-            'system_id' => $systemId,
+            'barcode_system_key' => $barcodeSystemKey,
+            'request_key' => $barcodeSystemKey,
+            'share_text' => implode("\n", $shareLines),
+            'system_id' => $hardwareSysId,
             'company_id' => (int)$company['id'],
-            'company_name' => $payload['cn'],
-            'mobile' => $payload['mob'],
-            'gstin' => $payload['gst'],
-            'city' => $payload['ct'],
-            'state' => $payload['st'],
+            'company_name' => $companyName,
+            'mobile' => $mobile,
+            'gstin' => $gstin,
+            'city' => $city,
+            'state' => $state,
         ];
     }
 
     /**
-     * Decode and verify a customer's Unique Barcode Request Key (`MSBC1-...`) in Super Admin Panel.
-     * Works 100% offline/statelessly without querying the customer's local database.
+     * Parse either a bare `MYSLPB-XXXX-XXXX-XXXX-XXXX` key OR a full WhatsApp/text block containing
+     * the key and company details, AND cross-lookup existing Super Admin records (`offline_barcode_licenses`
+     * + `offline_issued_licenses`) so Super Admin sees full company details automatically!
      */
-    public static function decodeCompanyRequestKey(string $rawCode): array
+    public static function resolveKeyForSuperAdmin(string $rawInput): array
     {
-        $clean = preg_replace('/\s+/', '', trim($rawCode));
-        if (!preg_match('/^MSBC1-([A-Za-z0-9_-]+)\.([A-Fa-f0-9]{8})$/', $clean, $m)) {
-            throw new RuntimeException('Invalid Barcode Unique Key format. Please paste the complete key starting with MSBC1- copied from Myslip - Electron.');
+        $text = trim($rawInput);
+        $barcodeKey = self::normalizeBarcodeSystemKey($text);
+        if (!self::isValidBarcodeSystemKey($barcodeKey)) {
+            throw new RuntimeException('Invalid Barcode System Key. Expected format: MYSLPB-XXXX-XXXX-XXXX-XXXX (26 characters, starting with MYSLPB).');
         }
 
-        $b64 = $m[1];
-        $givenChk = strtoupper($m[2]);
-        $expectedChk = self::computeRequestChecksum($b64);
-        if (!hash_equals($expectedChk, $givenChk)) {
-            throw new RuntimeException('Barcode Unique Key checksum mismatch. Please ask the customer to re-copy the full key without missing characters.');
+        // Extract optional company details if pasted from "Copy Key + Company Details"
+        $parsed = [
+            'company_id' => 1,
+            'company_name' => '',
+            'mobile' => '',
+            'gstin' => '',
+            'city' => '',
+            'state' => '',
+        ];
+        if (preg_match('/^Company\s*:\s*(.+)$/mi', $text, $m)) {
+            $cn = trim($m[1]);
+            if (preg_match('/^(.*?)\s*\(#(\d+)\)\s*$/', $cn, $cm)) {
+                $parsed['company_name'] = trim($cm[1]);
+                $parsed['company_id'] = max(1, (int)$cm[2]);
+            } else {
+                $parsed['company_name'] = $cn;
+            }
+        }
+        if (preg_match('/^Mobile\s*:\s*([0-9+\-\s]+)$/mi', $text, $m)) {
+            $parsed['mobile'] = preg_replace('/[^0-9+]/', '', trim($m[1]));
+        }
+        if (preg_match('/^GSTIN\s*:\s*([A-Z0-9]+)$/mi', $text, $m)) {
+            $parsed['gstin'] = strtoupper(trim($m[1]));
+        }
+        if (preg_match('/^Location\s*:\s*(.+)$/mi', $text, $m)) {
+            $parts = array_map('trim', explode(',', trim($m[1]), 2));
+            if (count($parts) === 2) {
+                $parsed['city'] = $parts[0];
+                $parsed['state'] = $parts[1];
+            } elseif (count($parts) === 1) {
+                $parsed['state'] = $parts[0];
+            }
         }
 
-        $rawBytes = OfflineLicenseCrypto::base64UrlDecode($b64);
-        if ($rawBytes === false || $rawBytes === '') {
-            throw new RuntimeException('Unable to decode Barcode Unique Key payload.');
+        // Lookup in Super Admin ledgers (1. offline_barcode_licenses, 2. offline_issued_licenses)
+        self::ensureSuperAdminTable();
+        $db = Database::getInstance();
+
+        $matchedSource = 'manual';
+        $hardwareSysId = '';
+        $existingLicenses = $db->fetchAll(
+            "SELECT `id`, `license_id`, `system_id`, `company_local_id`, `company_name`, `mobile`, `gstin`, `city`, `state`, `validity_type`, `expiry_date`, `license_key`, `status`, `created_at`
+             FROM `offline_barcode_licenses`
+             WHERE `request_code` = :bk OR `system_id` = :bk2
+             ORDER BY `id` DESC LIMIT 10",
+            ['bk' => $barcodeKey, 'bk2' => $barcodeKey]
+        );
+
+        if (!empty($existingLicenses)) {
+            $latest = $existingLicenses[0];
+            $matchedSource = 'barcode_ledger';
+            $hardwareSysId = (string)($latest['system_id'] ?? '');
+            if ($parsed['company_name'] === '' && !empty($latest['company_name'])) {
+                $parsed['company_name'] = (string)$latest['company_name'];
+            }
+            if ((int)$parsed['company_id'] <= 1 && !empty($latest['company_local_id'])) {
+                $parsed['company_id'] = (int)$latest['company_local_id'];
+            }
+            if ($parsed['mobile'] === '' && !empty($latest['mobile'])) {
+                $parsed['mobile'] = (string)$latest['mobile'];
+            }
+            if ($parsed['gstin'] === '' && !empty($latest['gstin'])) {
+                $parsed['gstin'] = (string)$latest['gstin'];
+            }
+            if ($parsed['city'] === '' && !empty($latest['city'])) {
+                $parsed['city'] = (string)$latest['city'];
+            }
+            if ($parsed['state'] === '' && !empty($latest['state'])) {
+                $parsed['state'] = (string)$latest['state'];
+            }
         }
 
-        $json = function_exists('gzinflate') ? @gzinflate($rawBytes) : false;
-        if ($json === false) {
-            $json = $rawBytes;
+        // Cross-match against offline_issued_licenses (scans distinct hardware System IDs for company slots 1..15)
+        if ($matchedSource === 'manual' || $hardwareSysId === '' || $hardwareSysId === $barcodeKey) {
+            try {
+                $hasOffTbl = !empty($db->fetchAll("SHOW TABLES LIKE 'offline_issued_licenses'"));
+                if ($hasOffTbl) {
+                    $offRows = $db->fetchAll(
+                        "SELECT `system_id`, `customer_name`, `company_name`, `mobile`, `deployment_mode`
+                         FROM `offline_issued_licenses`
+                         ORDER BY `id` DESC LIMIT 500"
+                    );
+                    $seenSys = [];
+                    foreach ($offRows as $orow) {
+                        $candSys = OfflineLicenseCrypto::normalizeSystemId((string)($orow['system_id'] ?? ''));
+                        if ($candSys === '' || isset($seenSys[$candSys]) || !OfflineLicenseCrypto::isValidSystemId($candSys)) {
+                            continue;
+                        }
+                        $seenSys[$candSys] = true;
+                        for ($slot = 1; $slot <= 15; $slot++) {
+                            if (self::buildBarcodeSystemKey($candSys, $slot) === $barcodeKey) {
+                                $hardwareSysId = $candSys;
+                                $parsed['company_id'] = $slot;
+                                if ($parsed['company_name'] === '') {
+                                    $parsed['company_name'] = trim((string)($orow['company_name'] ?: ($orow['customer_name'] ?? '')));
+                                }
+                                if ($parsed['mobile'] === '' && !empty($orow['mobile'])) {
+                                    $parsed['mobile'] = (string)$orow['mobile'];
+                                }
+                                $matchedSource = 'offline_license_ledger';
+                                break 2;
+                            }
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                // Non-fatal
+            }
         }
 
-        $data = json_decode((string)$json, true);
-        if (!is_array($data) || empty($data['s']) || empty($data['cid'])) {
-            throw new RuntimeException('Decoded Barcode Unique Key is incomplete or corrupted.');
-        }
-
-        $systemId = OfflineLicenseCrypto::normalizeSystemId((string)$data['s']);
-        if (!OfflineLicenseCrypto::isValidSystemId($systemId)) {
-            throw new RuntimeException('Decoded System ID inside the Unique Key is invalid.');
-        }
-
-        $companyId = (int)$data['cid'];
-        if ($companyId <= 0) {
-            throw new RuntimeException('Decoded Company ID inside the Unique Key is invalid.');
+        if ($matchedSource === 'manual' && $parsed['company_name'] !== '') {
+            $matchedSource = 'pasted_details';
         }
 
         return [
-            'request_key' => $clean,
-            'system_id' => $systemId,
-            'company_id' => $companyId,
-            'company_name' => trim((string)($data['cn'] ?? ('Company #' . $companyId))),
-            'mobile' => trim((string)($data['mob'] ?? '')),
-            'gstin' => strtoupper(trim((string)($data['gst'] ?? ''))),
-            'city' => trim((string)($data['ct'] ?? '')),
-            'state' => trim((string)($data['st'] ?? '')),
+            'barcode_system_key' => $barcodeKey,
+            'hardware_system_id' => $hardwareSysId,
+            'company_id' => (int)$parsed['company_id'],
+            'company_name' => $parsed['company_name'],
+            'mobile' => $parsed['mobile'],
+            'gstin' => $parsed['gstin'],
+            'city' => $parsed['city'],
+            'state' => $parsed['state'],
+            'matched_source' => $matchedSource,
+            'existing_licenses' => $existingLicenses,
         ];
     }
 
@@ -279,17 +396,14 @@ class BarcodeLicenseService
      * ========================================================================= */
 
     /**
-     * Generate a compact 26-character Hardware + Company bound Offline Barcode License Key.
+     * Generate a compact 26-character Barcode License Key strictly bound to `MYSLPB-XXXX-XXXX-XXXX-XXXX`.
      * `$expiryDate = null` generates a Perpetual / Lifetime Barcode License.
      */
-    public static function generateBarcodeLicenseKey(string $systemId, int $companyId, ?string $expiryDate = null): string
+    public static function generateBarcodeLicenseKey(string $barcodeSystemKey, ?string $expiryDate = null): string
     {
-        $normSysId = OfflineLicenseCrypto::normalizeSystemId($systemId);
-        if (!OfflineLicenseCrypto::isValidSystemId($normSysId)) {
-            throw new RuntimeException('Invalid System ID.');
-        }
-        if ($companyId <= 0) {
-            throw new RuntimeException('Invalid Company ID.');
+        $normKey = self::normalizeBarcodeSystemKey($barcodeSystemKey);
+        if (!self::isValidBarcodeSystemKey($normKey)) {
+            throw new RuntimeException('Invalid Barcode System Key. Expected format: MYSLPB-XXXX-XXXX-XXXX-XXXX.');
         }
 
         $expiryDays = 0; // 0 = Lifetime / Perpetual
@@ -305,15 +419,15 @@ class BarcodeLicenseService
             }
         }
 
-        $compSlot = $companyId & 0x3FF; // 10 bits
-        $hdr = (($expiryDays & 0x3FFF) << 10) | $compSlot;
+        // 24-bit header: [expiryDays:14][version:4=1][flags:6=0]
+        $hdr = (($expiryDays & 0x3FFF) << 10) | (1 << 6);
         $header3Bytes = chr(($hdr >> 16) & 0xFF)
             . chr(($hdr >> 8) & 0xFF)
             . chr($hdr & 0xFF);
 
-        // 56-bit (7-byte) HMAC-SHA256 tag strictly bound to (System ID + exact Company ID + Header)
+        // 56-bit (7-byte) HMAC-SHA256 tag strictly bound to `MYSLPB-XXXX-XXXX-XXXX-XXXX` + Header
         $tag7Bytes = substr(
-            hash_hmac('sha256', self::LICENSE_PREFIX . '|' . $normSysId . '|' . $companyId . '|' . $header3Bytes, self::getBarcodeHmacSecret(), true),
+            hash_hmac('sha256', self::LICENSE_PREFIX . '|' . $normKey . '|' . $header3Bytes, self::getBarcodeHmacSecret(), true),
             0,
             7
         );
@@ -323,16 +437,13 @@ class BarcodeLicenseService
     }
 
     /**
-     * Verify a 26-char Barcode License Key (`MYBCL1-...`) against a specific local System ID & Company ID.
+     * Verify a 26-char Barcode License Key (`MYBCL1-...`) against the local company's `MYSLPB-...` key.
      */
-    public static function verifyBarcodeLicenseKey(string $rawKey, string $expectedSystemId, int $expectedCompanyId): array
+    public static function verifyBarcodeLicenseKey(string $rawKey, string $expectedBarcodeSystemKey): array
     {
-        $normSysId = OfflineLicenseCrypto::normalizeSystemId($expectedSystemId);
-        if (!OfflineLicenseCrypto::isValidSystemId($normSysId)) {
-            throw new RuntimeException('Local System ID is unavailable for Barcode license verification.');
-        }
-        if ($expectedCompanyId <= 0) {
-            throw new RuntimeException('Active Company ID is required for Barcode license verification.');
+        $normTarget = self::normalizeBarcodeSystemKey($expectedBarcodeSystemKey);
+        if (!self::isValidBarcodeSystemKey($normTarget)) {
+            throw new RuntimeException('Local Barcode System Key is unavailable for verification.');
         }
 
         $normalized = self::normalizeBarcodeLicenseKey($rawKey);
@@ -346,13 +457,13 @@ class BarcodeLicenseService
         $givenTag = substr($bytes10, 3, 7);
 
         $expectedTag = substr(
-            hash_hmac('sha256', self::LICENSE_PREFIX . '|' . $normSysId . '|' . $expectedCompanyId . '|' . $header3Bytes, self::getBarcodeHmacSecret(), true),
+            hash_hmac('sha256', self::LICENSE_PREFIX . '|' . $normTarget . '|' . $header3Bytes, self::getBarcodeHmacSecret(), true),
             0,
             7
         );
 
         if (!hash_equals($expectedTag, $givenTag)) {
-            throw new RuntimeException('Barcode License Key verification failed! This key is invalid or belongs to a different computer or company.');
+            throw new RuntimeException("Barcode License Key verification failed! This license does not match [{$normTarget}] (wrong computer or different company).");
         }
 
         $hdr = (ord($header3Bytes[0]) << 16) | (ord($header3Bytes[1]) << 8) | ord($header3Bytes[2]);
@@ -371,8 +482,7 @@ class BarcodeLicenseService
         return [
             'valid' => true,
             'license_key' => $normalized,
-            'system_id' => $normSysId,
-            'company_id' => $expectedCompanyId,
+            'barcode_system_key' => $normTarget,
             'is_lifetime' => $isLifetime,
             'expiry_date' => $expiryDate,
         ];
@@ -382,10 +492,6 @@ class BarcodeLicenseService
      * 5. UNIFIED ENTITLEMENT CHECK (CLOUD PLAN vs OFFLINE LICENSE)
      * ========================================================================= */
 
-    /**
-     * Authoritative Cloud plan eligibility check:
-     * Barcode is ONLY available in `Premium Enterprise` (slug `premium`) active paid subscriptions.
-     */
     public static function getCloudPlanStatus(int $companyId): array
     {
         if ($companyId <= 0) {
@@ -432,9 +538,6 @@ class BarcodeLicenseService
         ];
     }
 
-    /**
-     * Authoritative Offline Barcode license check for a specific company on this machine.
-     */
     public static function getOfflineLicenseStatus(int $companyId): array
     {
         if ($companyId <= 0) {
@@ -459,10 +562,12 @@ class BarcodeLicenseService
         }
 
         try {
-            $verified = self::verifyBarcodeLicenseKey($storedKey, self::getLocalSystemId(), $companyId);
+            $expectedBcKey = self::buildBarcodeSystemKey(self::getLocalSystemId(), $companyId);
+            $verified = self::verifyBarcodeLicenseKey($storedKey, $expectedBcKey);
             return [
                 'licensed' => true,
                 'license_key' => $verified['license_key'],
+                'barcode_system_key' => $expectedBcKey,
                 'is_lifetime' => $verified['is_lifetime'],
                 'expiry_date' => $verified['expiry_date'],
                 'reason' => $verified['is_lifetime']
@@ -480,9 +585,6 @@ class BarcodeLicenseService
         }
     }
 
-    /**
-     * Single source of truth checked across GlobalSettingsService, BarcodeController, and views.
-     */
     public static function getEntitlement(?int $companyId = null, bool $fresh = false): array
     {
         $cid = $companyId ?? (int)(Session::getCompanyId() ?? 0);
@@ -529,22 +631,20 @@ class BarcodeLicenseService
         return !empty($ent['entitled']);
     }
 
-    /**
-     * Verify and persist an Offline Barcode License Key for `$companyId`, and immediately enable Barcode.
-     */
     public static function activateOfflineBarcodeLicense(int $companyId, string $rawKey, int $userId = 0): array
     {
         if (!self::isOfflineEdition()) {
             throw new RuntimeException('Offline Barcode license activation is only available in Myslip Offline Edition.');
         }
 
-        $verified = self::verifyBarcodeLicenseKey($rawKey, self::getLocalSystemId(), $companyId);
+        $expectedBcKey = self::buildBarcodeSystemKey(self::getLocalSystemId(), $companyId);
+        $verified = self::verifyBarcodeLicenseKey($rawKey, $expectedBcKey);
 
         GlobalSettingsService::ensureTable();
         $db = Database::getInstance();
         $metaJson = json_encode([
             'license_key' => $verified['license_key'],
-            'system_id' => $verified['system_id'],
+            'barcode_system_key' => $expectedBcKey,
             'company_id' => $companyId,
             'is_lifetime' => $verified['is_lifetime'],
             'expiry_date' => $verified['expiry_date'],
@@ -582,10 +682,6 @@ class BarcodeLicenseService
             unset(self::$entitlementCache[$companyId]);
         }
     }
-
-    /* =========================================================================
-     * 6. SUPER ADMIN LEDGER TABLE MIGRATION
-     * ========================================================================= */
 
     public static function ensureSuperAdminTable(): void
     {
