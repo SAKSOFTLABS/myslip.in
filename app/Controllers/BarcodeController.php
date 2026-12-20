@@ -9,6 +9,7 @@ use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\Item;
 use App\Services\BarcodeEncoder;
+use App\Services\BarcodeLicenseService;
 use App\Services\BarcodeService;
 use App\Services\GlobalSettingsService;
 use App\Services\PermissionService;
@@ -27,7 +28,11 @@ class BarcodeController extends Controller
             return null;
         }
         if (!GlobalSettingsService::isBarcodeEnabled($companyId)) {
-            $this->jsonError('Barcode module is disabled in Global Settings → Premium Features.', [], 403);
+            $ent = BarcodeLicenseService::getEntitlement($companyId, true);
+            $msg = empty($ent['entitled'])
+                ? (string)($ent['reason'] ?: 'Barcode feature is locked.')
+                : 'Barcode module is disabled in Global Settings → Premium Features.';
+            $this->jsonError($msg, ['entitlement' => $ent], 403);
             return null;
         }
         return $companyId;
@@ -37,7 +42,11 @@ class BarcodeController extends Controller
     {
         $companyId = (int)(Session::getCompanyId() ?? 0);
         if ($companyId <= 0 || !GlobalSettingsService::isBarcodeEnabled($companyId)) {
-            $this->flash('warning', 'Enable Barcode under Settings → Global Settings → Premium Features first.');
+            $ent = $companyId > 0 ? BarcodeLicenseService::getEntitlement($companyId, true) : ['entitled' => false, 'reason' => ''];
+            $msg = empty($ent['entitled']) && !empty($ent['reason'])
+                ? (string)$ent['reason']
+                : 'Enable Barcode under Settings → Global Settings → Premium Features first.';
+            $this->flash('warning', $msg);
             $this->redirect('/settings/global');
             return null;
         }
@@ -95,7 +104,26 @@ class BarcodeController extends Controller
         try {
             if ($enableFlag !== null) {
                 $isOn = ($enableFlag === '1' || $enableFlag === 1 || $enableFlag === true || $enableFlag === 'true' || $enableFlag === 'on');
+                if ($isOn) {
+                    $ent = BarcodeLicenseService::getEntitlement($companyId, true);
+                    if (empty($ent['entitled'])) {
+                        $this->jsonError(
+                            (string)($ent['reason'] ?: 'Barcode feature requires activation.'),
+                            ['requires_license' => !empty($ent['requires_offline_license']), 'entitlement' => $ent],
+                            403
+                        );
+                        return;
+                    }
+                }
                 GlobalSettingsService::saveSettings($companyId, [GlobalSettingsService::KEY_ENABLE_BARCODE => $isOn]);
+                if (!$isOn) {
+                    $this->jsonSuccess('Barcode module disabled.', ['enabled' => false]);
+                    return;
+                }
+            } elseif (!BarcodeLicenseService::hasValidEntitlement($companyId, true)) {
+                $ent = BarcodeLicenseService::getEntitlement($companyId);
+                $this->jsonError((string)($ent['reason'] ?: 'Barcode feature requires activation.'), ['entitlement' => $ent], 403);
+                return;
             }
 
             $saved = BarcodeService::saveConfig($companyId, [
@@ -126,6 +154,52 @@ class BarcodeController extends Controller
         } catch (\Throwable $e) {
             error_log('BarcodeController::saveConfig failed: ' . $e->getMessage());
             $this->jsonError('Failed to save Barcode Configuration: ' . $e->getMessage(), [], 500);
+        }
+    }
+
+    /**
+     * POST /settings/barcode/activate-license — Verify & activate Offline Barcode Add-On License Key (AJAX)
+     */
+    public function activateLicense(): void
+    {
+        $token = $this->request->input('_token');
+        if (!Security::validateCsrfToken($token)) {
+            $this->jsonError('Invalid or expired security token. Please refresh the page.', [], 419);
+            return;
+        }
+
+        $companyId = (int)(Session::getCompanyId() ?? 0);
+        if ($companyId <= 0) {
+            $this->jsonError('No active company selected.', [], 403);
+            return;
+        }
+
+        if (!BarcodeLicenseService::isOfflineEdition()) {
+            $this->jsonError('Offline Barcode license keys are only for Myslip Offline Edition. In Cloud Edition, Barcode is exclusively included in the Premium Enterprise plan.', [], 403);
+            return;
+        }
+
+        $rawKey = trim((string)$this->request->input('license_key', ''));
+        if ($rawKey === '') {
+            $this->jsonError('Please enter the 26-character Barcode License Key received from Super Admin.', [], 422);
+            return;
+        }
+
+        try {
+            $verified = BarcodeLicenseService::activateOfflineBarcodeLicense($companyId, $rawKey, (int)(Session::getUserId() ?? 0));
+            AuditLog::log('Offline Barcode License Activated', 'Barcode', $companyId, [
+                'license_key' => $verified['license_key'],
+                'is_lifetime' => $verified['is_lifetime'] ? 1 : 0,
+                'expiry_date' => $verified['expiry_date'],
+            ]);
+
+            $validityText = $verified['is_lifetime'] ? 'Lifetime' : ('Valid until ' . formatDate($verified['expiry_date']));
+            $this->jsonSuccess("Barcode Premium Add-On activated ({$validityText}) and enabled for this company!", [
+                'entitlement' => BarcodeLicenseService::getEntitlement($companyId, true),
+                'enabled' => true,
+            ]);
+        } catch (\Throwable $e) {
+            $this->jsonError($e->getMessage(), [], 422);
         }
     }
 

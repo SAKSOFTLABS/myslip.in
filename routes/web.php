@@ -292,6 +292,7 @@ Router::post('/settings/global/sale-price-config', 'SettingsController@saveSaleP
 // Premium Barcode Management, Printer Configuration, Visual Designer & Print Engine
 Router::get('/settings/barcode/config', 'BarcodeController@getConfig', $permAny(['barcode.view_config', 'barcode.manage_config', 'settings.manage']));
 Router::post('/settings/barcode/config', 'BarcodeController@saveConfig', $permAny(['barcode.manage_config', 'settings.manage']));
+Router::post('/settings/barcode/activate-license', 'BarcodeController@activateLicense', $permAny(['barcode.manage_config', 'settings.manage']));
 Router::post('/settings/barcode/printer-config', 'BarcodeController@savePrinterConfig', $permAny(['barcode.manage_config', 'settings.manage']));
 Router::post('/settings/barcode/printer-config/reset', 'BarcodeController@resetPrinterConfig', $permAny(['barcode.manage_config', 'settings.manage']));
 Router::get('/settings/barcode/designer', 'BarcodeController@designer', $permAny(['barcode.design', 'barcode.manage_config', 'settings.manage']));
@@ -399,6 +400,11 @@ Router::post('/sakadmin/offline-licenses/signing-key', 'SuperAdminOfflineLicense
 Router::post('/sakadmin/offline-licenses/generate', 'SuperAdminOfflineLicenseController@generate', $superAdminMiddlewares);
 Router::get('/sakadmin/offline-licenses/download/{id}', 'SuperAdminOfflineLicenseController@download', $superAdminMiddlewares);
 Router::post('/sakadmin/offline-licenses/revoke/{id}', 'SuperAdminOfflineLicenseController@revoke', $superAdminMiddlewares);
+// Offline Barcode Add-On License Generator (/sakadmin/barcode-licenses)
+Router::get('/sakadmin/barcode-licenses', 'SuperAdminBarcodeLicenseController@index', $superAdminMiddlewares);
+Router::post('/sakadmin/barcode-licenses/decode', 'SuperAdminBarcodeLicenseController@decode', $superAdminMiddlewares);
+Router::post('/sakadmin/barcode-licenses/generate', 'SuperAdminBarcodeLicenseController@generate', $superAdminMiddlewares);
+Router::post('/sakadmin/barcode-licenses/revoke/{id}', 'SuperAdminBarcodeLicenseController@revoke', $superAdminMiddlewares);
 Router::get('/sakadmin/users', 'SuperAdminController@users', $superAdminMiddlewares);
 Router::post('/sakadmin/users/reset-password/{id}', 'SuperAdminController@resetUserPassword', $superAdminMiddlewares);
 Router::get('/sakadmin/logs', 'SuperAdminController@logs', $superAdminMiddlewares);

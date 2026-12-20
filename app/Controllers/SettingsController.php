@@ -61,6 +61,19 @@ class SettingsController extends Controller
         $barcodePreview = BarcodeService::previewNextBarcode($companyId);
         $barcodePrinterConfig = BarcodeService::getActivePrinterConfig($companyId);
         $barcodeTemplates = BarcodeService::getTemplates($companyId);
+        $barcodeEntitlement = \App\Services\BarcodeLicenseService::getEntitlement($companyId, true);
+        $barcodeRequestData = null;
+        if (!empty($barcodeEntitlement['is_offline']) && $companyId > 0) {
+            try {
+                $barcodeRequestData = \App\Services\BarcodeLicenseService::buildCompanyRequestKey($companyId);
+            } catch (\Throwable $e) {
+                $barcodeRequestData = null;
+            }
+        }
+        // Reflect live entitlement state in toggle rendering
+        if (empty($barcodeEntitlement['entitled'])) {
+            $settings[GlobalSettingsService::KEY_ENABLE_BARCODE] = false;
+        }
 
         $this->view('settings.global', [
             'pageTitle' => 'Global Settings',
@@ -75,6 +88,8 @@ class SettingsController extends Controller
             'barcodePrinterConfig' => $barcodePrinterConfig,
             'barcodeTemplates' => $barcodeTemplates,
             'barcodeLabelPresets' => BarcodeService::LABEL_PRESETS,
+            'barcodeEntitlement' => $barcodeEntitlement,
+            'barcodeRequestData' => $barcodeRequestData,
         ]);
     }
 
@@ -185,6 +200,15 @@ class SettingsController extends Controller
             }
         }
 
+        $barcodeBlockedMsg = null;
+        if (!empty($payload[GlobalSettingsService::KEY_ENABLE_BARCODE])) {
+            $bcEnt = \App\Services\BarcodeLicenseService::getEntitlement($companyId, true);
+            if (empty($bcEnt['entitled'])) {
+                $payload[GlobalSettingsService::KEY_ENABLE_BARCODE] = false;
+                $barcodeBlockedMsg = (string)($bcEnt['reason'] ?: 'Barcode feature requires an active license or Premium Enterprise plan.');
+            }
+        }
+
         try {
             $saved = GlobalSettingsService::saveSettings($companyId, $payload);
 
@@ -194,7 +218,11 @@ class SettingsController extends Controller
             }
             AuditLog::log('Global Settings Updated', 'Settings', $companyId, $auditData);
 
-            $this->flash('success', 'Global Settings saved successfully.');
+            if ($barcodeBlockedMsg !== null) {
+                $this->flash('warning', 'Global Settings saved, but Enable Barcode was kept OFF: ' . $barcodeBlockedMsg);
+            } else {
+                $this->flash('success', 'Global Settings saved successfully.');
+            }
         } catch (\Throwable $e) {
             $this->flash('danger', 'Failed to save Global Settings: ' . $e->getMessage());
         }

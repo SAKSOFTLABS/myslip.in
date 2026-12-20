@@ -354,7 +354,10 @@ class GlobalSettingsService
 
     public static function isBarcodeEnabled(?int $companyId = null): bool
     {
-        return self::getBool(self::KEY_ENABLE_BARCODE, $companyId);
+        if (!self::getBool(self::KEY_ENABLE_BARCODE, $companyId)) {
+            return false;
+        }
+        return BarcodeLicenseService::hasValidEntitlement($companyId);
     }
 
     public static function isPreOrderEnabled(?int $companyId = null): bool

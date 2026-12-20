@@ -1,17 +1,17 @@
 {
     "app":  "Myslip - Electron",
     "update_type":  "patch",
-    "version":  "1.0.31",
+    "version":  "1.0.32",
     "released_at":  "2026-12-20",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.31.zip",
-    "patch_sha256":  "376C4817BF6CDC4A4072D31006F333A85EFDDCB8B6FDD66E32977CCA87FD73F7",
-    "patch_size_bytes":  3294091,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.31.zip",
-    "sha256":  "376C4817BF6CDC4A4072D31006F333A85EFDDCB8B6FDD66E32977CCA87FD73F7",
-    "size_bytes":  3294091,
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.32.zip",
+    "patch_sha256":  "E416893CDFBD5890EE75F95EE44B7499B71F2EDC40A8ED17D579461F98A2C047",
+    "patch_size_bytes":  3305430,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.32.zip",
+    "sha256":  "E416893CDFBD5890EE75F95EE44B7499B71F2EDC40A8ED17D579461F98A2C047",
+    "size_bytes":  3305430,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Remove Rem. Cap and Customers columns from Pre-Order list"
+                          "Add Offline Barcode Premium Add-On License Key Activation (System+Company bound) and Cloud Premium Enterprise plan gating"
                       ]
 }

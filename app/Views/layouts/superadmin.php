@@ -7,6 +7,7 @@ $isPlansActive = str_contains($currentUri, '/sakadmin/plans') || str_contains($c
 $isUpiSettingsActive = str_contains($currentUri, '/sakadmin/subscription-settings/upi');
 $isUpiPaymentsActive = str_contains($currentUri, '/sakadmin/subscription-payments');
 $isOfflineLicActive = str_contains($currentUri, '/sakadmin/offline-licenses');
+$isBarcodeLicActive = str_contains($currentUri, '/sakadmin/barcode-licenses');
 $pendingUpiPaymentsCount = \App\Models\SubscriptionPaymentRequest::countPending();
 $isBillDesignsActive = (str_contains($currentUri, '/sakadmin/bill-designs') || str_contains($currentUri, '/admin/bill-designs')) && !str_contains($currentUri, '/bill-designs/settings') && !str_contains($currentUri, '/bill-designs/entitlements');
 $isEntitlementsActive = str_contains($currentUri, '/sakadmin/bill-designs/entitlements') || str_contains($currentUri, '/admin/bill-designs/entitlements');
@@ -229,6 +230,12 @@ $isLogsActive = str_contains($currentUri, '/sakadmin/logs') || str_contains($cur
                     <a href="<?= url('/sakadmin/offline-licenses') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="Offline License Generator">
                         <i class="bi bi-key-fill text-warning menu-icon"></i>
                         <span class="menu-title">Offline Licenses</span>
+                    </a>
+                </li>
+                <li class="menu-item <?= $isBarcodeLicActive ? 'active' : '' ?>">
+                    <a href="<?= url('/sakadmin/barcode-licenses') ?>" class="menu-link" data-bs-toggle="tooltip" data-bs-placement="right" title="Offline Barcode Feature Licenses">
+                        <i class="bi bi-upc-scan text-warning menu-icon"></i>
+                        <span class="menu-title">Barcode Licenses</span>
                     </a>
                 </li>
                 <li class="menu-item <?= $isBillDesignsActive ? 'active' : '' ?>">

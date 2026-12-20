@@ -15,6 +15,10 @@ $bcPreview = $barcodePreview ?? ['barcode' => '1000', 'symbology' => 'CODE128', 
 $bcPrinter = $barcodePrinterConfig ?? \App\Services\BarcodeService::DEFAULT_PRINTER_CONFIG;
 $bcTemplates = $barcodeTemplates ?? [];
 $bcPresets = $barcodeLabelPresets ?? \App\Services\BarcodeService::LABEL_PRESETS;
+$bcEnt = $barcodeEntitlement ?? \App\Services\BarcodeLicenseService::getEntitlement();
+$bcIsOffline = !empty($bcEnt['is_offline']);
+$bcEntitled = !empty($bcEnt['entitled']);
+$bcReq = $barcodeRequestData ?? null;
 $canManageBarcode = can_any(['barcode.manage_config', 'settings.manage']);
 $canDesignBarcode = can_any(['barcode.design', 'barcode.manage_config', 'settings.manage']);
 ?>
@@ -49,15 +53,53 @@ $canDesignBarcode = can_any(['barcode.design', 'barcode.manage_config', 'setting
                                 $inputId = 'globalSetting_' . $key;
                                 $isChecked = !empty($currentSettings[$key]);
                                 $configModalId = $item['configure_modal'] ?? null;
+                                $isBarcodeRow = ($key === \App\Services\GlobalSettingsService::KEY_ENABLE_BARCODE);
+                                $isCloudLockedBarcode = ($isBarcodeRow && !$bcIsOffline && !$bcEntitled);
+                                $isOfflineLockedBarcode = ($isBarcodeRow && $bcIsOffline && !$bcEntitled);
+                                if ($isCloudLockedBarcode || $isOfflineLockedBarcode) {
+                                    $isChecked = false;
+                                }
                             ?>
-                                <div class="list-group-item d-flex justify-content-between align-items-center py-3 px-4 gap-2">
-                                    <label class="form-check-label d-flex align-items-center gap-3 mb-0 flex-grow-1" for="<?= e($inputId) ?>" style="cursor: pointer;">
+                                <div class="list-group-item d-flex flex-wrap justify-content-between align-items-center py-3 px-4 gap-2">
+                                    <label class="form-check-label d-flex flex-wrap align-items-center gap-2 mb-0 flex-grow-1" for="<?= e($inputId) ?>" style="cursor: <?= $isCloudLockedBarcode ? 'not-allowed' : 'pointer' ?>;">
                                         <span class="fw-bold text-muted" style="min-width: 24px;"><?= $serial++ ?>.</span>
                                         <span class="fw-semibold text-dark"><?= e($item['label']) ?></span>
+                                        <?php if ($isBarcodeRow): ?>
+                                            <?php if ($isCloudLockedBarcode): ?>
+                                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1">
+                                                    <i class="bi bi-lock-fill me-1"></i>Premium Enterprise Only
+                                                </span>
+                                            <?php elseif (!$bcIsOffline && $bcEntitled): ?>
+                                                <span class="badge bg-success-subtle text-success border border-success-subtle ms-1">
+                                                    <i class="bi bi-patch-check-fill me-1"></i>Premium Enterprise
+                                                </span>
+                                            <?php elseif ($isOfflineLockedBarcode): ?>
+                                                <span id="bcLicenseStatusBadge" class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1">
+                                                    <i class="bi bi-key-fill me-1"></i>Add-On License Required
+                                                </span>
+                                            <?php elseif ($bcIsOffline && $bcEntitled): ?>
+                                                <span id="bcLicenseStatusBadge" class="badge bg-success-subtle text-success border border-success-subtle ms-1">
+                                                    <i class="bi bi-patch-check-fill me-1"></i><?= !empty($bcEnt['is_lifetime']) ? 'Licensed (Lifetime)' : ('Licensed till ' . formatDate($bcEnt['expiry_date'])) ?>
+                                                </span>
+                                            <?php endif; ?>
+                                        <?php endif; ?>
                                     </label>
-                                    <div class="d-flex align-items-center gap-3 flex-shrink-0">
-                                        <?php if ($configModalId):
-                                            $hideWhenOff = !empty($item['configure_requires_enabled']) && !$isChecked;
+                                    <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                                        <?php if ($isCloudLockedBarcode): ?>
+                                            <a href="<?= url('/subscription') ?>" class="btn btn-sm btn-warning fw-semibold px-3">
+                                                <i class="bi bi-stars me-1"></i> Upgrade to Premium Enterprise
+                                            </a>
+                                        <?php elseif ($isOfflineLockedBarcode): ?>
+                                            <button type="button"
+                                                    id="btnActivateBarcodeLicense"
+                                                    class="btn btn-sm btn-warning fw-semibold px-3"
+                                                    data-bs-toggle="modal"
+                                                    data-bs-target="#barcodeLicenseActivationModal">
+                                                <i class="bi bi-key-fill me-1"></i> Activate License
+                                            </button>
+                                        <?php endif; ?>
+                                        <?php if ($configModalId && !$isCloudLockedBarcode):
+                                            $hideWhenOff = (!empty($item['configure_requires_enabled']) && !$isChecked) || $isOfflineLockedBarcode;
                                         ?>
                                             <button type="button"
                                                     id="btnConfigure_<?= e($key) ?>"
@@ -71,11 +113,12 @@ $canDesignBarcode = can_any(['barcode.design', 'barcode.manage_config', 'setting
                                             <input class="form-check-input"
                                                    type="checkbox"
                                                    role="switch"
-                                                   style="width: 2.75rem; height: 1.4rem; cursor: pointer;"
+                                                   style="width: 2.75rem; height: 1.4rem; cursor: <?= $isCloudLockedBarcode ? 'not-allowed' : 'pointer' ?>;"
                                                    id="<?= e($inputId) ?>"
                                                    name="<?= e($key) ?>"
                                                    value="1"
-                                                   <?= $isChecked ? 'checked' : '' ?>>
+                                                   <?= $isChecked ? 'checked' : '' ?>
+                                                   <?= $isCloudLockedBarcode ? 'disabled title="Available exclusively in Premium Enterprise Cloud Plan"' : '' ?>>
                                         </div>
                                     </div>
                                 </div>
@@ -548,6 +591,89 @@ $canDesignBarcode = can_any(['barcode.design', 'barcode.manage_config', 'setting
     </div>
 </div>
 
+<?php if ($bcIsOffline): ?>
+<!-- Offline Barcode Premium Add-On License Activation Modal -->
+<div class="modal fade" id="barcodeLicenseActivationModal" tabindex="-1" aria-labelledby="barcodeLicenseActivationModalLabel" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header bg-dark text-white py-3">
+                <h5 class="modal-title fw-bold fs-6" id="barcodeLicenseActivationModalLabel">
+                    <i class="bi bi-upc-scan text-warning me-2"></i> Activate Barcode Premium Add-On (Offline License)
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="barcodeLicenseActivationForm">
+                <?= csrf_field() ?>
+                <div class="modal-body p-4">
+                    <div id="bcLicAlert" class="alert alert-danger d-none py-2 small mb-3"></div>
+                    <div id="bcLicSuccess" class="alert alert-success d-none py-2 small mb-3"></div>
+
+                    <div class="alert alert-info py-2 px-3 small mb-3">
+                        <i class="bi bi-info-circle-fill me-1"></i>
+                        <strong>How to Activate:</strong> Barcode is a paid add-on in Myslip Offline. Copy your <strong>Unique System &amp; Company Key</strong> below and send it to MYSLIP Super Admin after completing payment. Paste the generated 26-character Barcode License Key below to unlock Barcode for this company.
+                    </div>
+
+                    <?php if ($bcReq): ?>
+                        <div class="bg-light border rounded-3 p-3 mb-3">
+                            <div class="row g-2 small mb-2">
+                                <div class="col-md-6">
+                                    <span class="text-muted">System ID:</span>
+                                    <div class="fw-bold font-monospace text-dark"><?= e($bcReq['system_id']) ?></div>
+                                </div>
+                                <div class="col-md-6">
+                                    <span class="text-muted">Company:</span>
+                                    <div class="fw-bold text-dark"><?= e($bcReq['company_name']) ?> <span class="badge bg-secondary-subtle text-dark border">#<?= (int)$bcReq['company_id'] ?></span></div>
+                                </div>
+                                <?php if (!empty($bcReq['mobile']) || !empty($bcReq['gstin'])): ?>
+                                    <div class="col-md-6">
+                                        <span class="text-muted">Mobile:</span> <strong><?= e($bcReq['mobile'] ?: '—') ?></strong>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <span class="text-muted">GSTIN:</span> <strong><?= e($bcReq['gstin'] ?: '—') ?></strong>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+
+                            <label class="form-label small fw-bold text-dark mb-1">
+                                Step 1: Copy Unique Barcode Request Key (System + Company Code)
+                            </label>
+                            <div class="input-group">
+                                <textarea id="bcUniqueRequestKeyBox" class="form-control form-control-sm font-monospace bg-white" rows="2" readonly><?= e($bcReq['request_key']) ?></textarea>
+                                <button type="button" class="btn btn-primary fw-semibold px-3" id="btnCopyBcRequestKey">
+                                    <i class="bi bi-clipboard me-1"></i> Copy Key
+                                </button>
+                            </div>
+                            <div class="form-text">This unique code automatically carries your System ID and Company details for Super Admin verification.</div>
+                        </div>
+                    <?php endif; ?>
+
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold text-dark">
+                            Step 2: Enter Barcode License Key from Super Admin <span class="text-danger">*</span>
+                        </label>
+                        <input type="text"
+                               name="license_key"
+                               id="bcOfflineLicenseKeyInput"
+                               class="form-control form-control-lg font-monospace text-uppercase text-center fw-bold"
+                               placeholder="MYBCL1-XXXX-XXXX-XXXX-XXXX"
+                               maxlength="32"
+                               autocomplete="off"
+                               required>
+                        <div class="form-text">26-character license key locked strictly to this computer and company.</div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" id="btnSubmitBcLicense" class="btn btn-sm btn-success fw-bold px-4">
+                        <i class="bi bi-shield-check me-1"></i> Verify &amp; Enable Barcode
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
 <script src="<?= asset('js/barcode-encoder.js') ?>"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
@@ -561,16 +687,119 @@ document.addEventListener('DOMContentLoaded', function() {
         const printerForm = document.getElementById('barcodePrinterForm');
         const printerAlert = document.getElementById('bcPrinterAlert');
 
+        let bcIsOffline = <?= $bcIsOffline ? 'true' : 'false' ?>;
+        let bcEntitled = <?= $bcEntitled ? 'true' : 'false' ?>;
+        const licModalEl = document.getElementById('barcodeLicenseActivationModal');
+        const licForm = document.getElementById('barcodeLicenseActivationForm');
+        const licAlert = document.getElementById('bcLicAlert');
+        const licSuccess = document.getElementById('bcLicSuccess');
+        const licKeyInput = document.getElementById('bcOfflineLicenseKeyInput');
+        const licSubmitBtn = document.getElementById('btnSubmitBcLicense');
+        const copyReqBtn = document.getElementById('btnCopyBcRequestKey');
+        const activateBtn = document.getElementById('btnActivateBarcodeLicense');
+        const statusBadge = document.getElementById('bcLicenseStatusBadge');
+
         if (!toggleEl || !modalEl) return;
 
         function syncConfigButtonVisibility() {
             if (configBtn) {
-                configBtn.classList.toggle('d-none', !toggleEl.checked);
+                configBtn.classList.toggle('d-none', !toggleEl.checked || !bcEntitled);
             }
         }
         syncConfigButtonVisibility();
 
+        if (copyReqBtn) {
+            copyReqBtn.addEventListener('click', function() {
+                const box = document.getElementById('bcUniqueRequestKeyBox');
+                if (!box) return;
+                box.select();
+                box.setSelectionRange(0, 99999);
+                const done = () => {
+                    copyReqBtn.innerHTML = '<i class="bi bi-check2 me-1"></i> Copied!';
+                    setTimeout(() => { copyReqBtn.innerHTML = '<i class="bi bi-clipboard me-1"></i> Copy Key'; }, 1800);
+                };
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(box.value).then(done).catch(() => { document.execCommand('copy'); done(); });
+                } else {
+                    document.execCommand('copy');
+                    done();
+                }
+            });
+        }
+
+        if (licModalEl) {
+            licModalEl.addEventListener('hidden.bs.modal', function() {
+                if (!bcEntitled) {
+                    toggleEl.checked = false;
+                    syncConfigButtonVisibility();
+                }
+            });
+        }
+
+        if (licForm) {
+            licForm.addEventListener('submit', async function(e) {
+                e.preventDefault();
+                if (licAlert) { licAlert.classList.add('d-none'); licAlert.textContent = ''; }
+                if (licSuccess) { licSuccess.classList.add('d-none'); licSuccess.textContent = ''; }
+                if (licSubmitBtn) {
+                    licSubmitBtn.disabled = true;
+                    licSubmitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Verifying...';
+                }
+                try {
+                    const r = await fetch('<?= url('/settings/barcode/activate-license') ?>', {
+                        method: 'POST',
+                        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+                        body: new FormData(licForm)
+                    });
+                    const res = await r.json();
+                    if (!r.ok || !res.success) {
+                        if (licAlert) {
+                            licAlert.textContent = (res && res.message) ? res.message : 'License verification failed.';
+                            licAlert.classList.remove('d-none');
+                        }
+                        return;
+                    }
+                    bcEntitled = true;
+                    toggleEl.checked = true;
+                    if (activateBtn) activateBtn.classList.add('d-none');
+                    if (statusBadge) {
+                        const ent = res.data && res.data.entitlement ? res.data.entitlement : {};
+                        statusBadge.className = 'badge bg-success-subtle text-success border border-success-subtle ms-1';
+                        statusBadge.innerHTML = '<i class="bi bi-patch-check-fill me-1"></i>' + (ent.is_lifetime ? 'Licensed (Lifetime)' : ('Licensed till ' + (ent.expiry_date || '')));
+                    }
+                    syncConfigButtonVisibility();
+                    const inst = window.bootstrap?.Modal?.getInstance(licModalEl);
+                    if (inst) inst.hide();
+                    if (typeof showToast === 'function') {
+                        showToast(res.message || 'Barcode license activated!', 'success');
+                    }
+                } catch (err) {
+                    if (licAlert) {
+                        licAlert.textContent = 'Verification request failed. Please try again.';
+                        licAlert.classList.remove('d-none');
+                    }
+                } finally {
+                    if (licSubmitBtn) {
+                        licSubmitBtn.disabled = false;
+                        licSubmitBtn.innerHTML = '<i class="bi bi-shield-check me-1"></i> Verify &amp; Enable Barcode';
+                    }
+                }
+            });
+        }
+
         toggleEl.addEventListener('change', async function() {
+            if (this.checked && !bcEntitled) {
+                this.checked = false;
+                syncConfigButtonVisibility();
+                if (bcIsOffline && licModalEl && window.bootstrap && window.bootstrap.Modal) {
+                    if (licAlert) licAlert.classList.add('d-none');
+                    if (licKeyInput) licKeyInput.value = '';
+                    window.bootstrap.Modal.getOrCreateInstance(licModalEl).show();
+                } else if (typeof showToast === 'function') {
+                    showToast('Barcode is only available in the Premium Enterprise Cloud plan.', 'warning');
+                }
+                return;
+            }
             syncConfigButtonVisibility();
             // Persist toggle immediately via AJAX so Configure -> Designer/Test Print work right away
             if (numForm) {
@@ -583,7 +812,15 @@ document.addEventListener('DOMContentLoaded', function() {
                         body: fd
                     });
                     const res = await r.json();
-                    if (res && res.success && typeof showToast === 'function') {
+                    if (!r.ok || !res.success) {
+                        toggleEl.checked = false;
+                        syncConfigButtonVisibility();
+                        if (typeof showToast === 'function') {
+                            showToast((res && res.message) ? res.message : 'Unable to enable Barcode.', 'danger');
+                        }
+                        return;
+                    }
+                    if (typeof showToast === 'function') {
                         showToast(toggleEl.checked ? 'Barcode module enabled.' : 'Barcode module disabled.', 'success');
                     }
                 } catch (e) {}
