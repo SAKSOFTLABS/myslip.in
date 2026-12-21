@@ -2,7 +2,13 @@
 /**
  * Executive Gold Luxury Invoice Template (A4 - Paid Template)
  */
-$isGst = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
+$hasGstin = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
+$isCompositionBill = isset($isCompositionBill)
+    ? (bool)$isCompositionBill
+    : ((($sale['gst_regime'] ?? '') === \App\Services\GstCompositionService::REGIME_COMPOSITION)
+        || (empty($sale['gst_regime']) && !empty($company['id']) && \App\Services\GstCompositionService::isCompositionCompany((int)$company['id'], $sale['invoice_date'] ?? null)));
+$compositionDeclaration = $compositionDeclaration ?? ($isCompositionBill ? \App\Services\GstCompositionService::DEFAULT_DECLARATION : '');
+$isGst = $hasGstin && !$isCompositionBill;
 $goldPrimary = '#b45309'; // Warm amber/gold
 $goldDark = '#78350f';
 $slateBg = '#0f172a';
@@ -21,14 +27,14 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
                 <h2 class="fw-bold mb-1" style="color: <?= $goldDark ?>; letter-spacing: 0.5px;"><?= e($company['company_name']) ?></h2>
                 <div class="small text-muted" style="font-family: sans-serif;"><?= e($company['address_line1'] ?? '') ?>, <?= e($company['city'] ?? '') ?>, <?= e($company['state'] ?? '') ?></div>
                 <div class="small text-muted" style="font-family: sans-serif;">Contact: <?= e($company['mobile'] ?? '') ?> | Email: <?= e($company['email'] ?? '') ?></div>
-                <?php if ($isGst && !empty($company['gstin'])): ?>
+                <?php if ($hasGstin && !empty($company['gstin'])): ?>
                     <div class="small fw-bold mt-1" style="color: <?= $goldPrimary ?>; font-family: sans-serif;">GSTIN: <span class="text-uppercase"><?= e($company['gstin']) ?></span></div>
                 <?php endif; ?>
             </div>
         </div>
         <div class="text-end">
             <div class="badge px-3 py-2 text-white fw-bold text-uppercase fs-6" style="background-color: <?= $goldDark ?>; letter-spacing: 1px;">
-                <?= $isGst ? 'TAX INVOICE' : 'COMMERCIAL BILL' ?>
+                <?= $isCompositionBill ? 'BILL OF SUPPLY' : ($isGst ? 'TAX INVOICE' : 'COMMERCIAL BILL') ?>
             </div>
             <div class="fs-5 fw-bold mt-2" style="color: <?= $goldPrimary ?>; font-family: sans-serif;"># <?= e($sale['invoice_number']) ?></div>
             <div class="small text-muted" style="font-family: sans-serif;">Dated: <strong><?= formatDate($sale['invoice_date']) ?></strong></div>
@@ -46,7 +52,7 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
                 <h5 class="fw-bold mb-1 text-dark"><?= e($sale['customer_name']) ?></h5>
                 <div class="small text-muted"><?= e($sale['place_of_supply']) ?> (Code: <?= e($sale['customer_state_code']) ?>)</div>
                 <div class="small text-muted">Phone: <?= e($sale['customer_mobile'] ?: 'N/A') ?></div>
-                <?php if ($isGst && !empty($sale['customer_gstin'])): ?>
+                <?php if ($hasGstin && !empty($sale['customer_gstin'])): ?>
                     <div class="small fw-bold text-dark mt-1">GSTIN: <?= e($sale['customer_gstin']) ?></div>
                 <?php endif; ?>
             </div>
@@ -146,6 +152,9 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
     <!-- Signature -->
     <div class="d-flex justify-content-between align-items-end pt-3 border-top" style="font-family: sans-serif; font-size: 11px;">
         <div style="max-width: 60%; color: #64748b;">
+            <?php if ($isCompositionBill): ?>
+                <div class="fw-bold text-dark mb-1"><?= e($compositionDeclaration) ?></div>
+            <?php endif; ?>
             <?= nl2br(e($settings['terms_conditions'] ?? '1. Commercial invoice governed by standard business terms.')) ?>
         </div>
         <div class="text-end">

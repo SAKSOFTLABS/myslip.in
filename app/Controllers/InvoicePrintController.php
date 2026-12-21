@@ -14,6 +14,7 @@ use App\Services\BillTemplateEngine;
 use App\Services\CustomInvoiceDesignService;
 use App\Services\CustomInvoiceRendererService;
 use App\Services\WhatsAppTemplateEngine;
+use App\Services\GstCompositionService;
 
 class InvoicePrintController extends Controller
 {
@@ -60,6 +61,12 @@ class InvoicePrintController extends Controller
 
         $company = $this->companyModel->find($companyId);
         $settings = $this->invoiceSettingModel->getSettingsForCompany($companyId);
+        GstCompositionService::ensureSchema();
+        $compCfg = GstCompositionService::getCompanyConfig((int)$companyId);
+        $isCompositionBill = (($sale['gst_regime'] ?? '') === GstCompositionService::REGIME_COMPOSITION)
+            || (empty($sale['gst_regime']) && GstCompositionService::isCompositionCompany((int)$companyId, $sale['invoice_date'] ?? null));
+        $compositionDeclaration = $isCompositionBill ? (string)($compCfg['declaration_text'] ?: GstCompositionService::DEFAULT_DECLARATION) : '';
+        $docLabel = $isCompositionBill ? 'Bill of Supply ' : 'Invoice ';
 
         // Check if specific template_key or format is requested
         $templateKey = $this->request->input('template_key');
@@ -96,10 +103,12 @@ class InvoicePrintController extends Controller
             $renderedHtml = CustomInvoiceRendererService::renderHtml($activeCustom['design'], $ctx, false);
 
             $this->view('invoices.templates.custom_design', [
-                'pageTitle' => 'Invoice ' . $sale['invoice_number'],
+                'pageTitle' => $docLabel . $sale['invoice_number'],
                 'sale' => $sale,
                 'company' => $company,
                 'settings' => $settings,
+                'isCompositionBill' => $isCompositionBill,
+                'compositionDeclaration' => $compositionDeclaration,
                 'format' => !empty($activeCustom['is_thermal']) ? 'thermal' : strtolower((string)$activeCustom['paper_format']),
                 'customDesign' => $activeCustom['design'],
                 'customRenderedHtml' => $renderedHtml,
@@ -142,10 +151,12 @@ class InvoicePrintController extends Controller
         $viewFile = BillTemplateEngine::getViewPath($templateKey);
 
         $this->view($viewFile, [
-            'pageTitle' => 'Invoice ' . $sale['invoice_number'],
+            'pageTitle' => $docLabel . $sale['invoice_number'],
             'sale' => $sale,
             'company' => $company,
             'settings' => $settings,
+            'isCompositionBill' => $isCompositionBill,
+            'compositionDeclaration' => $compositionDeclaration,
             'format' => $format ?: ($template['paper_size'] ?? 'A4'),
             'template' => $template,
             'isPreview' => false,
@@ -180,6 +191,12 @@ class InvoicePrintController extends Controller
         $companyId = (int)$sale['company_id'];
         $company = $this->companyModel->find($companyId);
         $settings = $this->invoiceSettingModel->getSettingsForCompany($companyId);
+        GstCompositionService::ensureSchema();
+        $compCfg = GstCompositionService::getCompanyConfig($companyId);
+        $isCompositionBill = (($sale['gst_regime'] ?? '') === GstCompositionService::REGIME_COMPOSITION)
+            || (empty($sale['gst_regime']) && GstCompositionService::isCompositionCompany($companyId, $sale['invoice_date'] ?? null));
+        $compositionDeclaration = $isCompositionBill ? (string)($compCfg['declaration_text'] ?: GstCompositionService::DEFAULT_DECLARATION) : '';
+        $docLabel = $isCompositionBill ? 'Bill of Supply ' : 'Invoice ';
 
         // Check for active Custom Drag & Drop Invoice Design first (for public guest view parity)
         $activeCustom = CustomInvoiceDesignService::getActiveForDocument($companyId, 'sales_invoice');
@@ -196,10 +213,12 @@ class InvoicePrintController extends Controller
             $renderedHtml = CustomInvoiceRendererService::renderHtml($activeCustom['design'], $ctx, false);
 
             $this->view('invoices.templates.custom_design', [
-                'pageTitle' => 'Invoice ' . $sale['invoice_number'],
+                'pageTitle' => $docLabel . $sale['invoice_number'],
                 'sale' => $sale,
                 'company' => $company,
                 'settings' => $settings,
+                'isCompositionBill' => $isCompositionBill,
+                'compositionDeclaration' => $compositionDeclaration,
                 'format' => !empty($activeCustom['is_thermal']) ? 'thermal' : strtolower((string)$activeCustom['paper_format']),
                 'customDesign' => $activeCustom['design'],
                 'customRenderedHtml' => $renderedHtml,
@@ -228,10 +247,12 @@ class InvoicePrintController extends Controller
         $viewFile = BillTemplateEngine::getViewPath($templateKey);
 
         $this->view($viewFile, [
-            'pageTitle' => 'Invoice ' . $sale['invoice_number'],
+            'pageTitle' => $docLabel . $sale['invoice_number'],
             'sale' => $sale,
             'company' => $company,
             'settings' => $settings,
+            'isCompositionBill' => $isCompositionBill,
+            'compositionDeclaration' => $compositionDeclaration,
             'format' => $template['paper_size'] ?? 'A4',
             'template' => $template,
             'isPreview' => false,

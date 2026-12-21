@@ -4,7 +4,13 @@
         <p class="text-muted small mb-0">Summary of outward taxable supplies vs inward eligible Input Tax Credit (ITC)</p>
     </div>
     <div class="d-flex gap-2 no-print">
-        <button type="button" class="btn btn-outline-secondary" onclick="window.print()">
+        <a href="<?= url('/reports/gst/gstr1') ?>" class="btn btn-outline-primary btn-sm">
+            <i class="bi bi-file-earmark-text me-1"></i> GSTR-1
+        </a>
+        <a href="<?= url('/reports/gst/composition') ?>" class="btn btn-outline-info btn-sm">
+            <i class="bi bi-layers me-1"></i> Composition Reports (CMP-08 / GSTR-4)
+        </a>
+        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.print()">
             <i class="bi bi-printer me-1"></i> Print GSTR-3B
         </button>
     </div>

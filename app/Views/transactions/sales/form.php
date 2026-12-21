@@ -20,12 +20,26 @@ $showPurchaseCostInSales = isset($showPurchaseCostInSales)
 $purchaseTaxInclusive = isset($purchaseTaxInclusive)
     ? (bool)$purchaseTaxInclusive
     : \App\Services\GlobalSettingsService::isPurchaseTaxInclusive((int)\App\Core\Session::getCompanyId());
+$isCompositionSale = isset($isCompositionSale)
+    ? (bool)$isCompositionSale
+    : (!empty($sale)
+        ? (($sale['gst_regime'] ?? '') === \App\Services\GstCompositionService::REGIME_COMPOSITION)
+        : \App\Services\GstCompositionService::isCompositionCompany((int)\App\Core\Session::getCompanyId()));
+$compositionConfig = $compositionConfig ?? ($isCompositionSale ? \App\Services\GstCompositionService::getCompanyConfig((int)\App\Core\Session::getCompanyId()) : null);
+$collectGstOnSale = $gstEnabled && !$isCompositionSale;
+$taxInclusiveActive = $collectGstOnSale && $taxInclusive;
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
         <h4 class="fw-bold mb-0 text-primary">
-            <i class="bi bi-receipt-cutoff me-1"></i> <?= !empty($sale) ? 'Edit Sales Invoice: ' . e($sale['invoice_number']) : 'New Sales Invoice' ?>
+            <i class="bi bi-receipt-cutoff me-1"></i>
+            <?php if ($isCompositionSale): ?>
+                <?= !empty($sale) ? 'Edit Bill of Supply: ' . e($sale['invoice_number']) : 'New Bill of Supply' ?>
+                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle fs-6 align-middle ms-1">Composition GST</span>
+            <?php else: ?>
+                <?= !empty($sale) ? 'Edit Sales Invoice: ' . e($sale['invoice_number']) : 'New Sales Invoice' ?>
+            <?php endif; ?>
         </h4>
         <span class="text-muted small">Place of Supply: <strong><?= e($companyState) ?></strong> (State Code: <?= e($companyStateCode) ?>)</span>
     </div>
@@ -35,6 +49,21 @@ $purchaseTaxInclusive = isset($purchaseTaxInclusive)
         </a>
     </div>
 </div>
+
+<?php if ($isCompositionSale): ?>
+<div class="alert alert-info py-2 px-3 mb-3 small d-flex flex-wrap justify-content-between align-items-center gap-2 border-info-subtle">
+    <div>
+        <i class="bi bi-shield-check me-1 fw-bold"></i>
+        <strong>Composition Bill of Supply:</strong>
+        <?= e($compositionConfig['declaration_text'] ?? \App\Services\GstCompositionService::DEFAULT_DECLARATION) ?>
+        <span class="text-muted ms-1">(No CGST/SGST/IGST is collected from customer; inter-State outward sales are restricted.)</span>
+    </div>
+    <span class="badge bg-primary-subtle text-primary">
+        <?= e(\App\Services\GstCompositionService::CATEGORY_LABELS[$compositionConfig['composition_category'] ?? 'trader'] ?? 'Composition') ?>
+        — Sec <?= e($compositionConfig['applicable_section'] ?? '10(1)') ?> (<?= number_format((float)($compositionConfig['effective_rate'] ?? 1), 2) ?>%)
+    </span>
+</div>
+<?php endif; ?>
 
 <form id="salesInvoiceForm" action="<?= !empty($sale) ? url('/sales/update/' . $sale['id']) : url('/sales/store') ?>" method="POST">
     <?= csrf_field() ?>
@@ -133,7 +162,7 @@ $purchaseTaxInclusive = isset($purchaseTaxInclusive)
                         <tr class="align-middle">
                             <th style="width: 40px;" class="text-center">#</th>
                             <th style="min-width: 240px;">Item Description</th>
-                            <?php if ($gstEnabled): ?>
+                            <?php if ($collectGstOnSale): ?>
                                 <th style="width: 110px;" class="text-center">HSN/SAC</th>
                             <?php endif; ?>
                             <th style="width: 130px;" class="text-center">Quantity</th>
@@ -144,8 +173,8 @@ $purchaseTaxInclusive = isset($purchaseTaxInclusive)
                             <?php if ($enableItemDiscount): ?>
                                 <th style="width: 125px;" class="text-end">Disc (₹)</th>
                             <?php endif; ?>
-                            <th style="width: 120px;" class="text-end">Taxable (₹)</th>
-                            <?php if ($gstEnabled): ?>
+                            <th style="width: 120px;" class="text-end"><?= $isCompositionSale ? 'Net Value (₹)' : 'Taxable (₹)' ?></th>
+                            <?php if ($collectGstOnSale): ?>
                                 <th style="width: 95px;" class="text-center">GST %</th>
                             <?php endif; ?>
                             <th style="width: 130px;" class="text-end">Total (₹)</th>
@@ -176,13 +205,43 @@ $purchaseTaxInclusive = isset($purchaseTaxInclusive)
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-semibold small">Sales Type</label>
-                            <select name="sales_type" class="form-select form-select-sm">
-                                <?php $sType = $sale['sales_type'] ?? 'tax_invoice'; ?>
-                                <option value="tax_invoice" <?= $sType === 'tax_invoice' ? 'selected' : '' ?>>Tax Invoice</option>
-                                <option value="bill_of_supply" <?= $sType === 'bill_of_supply' ? 'selected' : '' ?>>Bill of Supply</option>
-                                <option value="retail_invoice" <?= $sType === 'retail_invoice' ? 'selected' : '' ?>>Retail Invoice</option>
+                            <?php if ($isCompositionSale): ?>
+                                <input type="hidden" name="sales_type" value="bill_of_supply">
+                                <input type="text" class="form-control form-control-sm bg-light fw-semibold" value="Bill of Supply (Composition GST)" readonly>
+                            <?php else: ?>
+                                <select name="sales_type" class="form-select form-select-sm">
+                                    <?php $sType = $sale['sales_type'] ?? 'tax_invoice'; ?>
+                                    <option value="tax_invoice" <?= $sType === 'tax_invoice' ? 'selected' : '' ?>>Tax Invoice</option>
+                                    <option value="bill_of_supply" <?= $sType === 'bill_of_supply' ? 'selected' : '' ?>>Bill of Supply</option>
+                                    <option value="retail_invoice" <?= $sType === 'retail_invoice' ? 'selected' : '' ?>>Retail Invoice</option>
+                                </select>
+                            <?php endif; ?>
+                        </div>
+                        <?php if ($isCompositionSale): ?>
+                        <?php
+                            $defaultSupplyCls = $sale['supply_classification'] ?? \App\Services\GstCompositionService::defaultSupplyClassForCategory((string)($compositionConfig['composition_category'] ?? 'trader'));
+                            $isEcomChecked = !empty($sale['is_ecommerce_supply']);
+                            $isEcomTcsChecked = !empty($sale['ecommerce_tcs_applicable']);
+                        ?>
+                        <div class="col-md-6 mt-2">
+                            <label class="form-label fw-semibold small">Composition Supply Classification</label>
+                            <select name="supply_classification" class="form-select form-select-sm">
+                                <?php foreach (\App\Services\GstCompositionService::SUPPLY_CLASSIFICATIONS as $scKey => $scLabel): ?>
+                                    <option value="<?= e($scKey) ?>" <?= $defaultSupplyCls === $scKey ? 'selected' : '' ?>><?= e($scLabel) ?></option>
+                                <?php endforeach; ?>
                             </select>
                         </div>
+                        <div class="col-md-6 mt-2 d-flex flex-column justify-content-end">
+                            <div class="form-check form-check-sm">
+                                <input class="form-check-input" type="checkbox" name="is_ecommerce_supply" id="chkEcomSupply" value="1" <?= $isEcomChecked ? 'checked' : '' ?>>
+                                <label class="form-check-label small" for="chkEcomSupply">Supplied via E-Commerce Operator (Intra-State Goods)</label>
+                            </div>
+                            <div class="form-check form-check-sm">
+                                <input class="form-check-input" type="checkbox" name="ecommerce_tcs_applicable" id="chkEcomTcs" value="1" <?= $isEcomTcsChecked ? 'checked' : '' ?>>
+                                <label class="form-check-label small text-muted" for="chkEcomTcs">Operator collects TCS u/s 52 (prohibited for services)</label>
+                            </div>
+                        </div>
+                        <?php endif; ?>
                     </div>
                 </div>
             </div>
@@ -201,7 +260,7 @@ $purchaseTaxInclusive = isset($purchaseTaxInclusive)
                                 <td class="text-muted">Total Taxable Amount:</td>
                                 <td class="text-end fw-semibold">₹ <span id="displayTaxableAmount">0.00</span></td>
                             </tr>
-                            <?php if ($gstEnabled): ?>
+                            <?php if ($collectGstOnSale): ?>
                                 <tr id="cgstRow">
                                     <td class="text-muted">Output CGST:</td>
                                     <td class="text-end text-primary">₹ <span id="displayCgstAmount">0.00</span></td>
@@ -427,6 +486,8 @@ $purchaseTaxInclusive = isset($purchaseTaxInclusive)
 window.AVAILABLE_CUSTOMERS = <?= json_encode($customers) ?>;
 window.AVAILABLE_ITEMS = <?= json_encode($items) ?>;
 window.COMPANY_STATE_CODE = "<?= e($companyStateCode) ?>";
+window.IS_COMPOSITION_SALE = <?= $isCompositionSale ? 'true' : 'false' ?>;
+window.GST_ENABLED = <?= $collectGstOnSale ? 'true' : 'false' ?>;
 window.IS_INTERSTATE = false;
 window.IS_PURCHASE = false;
 window.ENABLE_ITEM_DISCOUNT = <?= $enableItemDiscount ? 'true' : 'false' ?>;
@@ -456,10 +517,16 @@ function onCustomerSelected(customer) {
         if (igstEl) igstEl.style.display = window.IS_INTERSTATE ? 'table-row' : 'none';
     }
 
+    let interstateWarn = '';
+    if (window.IS_COMPOSITION_SALE && window.IS_INTERSTATE) {
+        interstateWarn = `<div class="text-danger fw-semibold mt-1"><i class="bi bi-exclamation-octagon-fill me-1"></i>Inter-State outward supply is prohibited under GST Composition Scheme.</div>`;
+    }
+
     document.getElementById('customerInfoBadge').innerHTML = `
         <span class="me-2"><i class="bi bi-geo-alt"></i> ${state} (${stateCode})</span>
         <span class="me-2"><i class="bi bi-shield-check"></i> ${gstin || 'Unregistered'}</span>
         <span class="text-${outstanding > 0 ? 'danger' : 'success'} fw-bold">Due: ₹${outstanding.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+        ${interstateWarn}
     `;
 
     calculateBillingTotals();

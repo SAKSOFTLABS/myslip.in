@@ -190,4 +190,20 @@ class GstEngine
             'rate' => $rate
         ], $tax);
     }
+
+    /**
+     * Check whether a company operates under GST Composition Scheme on a given transaction date.
+     */
+    public static function isCompositionMode(?int $companyId = null, ?string $asOfDate = null): bool
+    {
+        return GstCompositionService::isCompositionCompany($companyId, $asOfDate);
+    }
+
+    /**
+     * Delegate Composition tax liability calculation for a period via the central GstEngine.
+     */
+    public static function calculateCompositionTax(int $companyId, string $fromDate, string $toDate, ?string $categoryOverride = null): array
+    {
+        return GstCompositionService::calculateCompositionLiability($companyId, $fromDate, $toDate, $categoryOverride);
+    }
 }

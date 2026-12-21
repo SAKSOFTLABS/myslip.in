@@ -232,13 +232,32 @@ class SettingsController extends Controller
 
     public function company(): void
     {
-        $companyId = Session::getCompanyId();
+        $companyId = (int)(Session::getCompanyId() ?? 0);
+        $fyId = (int)(Session::getFinancialYearId() ?? 0);
         $company = $this->companyModel->find($companyId);
+
+        \App\Services\GstCompositionService::ensureSchema();
+        $gstCompConfig = \App\Services\GstCompositionService::getCompanyConfig($companyId, true);
+        $gstCompRules = \App\Services\GstCompositionService::getAllActiveRules();
+        $gstCompEval = !empty($gstCompConfig['is_composition'])
+            ? \App\Services\GstCompositionService::evaluateEligibility($companyId, $gstCompConfig, $fyId)
+            : null;
+        $db = Database::getInstance();
+        $financialYears = $db->fetchAll(
+            "SELECT * FROM `financial_years` WHERE `company_id` = :cid ORDER BY `start_date` DESC",
+            ['cid' => $companyId]
+        );
+        $transitions = \App\Services\GstCompositionService::getReportData($companyId, $fyId, 'transitions')['rows'] ?? [];
 
         $this->view('settings.company', [
             'pageTitle' => 'Company Profile & Settings',
             'company' => $company,
-            'states' => INDIAN_STATES
+            'states' => INDIAN_STATES,
+            'gstCompConfig' => $gstCompConfig,
+            'gstCompRules' => $gstCompRules,
+            'gstCompEval' => $gstCompEval,
+            'financialYears' => $financialYears,
+            'gstTransitions' => $transitions,
         ]);
     }
 
@@ -340,8 +359,75 @@ class SettingsController extends Controller
         Session::set('company_state_code', $stateCode);
         Session::set('gst_enabled', (bool)$gstEnabled);
 
+        // Persist GST Registration Type (Regular vs Composition) & Composition Scheme Configuration
+        try {
+            $regType = $gstEnabled ? strtolower(trim((string)$this->request->input('gst_registration_type', 'regular'))) : 'regular';
+            $savedComp = \App\Services\GstCompositionService::saveCompanyConfig((int)$companyId, (int)(Session::getUserId() ?? 0), [
+                'registration_type' => $regType,
+                'composition_category' => $this->request->input('composition_category', ''),
+                'custom_rate_override' => $this->request->input('custom_rate_override', ''),
+                'allow_mixed_services' => !empty($this->request->input('allow_mixed_services')),
+                'effective_date' => $this->request->input('composition_effective_date', ''),
+                'scheme_start_date' => $this->request->input('scheme_start_date', ''),
+                'scheme_exit_date' => $this->request->input('scheme_exit_date', ''),
+                'financial_year_id' => $this->request->input('composition_fy_id', Session::getFinancialYearId()),
+                'prev_fy_pan_turnover' => $this->request->input('prev_fy_pan_turnover', 0),
+                'prev_fy_state_turnover' => $this->request->input('prev_fy_state_turnover', 0),
+                'curr_fy_other_gstin_turnover' => $this->request->input('curr_fy_other_gstin_turnover', 0),
+                'pan_turnover_verified' => !empty($this->request->input('pan_turnover_verified')),
+                'manufactures_notified_goods' => !empty($this->request->input('manufactures_notified_goods')),
+                'notified_goods_notes' => $this->request->input('notified_goods_notes', ''),
+                'is_casual_or_nrtp' => !empty($this->request->input('is_casual_or_nrtp')),
+                'is_isd_or_tds_tcs' => !empty($this->request->input('is_isd_or_tds_tcs')),
+                'supplies_non_taxable_goods' => !empty($this->request->input('supplies_non_taxable_goods')),
+                'declaration_text' => $this->request->input('composition_declaration_text', ''),
+            ]);
+            if ($regType === 'composition' && ($savedComp['eligibility_status'] ?? '') === 'ineligible') {
+                $this->flash('warning', 'Company settings saved, but Composition Scheme eligibility checks reported one or more statutory restrictions. Please review the eligibility alerts below.');
+            }
+        } catch (\Throwable $e) {
+            $this->flash('warning', 'Company profile saved, but GST Composition configuration failed: ' . $e->getMessage());
+        }
+
         AuditLog::log('Company Profile Updated', 'Settings', $companyId);
         $this->flash('success', 'Company profile, logo, and configurations saved successfully.');
+        $this->redirect('/settings/company');
+    }
+
+    /**
+     * POST /settings/company/gst-transition — Controlled Regular <-> Composition Scheme Switch
+     */
+    public function recordGstTransition(): void
+    {
+        $this->validateCsrf();
+        $companyId = (int)(Session::getCompanyId() ?? 0);
+        $fyId = (int)(Session::getFinancialYearId() ?? 0);
+        $userId = (int)(Session::getUserId() ?? 0);
+
+        if ($companyId <= 0) {
+            $this->flash('danger', 'No active company selected.');
+            $this->redirect('/settings/company');
+            return;
+        }
+
+        try {
+            $res = \App\Services\GstCompositionService::recordSchemeTransition($companyId, $fyId, $userId, [
+                'new_type' => $this->request->input('new_type', ''),
+                'new_category' => $this->request->input('new_category', ''),
+                'effective_date' => $this->request->input('effective_date', ''),
+                'compliance_form' => $this->request->input('compliance_form', ''),
+                'portal_reference' => $this->request->input('portal_reference', ''),
+                'opening_stock_value' => $this->request->input('opening_stock_value', 0),
+                'itc_reversal_amount' => $this->request->input('itc_reversal_amount', 0),
+                'post_itc_reversal_voucher' => !empty($this->request->input('post_itc_reversal_voucher')),
+                'remarks' => $this->request->input('remarks', ''),
+            ]);
+            $label = $res['new_type'] === 'composition' ? 'Composition GST' : 'Regular GST';
+            $this->flash('success', "GST Scheme transition to {$label} recorded effective " . formatDate($res['effective_date']) . ". Historical invoices remain completely unchanged.");
+        } catch (\Throwable $e) {
+            $this->flash('danger', 'Scheme transition failed: ' . $e->getMessage());
+        }
+
         $this->redirect('/settings/company');
     }
 

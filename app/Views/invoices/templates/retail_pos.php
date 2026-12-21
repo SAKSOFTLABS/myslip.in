@@ -2,7 +2,13 @@
 /**
  * Retail Quick Slip Template (A5)
  */
-$isGst = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
+$hasGstin = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
+$isCompositionBill = isset($isCompositionBill)
+    ? (bool)$isCompositionBill
+    : ((($sale['gst_regime'] ?? '') === \App\Services\GstCompositionService::REGIME_COMPOSITION)
+        || (empty($sale['gst_regime']) && !empty($company['id']) && \App\Services\GstCompositionService::isCompositionCompany((int)$company['id'], $sale['invoice_date'] ?? null)));
+$compositionDeclaration = $compositionDeclaration ?? ($isCompositionBill ? \App\Services\GstCompositionService::DEFAULT_DECLARATION : '');
+$isGst = $hasGstin && !$isCompositionBill;
 ?>
 <div class="invoice-retail-a5 print-container p-3 bg-white" style="font-family: 'Segoe UI', sans-serif; font-size: 12px; max-width: 148mm; margin: 0 auto; color: #1e293b;">
     <div class="text-center pb-2 mb-2 border-bottom">
@@ -13,10 +19,13 @@ $isGst = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
         <?php endif; ?>
         <h4 class="fw-bold mb-0 text-dark"><?= e($company['company_name']) ?></h4>
         <div class="small text-muted"><?= e($company['city'] ?? '') ?>, <?= e($company['state'] ?? '') ?> | Ph: <?= e($company['mobile'] ?? '') ?></div>
-        <?php if ($isGst && !empty($company['gstin'])): ?>
+        <?php if ($hasGstin && !empty($company['gstin'])): ?>
             <div class="small font-monospace fw-bold">GSTIN: <?= e($company['gstin']) ?></div>
         <?php endif; ?>
-        <div class="badge bg-warning text-dark mt-1 px-3 py-1 fw-bold text-uppercase"><?= $isGst ? 'RETAIL TAX INVOICE' : 'CASH BILL' ?></div>
+        <div class="badge bg-warning text-dark mt-1 px-3 py-1 fw-bold text-uppercase"><?= $isCompositionBill ? 'BILL OF SUPPLY' : ($isGst ? 'RETAIL TAX INVOICE' : 'CASH BILL') ?></div>
+        <?php if ($isCompositionBill): ?>
+            <div class="fw-bold text-dark mt-1" style="font-size: 9.5px;"><?= e($compositionDeclaration) ?></div>
+        <?php endif; ?>
     </div>
 
     <div class="d-flex justify-content-between small mb-2 pb-1 border-bottom">

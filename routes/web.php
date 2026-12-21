@@ -248,6 +248,10 @@ Router::get('/reports/stock/history/export', 'StockReportController@exportHistor
 Router::get('/reports/gst', 'GstReportController@index', $perm('gst_reports.view'));
 Router::get('/reports/gst/gstr1', 'GstReportController@gstr1', $perm('gst_reports.view'));
 Router::get('/reports/gst/gstr3b', 'GstReportController@gstr3b', $perm('gst_reports.view'));
+Router::get('/reports/gst/composition', 'GstReportController@composition', $perm('gst_reports.view'));
+Router::get('/reports/gst/composition/export', 'GstReportController@exportComposition', $perm('gst_reports.view'));
+Router::post('/reports/gst/composition/payment', 'GstReportController@recordCompositionPayment', $perm('gst_reports.view'));
+Router::post('/reports/gst/composition/payment/cancel/{id}', 'GstReportController@cancelCompositionPayment', $perm('gst_reports.view'));
 
 // Printing Invoices (A4, A5, Thermal)
 Router::get('/invoices/print/{id}', 'InvoicePrintController@printInvoice', $perm('sales.print'));
@@ -289,6 +293,13 @@ Router::post('/settings/global/update', 'SettingsController@updateGlobalSettings
 Router::post('/settings/global/voucher-prefix', 'SettingsController@saveVoucherPrefixConfig', $perm('settings.manage'));
 Router::post('/settings/global/sale-price-config', 'SettingsController@saveSalePriceConfig', $perm('settings.manage'));
 
+// Settings -> Bulk Updations -> Import Items (Excel Bulk Import)
+Router::get('/settings/bulk-updations/import-items', 'BulkUpdateController@importItems', $perm('items.create'));
+Router::get('/settings/bulk-updations/import-items/template', 'BulkUpdateController@downloadItemTemplate', $perm('items.create'));
+Router::post('/settings/bulk-updations/import-items/upload', 'BulkUpdateController@uploadItemFile', $perm('items.create'));
+Router::post('/settings/bulk-updations/import-items/preview', 'BulkUpdateController@previewItemImport', $perm('items.create'));
+Router::post('/settings/bulk-updations/import-items/confirm', 'BulkUpdateController@confirmItemImport', $perm('items.create'));
+
 // Premium Barcode Management, Printer Configuration, Visual Designer & Print Engine
 Router::get('/settings/barcode/config', 'BarcodeController@getConfig', $permAny(['barcode.view_config', 'barcode.manage_config', 'settings.manage']));
 Router::post('/settings/barcode/config', 'BarcodeController@saveConfig', $permAny(['barcode.manage_config', 'settings.manage']));
@@ -314,6 +325,7 @@ Router::post('/settings/opening-stock/delete/{id}', 'SettingsController@openingS
 Router::get('/settings/opening-stock/delete/{id}', 'SettingsController@openingStockDelete', $perm('items.adjust_stock'));
 Router::get('/settings/company', 'SettingsController@company', $perm('settings.manage'));
 Router::post('/settings/company/update', 'SettingsController@updateCompany', $perm('settings.manage'));
+Router::post('/settings/company/gst-transition', 'SettingsController@recordGstTransition', $perm('settings.manage'));
 Router::get('/settings/invoice', 'SettingsController@invoice', $perm('settings.manage_invoice'));
 Router::post('/settings/invoice/update', 'SettingsController@updateInvoice', $perm('settings.manage_invoice'));
 Router::get('/settings/whatsapp-template', 'SettingsController@whatsappTemplate', $perm('settings.manage_whatsapp'));

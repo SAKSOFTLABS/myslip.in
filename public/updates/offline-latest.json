@@ -1,17 +1,17 @@
 {
     "app":  "Myslip - Electron",
     "update_type":  "patch",
-    "version":  "1.0.34",
+    "version":  "1.0.39",
     "released_at":  "2026-12-21",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.34.zip",
-    "patch_sha256":  "CDE9A75566DE0B39FB3FDE5F706AE504131D380E4B54BF219E34DB980822B62B",
-    "patch_size_bytes":  3313411,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.34.zip",
-    "sha256":  "CDE9A75566DE0B39FB3FDE5F706AE504131D380E4B54BF219E34DB980822B62B",
-    "size_bytes":  3313411,
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.39.zip",
+    "patch_sha256":  "BFDD2BCECD8A8CE4FDBF0F255F0D9F745F7419A44237EE85E8B45A9D93662C0B",
+    "patch_size_bytes":  3381086,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.39.zip",
+    "sha256":  "BFDD2BCECD8A8CE4FDBF0F255F0D9F745F7419A44237EE85E8B45A9D93662C0B",
+    "size_bytes":  3381086,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Enable full two-way Cloud \u003c-\u003e Offline Portable Backup \u0026 Restore with ID/FK remapping, Global Settings, Designs, Pre-Orders, and Session FY refresh"
+                          "Fix thermal barcode label 90-degree auto-rotation, row gap overflow, and add live print calibration controls"
                       ]
 }

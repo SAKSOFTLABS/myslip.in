@@ -457,10 +457,13 @@ function initSidebarNavigation() {
 
             const isOpen = parent.classList.contains('open');
 
-            // Enforce accordion: close other open dropdowns
+            // Enforce accordion: close other open dropdowns and their nested submenus
             sidebar.querySelectorAll('.menu-dropdown.open').forEach(function(other) {
                 if (other !== parent) {
                     other.classList.remove('open');
+                    other.querySelectorAll('.nested-dropdown.open').forEach(function(nd) {
+                        nd.classList.remove('open');
+                    });
                 }
             });
 
@@ -468,8 +471,32 @@ function initSidebarNavigation() {
         };
     });
 
-    // Auto-close mobile drawer when navigating
-    sidebar.querySelectorAll('.menu-link:not(.menu-toggle), .submenu-link, .nested-link').forEach(function(link) {
+    // Ensure only the active main menu and its active nested submenu start expanded
+    (function syncInitialActiveMenus() {
+        const activeNested = sidebar.querySelector('.nested-item.active');
+        if (activeNested) {
+            const parentNested = activeNested.closest('.nested-dropdown');
+            if (parentNested) parentNested.classList.add('open', 'active');
+            const parentDropdown = activeNested.closest('.menu-dropdown');
+            if (parentDropdown) parentDropdown.classList.add('open', 'active');
+        }
+        const activeSub = sidebar.querySelector('.submenu-item.active');
+        if (activeSub) {
+            const parentDropdown = activeSub.closest('.menu-dropdown');
+            if (parentDropdown) parentDropdown.classList.add('open', 'active');
+        }
+        sidebar.querySelectorAll('.menu-dropdown').forEach(function(dd) {
+            if (!dd.classList.contains('active')) {
+                dd.classList.remove('open');
+                dd.querySelectorAll('.nested-dropdown.open').forEach(function(nd) {
+                    nd.classList.remove('open');
+                });
+            }
+        });
+    })();
+
+    // Auto-close mobile drawer when navigating (exclude nested submenu toggles)
+    sidebar.querySelectorAll('.menu-link:not(.menu-toggle), .submenu-link:not(.nested-toggle), .nested-link').forEach(function(link) {
         link.addEventListener('click', function() {
             if (!isDesktop()) {
                 sidebar.classList.remove('show');

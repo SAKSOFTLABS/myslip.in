@@ -2,7 +2,13 @@
 /**
  * Modern Blue Invoice Template (A4)
  */
-$isGst = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
+$hasGstin = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
+$isCompositionBill = isset($isCompositionBill)
+    ? (bool)$isCompositionBill
+    : ((($sale['gst_regime'] ?? '') === \App\Services\GstCompositionService::REGIME_COMPOSITION)
+        || (empty($sale['gst_regime']) && !empty($company['id']) && \App\Services\GstCompositionService::isCompositionCompany((int)$company['id'], $sale['invoice_date'] ?? null)));
+$compositionDeclaration = $compositionDeclaration ?? ($isCompositionBill ? \App\Services\GstCompositionService::DEFAULT_DECLARATION : '');
+$isGst = $hasGstin && !$isCompositionBill;
 $primaryColor = '#0284c7'; // Sky / Royal Blue
 $upiString = !empty($company['upi_id']) ? "upi://pay?pa=" . urlencode($company['upi_id']) . "&pn=" . urlencode($company['company_name']) . "&am=" . $sale['grand_total'] . "&cu=INR" : "";
 $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=" . urlencode($upiString) : "";
@@ -19,13 +25,13 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
             <div>
                 <h2 class="fw-bold mb-1 text-white"><?= e($company['company_name']) ?></h2>
                 <div class="small opacity-75"><?= e($company['city'] ?? '') ?>, <?= e($company['state'] ?? '') ?> | Phone: <?= e($company['mobile'] ?? '') ?></div>
-                <?php if ($isGst && !empty($company['gstin'])): ?>
+                <?php if ($hasGstin && !empty($company['gstin'])): ?>
                     <div class="small fw-semibold mt-1"><span class="badge bg-white text-dark">GSTIN: <?= e($company['gstin']) ?></span></div>
                 <?php endif; ?>
             </div>
         </div>
         <div class="text-end">
-            <span class="badge bg-light text-primary fs-6 px-3 py-1 fw-bold text-uppercase"><?= $isGst ? 'TAX INVOICE' : 'BILL OF SUPPLY' ?></span>
+            <span class="badge bg-light text-primary fs-6 px-3 py-1 fw-bold text-uppercase"><?= $isCompositionBill ? 'BILL OF SUPPLY' : ($isGst ? 'TAX INVOICE' : 'BILL OF SUPPLY') ?></span>
             <div class="fs-5 fw-bold mt-2 text-white"><?= e($sale['invoice_number']) ?></div>
             <div class="small opacity-75">Date: <strong><?= formatDate($sale['invoice_date']) ?></strong></div>
         </div>
@@ -39,7 +45,7 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
                 <h5 class="fw-bold mb-1 text-dark"><?= e($sale['customer_name']) ?></h5>
                 <div class="small text-muted"><?= e($sale['place_of_supply']) ?> (State Code: <?= e($sale['customer_state_code']) ?>)</div>
                 <div class="small text-muted">Phone: <?= e($sale['customer_mobile'] ?: 'N/A') ?></div>
-                <?php if ($isGst && !empty($sale['customer_gstin'])): ?>
+                <?php if ($hasGstin && !empty($sale['customer_gstin'])): ?>
                     <div class="small fw-bold text-dark mt-1">GSTIN: <?= e($sale['customer_gstin']) ?></div>
                 <?php endif; ?>
             </div>
@@ -148,6 +154,9 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
     <!-- Modern Signature Block -->
     <div class="d-flex justify-content-between align-items-end pt-3 border-top text-muted small">
         <div style="max-width: 60%; font-size: 10px;">
+            <?php if ($isCompositionBill): ?>
+                <div class="fw-bold text-dark mb-1"><?= e($compositionDeclaration) ?></div>
+            <?php endif; ?>
             <?= nl2br(e($settings['terms_conditions'] ?? '1. Goods once sold will not be taken back.')) ?>
         </div>
         <div class="text-end">

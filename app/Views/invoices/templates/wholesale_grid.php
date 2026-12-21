@@ -2,7 +2,13 @@
 /**
  * Wholesale & B2B Heavy Grid Invoice Template (A4 - Paid Template)
  */
-$isGst = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
+$hasGstin = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
+$isCompositionBill = isset($isCompositionBill)
+    ? (bool)$isCompositionBill
+    : ((($sale['gst_regime'] ?? '') === \App\Services\GstCompositionService::REGIME_COMPOSITION)
+        || (empty($sale['gst_regime']) && !empty($company['id']) && \App\Services\GstCompositionService::isCompositionCompany((int)$company['id'], $sale['invoice_date'] ?? null)));
+$compositionDeclaration = $compositionDeclaration ?? ($isCompositionBill ? \App\Services\GstCompositionService::DEFAULT_DECLARATION : '');
+$isGst = $hasGstin && !$isCompositionBill;
 $headerBg = '#334155';
 ?>
 <div class="invoice-wholesale-grid print-container p-4 bg-white" style="font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #000;">
@@ -10,7 +16,7 @@ $headerBg = '#334155';
     <div style="border: 2px solid #000;">
         <!-- Header -->
         <div class="p-3 text-center border-bottom border-2 border-dark" style="background-color: #f8fafc;">
-            <div class="text-uppercase fw-bold" style="letter-spacing: 1px; font-size: 13px;"><?= $isGst ? 'TAX INVOICE (RULE 46 OF CGST RULES)' : 'COMMERCIAL BILL OF SUPPLY' ?></div>
+            <div class="text-uppercase fw-bold" style="letter-spacing: 1px; font-size: 13px;"><?= $isCompositionBill ? 'BILL OF SUPPLY (RULE 49 OF CGST RULES)' : ($isGst ? 'TAX INVOICE (RULE 46 OF CGST RULES)' : 'COMMERCIAL BILL OF SUPPLY') ?></div>
             <?php if (!empty($company['logo_url'])): ?>
                 <div class="my-2 text-center">
                     <img src="<?= asset($company['logo_url']) ?>" alt="Logo" style="max-height: 65px; max-width: 180px; object-fit: contain;">
@@ -19,8 +25,11 @@ $headerBg = '#334155';
             <h2 class="fw-bold my-1 text-uppercase"><?= e($company['company_name']) ?></h2>
             <div><?= e($company['address_line1'] ?? '') ?>, <?= e($company['city'] ?? '') ?>, <?= e($company['state'] ?? '') ?> - <?= e($company['pin_code'] ?? '') ?></div>
             <div>Phone: <strong><?= e($company['mobile'] ?? '') ?></strong> | Email: <?= e($company['email'] ?? '') ?></div>
-            <?php if ($isGst && !empty($company['gstin'])): ?>
+            <?php if ($hasGstin && !empty($company['gstin'])): ?>
                 <div class="fw-bold mt-1">GSTIN: <?= e($company['gstin']) ?> | State: <?= e($company['state'] ?? '') ?> (Code: <?= e($company['state_code'] ?? '') ?>)</div>
+            <?php endif; ?>
+            <?php if ($isCompositionBill): ?>
+                <div class="fw-bold mt-1" style="font-size: 10px;"><?= e($compositionDeclaration) ?></div>
             <?php endif; ?>
         </div>
 
@@ -31,7 +40,7 @@ $headerBg = '#334155';
                 <div class="fw-bold fs-6"><?= e($sale['customer_name']) ?></div>
                 <div>Address: <?= e($sale['place_of_supply']) ?></div>
                 <div>Phone: <?= e($sale['customer_mobile'] ?: 'N/A') ?></div>
-                <?php if ($isGst && !empty($sale['customer_gstin'])): ?>
+                <?php if ($hasGstin && !empty($sale['customer_gstin'])): ?>
                     <div class="fw-bold">GSTIN/UIN: <?= e($sale['customer_gstin']) ?></div>
                 <?php endif; ?>
                 <div>State: <?= e($sale['customer_state'] ?? '') ?> (Code: <?= e($sale['customer_state_code'] ?? '') ?>)</div>
@@ -129,6 +138,9 @@ $headerBg = '#334155';
         <div class="row g-0 p-2">
             <div class="col-8" style="font-size: 9px; line-height: 1.3;">
                 <div class="fw-bold text-uppercase mb-1">Declaration & Terms:</div>
+                <?php if ($isCompositionBill): ?>
+                    <div class="fw-bold mb-1"><?= e($compositionDeclaration) ?></div>
+                <?php endif; ?>
                 <div><?= nl2br(e($settings['terms_conditions'] ?? '1. Goods sold are intended for commercial wholesale resale.')) ?></div>
             </div>
             <div class="col-4 text-end" style="font-size: 10px;">

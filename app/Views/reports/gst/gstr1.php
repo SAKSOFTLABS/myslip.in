@@ -4,7 +4,13 @@
         <p class="text-muted small mb-0">Detailed B2B registered sales, B2C unregistered sales, and HSN summary for GST portal filing</p>
     </div>
     <div class="d-flex gap-2 no-print">
-        <button type="button" class="btn btn-outline-secondary" onclick="window.print()">
+        <a href="<?= url('/reports/gst/gstr3b') ?>" class="btn btn-outline-primary btn-sm">
+            <i class="bi bi-file-earmark-bar-graph me-1"></i> GSTR-3B
+        </a>
+        <a href="<?= url('/reports/gst/composition') ?>" class="btn btn-outline-info btn-sm">
+            <i class="bi bi-layers me-1"></i> Composition Reports (CMP-08 / GSTR-4)
+        </a>
+        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.print()">
             <i class="bi bi-printer me-1"></i> Print GSTR-1
         </button>
     </div>

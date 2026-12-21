@@ -39,14 +39,26 @@ if ($barcodeAutoPerRow && (!isset($barcodeNextNumber) || !isset($barcodeUsePrefi
     $barcodeUsePrefix = !empty($barcodeUsePrefix);
     $barcodePrefix = (string)($barcodePrefix ?? '');
 }
+$isCompositionPurchase = isset($isCompositionPurchase)
+    ? (bool)$isCompositionPurchase
+    : (!empty($purchase)
+        ? (($purchase['gst_regime'] ?? '') === \App\Services\GstCompositionService::REGIME_COMPOSITION)
+        : \App\Services\GstCompositionService::isCompositionCompany((int)\App\Core\Session::getCompanyId()));
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
         <h4 class="fw-bold mb-0 text-warning">
             <i class="bi bi-bag-plus me-1"></i> <?= !empty($purchase) ? 'Edit Purchase Bill: ' . e($purchase['purchase_number']) : 'New Purchase Bill' ?>
+            <?php if ($isCompositionPurchase): ?>
+                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle fs-6 align-middle ms-1">Composition GST — No ITC</span>
+            <?php endif; ?>
         </h4>
-        <span class="text-muted small">Record inward inventory and calculate input tax credits</span>
+        <span class="text-muted small">
+            <?= $isCompositionPurchase
+                ? 'Supplier GST is recorded as non-creditable Purchase Cost (ITC not eligible). Inter-State inward purchases remain permitted.'
+                : 'Record inward inventory and calculate input tax credits' ?>
+        </span>
     </div>
     <div class="d-flex gap-2">
         <a href="<?= url('/purchases') ?>" class="btn btn-sm btn-outline-secondary">
@@ -193,7 +205,26 @@ if ($barcodeAutoPerRow && (!isset($barcodeNextNumber) || !isset($barcodeUsePrefi
             <div class="card-custom h-100">
                 <div class="card-body">
                     <label class="form-label fw-semibold small">Supplier Remarks / Notes</label>
-                    <textarea name="notes" data-grid-narration="true" class="form-control" rows="4" placeholder="Purchase notes..."><?= !empty($purchase) ? e($purchase['notes']) : '' ?></textarea>
+                    <textarea name="notes" data-grid-narration="true" class="form-control" rows="3" placeholder="Purchase notes..."><?= !empty($purchase) ? e($purchase['notes']) : '' ?></textarea>
+                    <?php if ($gstEnabled): ?>
+                    <div class="mt-3 pt-2 border-top d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="is_reverse_charge" id="chkPurchaseRcm" value="1" <?= !empty($purchase['is_reverse_charge']) ? 'checked' : '' ?> onchange="document.getElementById('rcmTaxWrap').classList.toggle('d-none', !this.checked);">
+                            <label class="form-check-label small fw-semibold" for="chkPurchaseRcm">
+                                Reverse Charge Applicable (RCM u/s 9(3) / 9(4))
+                            </label>
+                            <?php if ($isCompositionPurchase): ?>
+                                <div class="text-muted" style="font-size:0.75rem;">Payable separately in CMP-08; non-creditable under Composition Scheme.</div>
+                            <?php endif; ?>
+                        </div>
+                        <div id="rcmTaxWrap" class="<?= !empty($purchase['is_reverse_charge']) ? '' : 'd-none' ?>" style="min-width: 190px;">
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text">RCM Tax ₹</span>
+                                <input type="number" step="0.01" min="0" name="rcm_tax_amount" class="form-control text-end" placeholder="Auto / Manual" value="<?= !empty($purchase['rcm_tax_amount']) ? e(number_format((float)$purchase['rcm_tax_amount'], 2, '.', '')) : '' ?>">
+                            </div>
+                        </div>
+                    </div>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
@@ -213,15 +244,15 @@ if ($barcodeAutoPerRow && (!isset($barcodeNextNumber) || !isset($barcodeUsePrefi
                             </tr>
                             <?php if ($gstEnabled): ?>
                                 <tr id="cgstRow">
-                                    <td class="text-muted">Input CGST:</td>
+                                    <td class="text-muted"><?= $isCompositionPurchase ? 'Supplier CGST (No ITC):' : 'Input CGST:' ?></td>
                                     <td class="text-end text-warning">₹ <span id="displayCgstAmount">0.00</span></td>
                                 </tr>
                                 <tr id="sgstRow">
-                                    <td class="text-muted">Input SGST:</td>
+                                    <td class="text-muted"><?= $isCompositionPurchase ? 'Supplier SGST (No ITC):' : 'Input SGST:' ?></td>
                                     <td class="text-end text-warning">₹ <span id="displaySgstAmount">0.00</span></td>
                                 </tr>
                                 <tr id="igstRow" style="display: none;">
-                                    <td class="text-muted">Input IGST (Interstate):</td>
+                                    <td class="text-muted"><?= $isCompositionPurchase ? 'Supplier IGST (No ITC):' : 'Input IGST (Interstate):' ?></td>
                                     <td class="text-end text-warning">₹ <span id="displayIgstAmount">0.00</span></td>
                                 </tr>
                             <?php endif; ?>

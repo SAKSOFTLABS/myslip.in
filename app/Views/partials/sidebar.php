@@ -1,7 +1,12 @@
 <?php
 $currentUri = $_SERVER['REQUEST_URI'] ?? '/';
 $parsedPath = parse_url($currentUri, PHP_URL_PATH) ?? '/';
-$path = rtrim($parsedPath, '/') ?: '/';
+$scriptDir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '')), '/');
+if ($scriptDir !== '' && $scriptDir !== '/' && str_starts_with($parsedPath, $scriptDir)) {
+    $parsedPath = substr($parsedPath, strlen($scriptDir));
+}
+$path = '/' . trim($parsedPath, '/');
+$path = ($path === '/') ? '/' : rtrim($path, '/');
 
 $gstEnabled = \App\Core\Session::get('gst_enabled', true);
 $isSuperAdmin = \App\Core\Session::isSuperAdmin();
@@ -47,6 +52,9 @@ $isTransactionsActive = !$isReportsActive && (
 $isSettingsActive = str_starts_with($path, '/settings') ||
                     str_starts_with($path, '/subscription') ||
                     str_starts_with($path, '/backup');
+$isUserMgmtActive = str_starts_with($path, '/settings/users') ||
+                    str_starts_with($path, '/settings/roles');
+$isBulkUpdationsActive = str_starts_with($path, '/settings/bulk-updations');
 
 $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '/admin');
 
@@ -58,7 +66,9 @@ $showSalesReportsMenu = can_any(['reports.view_sales', 'reports.view_profit', 's
 $showPurchaseReportsMenu = can('reports.view_purchases');
 $showAccountsReportsMenu = can_any(['reports.view_cash_book', 'reports.view_bank_book', 'reports.view_day_book', 'reports.view_ledger', 'reports.view_profit_loss', 'reports.view_trial_balance', 'reports.view_balance_sheet']);
 $showReportsMenu = can_any(['reports.view', 'reports.view_stock', 'gst_reports.view']) || $showSalesReportsMenu || $showPurchaseReportsMenu || $showAccountsReportsMenu;
-$showSettingsMenu = can_any(['settings.manage', 'items.adjust_stock', 'settings.manage_bill_designs', 'settings.manage_whatsapp', 'settings.manage_subscription', 'backup.create', 'users.view', 'users.manage_roles', 'users.manage']);
+$showUserMgmtMenu = can_any(['users.view', 'users.manage_roles', 'users.manage']);
+$showBulkUpdationsMenu = can('items.create');
+$showSettingsMenu = can_any(['settings.manage', 'items.adjust_stock', 'settings.manage_bill_designs', 'settings.manage_whatsapp', 'settings.manage_subscription', 'backup.create']) || $showUserMgmtMenu || $showBulkUpdationsMenu;
 ?>
 <style>
 /* Scoped Sidebar Resets and Fixes */
@@ -666,20 +676,33 @@ $showSettingsMenu = can_any(['settings.manage', 'items.adjust_stock', 'settings.
                         </a>
                     </li>
                     <?php endif; ?>
-                    <?php if (can_any(['users.view', 'users.manage'])): ?>
-                    <li class="submenu-item <?= str_starts_with($path, '/settings/users') ? 'active' : '' ?>">
-                        <a href="<?= url('/settings/users') ?>" class="submenu-link">
-                            <i class="bi bi-people-fill submenu-icon text-info"></i>
-                            <span class="submenu-title">Users &amp; Team</span>
+                    <?php if ($showUserMgmtMenu): ?>
+                    <li class="submenu-item nested-dropdown <?= $isUserMgmtActive ? 'open active' : '' ?>">
+                        <a href="javascript:void(0)" class="submenu-link nested-toggle d-flex justify-content-between align-items-center">
+                            <span class="d-flex align-items-center">
+                                <i class="bi bi-person-gear submenu-icon text-info"></i>
+                                <span class="submenu-title">User Management</span>
+                            </span>
+                            <i class="bi bi-chevron-right nested-arrow"></i>
                         </a>
-                    </li>
-                    <?php endif; ?>
-                    <?php if (can_any(['users.manage_roles', 'users.manage'])): ?>
-                    <li class="submenu-item <?= str_starts_with($path, '/settings/roles') ? 'active' : '' ?>">
-                        <a href="<?= url('/settings/roles') ?>" class="submenu-link">
-                            <i class="bi bi-shield-lock submenu-icon text-warning"></i>
-                            <span class="submenu-title">Roles &amp; Permissions</span>
-                        </a>
+                        <ul class="nested-submenu">
+                            <?php if (can_any(['users.view', 'users.manage'])): ?>
+                            <li class="nested-item <?= str_starts_with($path, '/settings/users') ? 'active' : '' ?>">
+                                <a href="<?= url('/settings/users') ?>" class="nested-link">
+                                    <i class="bi bi-people-fill nested-icon text-info"></i>
+                                    <span>Users &amp; Team</span>
+                                </a>
+                            </li>
+                            <?php endif; ?>
+                            <?php if (can_any(['users.manage_roles', 'users.manage'])): ?>
+                            <li class="nested-item <?= str_starts_with($path, '/settings/roles') ? 'active' : '' ?>">
+                                <a href="<?= url('/settings/roles') ?>" class="nested-link">
+                                    <i class="bi bi-shield-lock nested-icon text-warning"></i>
+                                    <span>Roles &amp; Permissions</span>
+                                </a>
+                            </li>
+                            <?php endif; ?>
+                        </ul>
                     </li>
                     <?php endif; ?>
                     <?php if (can('items.adjust_stock')): ?>
@@ -688,6 +711,27 @@ $showSettingsMenu = can_any(['settings.manage', 'items.adjust_stock', 'settings.
                             <i class="bi bi-boxes submenu-icon"></i>
                             <span class="submenu-title">Opening Stock</span>
                         </a>
+                    </li>
+                    <?php endif; ?>
+                    <?php if ($showBulkUpdationsMenu): ?>
+                    <li class="submenu-item nested-dropdown <?= $isBulkUpdationsActive ? 'open active' : '' ?>">
+                        <a href="javascript:void(0)" class="submenu-link nested-toggle d-flex justify-content-between align-items-center">
+                            <span class="d-flex align-items-center">
+                                <i class="bi bi-file-earmark-spreadsheet submenu-icon text-success"></i>
+                                <span class="submenu-title">Bulk Updations</span>
+                            </span>
+                            <i class="bi bi-chevron-right nested-arrow"></i>
+                        </a>
+                        <ul class="nested-submenu">
+                            <?php if (can('items.create')): ?>
+                            <li class="nested-item <?= str_starts_with($path, '/settings/bulk-updations/import-items') ? 'active' : '' ?>">
+                                <a href="<?= url('/settings/bulk-updations/import-items') ?>" class="nested-link">
+                                    <i class="bi bi-upload nested-icon text-success"></i>
+                                    <span>Import Items</span>
+                                </a>
+                            </li>
+                            <?php endif; ?>
+                        </ul>
                     </li>
                     <?php endif; ?>
                     <?php if (can('settings.manage_bill_designs')): ?>
@@ -715,7 +759,7 @@ $showSettingsMenu = can_any(['settings.manage', 'items.adjust_stock', 'settings.
                     </li>
                     <?php endif; ?>
                     <?php if (can('backup.create')): ?>
-                    <li class="submenu-item <?= str_starts_with($path, '/backup') ? 'active' : '' ?>">
+                    <li class="submenu-item <?= (str_starts_with($path, '/backup') || str_starts_with($path, '/settings/backup')) ? 'active' : '' ?>">
                         <a href="<?= url('/backup') ?>" class="submenu-link">
                             <i class="bi bi-cloud-arrow-down submenu-icon"></i>
                             <span class="submenu-title">Backup &amp; Restore</span>

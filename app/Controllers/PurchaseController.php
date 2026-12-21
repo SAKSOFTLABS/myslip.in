@@ -18,6 +18,7 @@ use App\Services\NumberingEngine;
 use App\Services\GlobalSettingsService;
 use App\Services\BarcodeService;
 use App\Services\PreOrderService;
+use App\Services\GstCompositionService;
 use Exception;
 
 class PurchaseController extends Controller
@@ -86,6 +87,8 @@ class PurchaseController extends Controller
         $barcodeAutoPerRow = BarcodeService::isPurchaseAutoRowBarcodeEnabled((int)$companyId);
         $bcCfg = $barcodeAutoPerRow ? BarcodeService::getConfig((int)$companyId) : BarcodeService::DEFAULT_CONFIG;
         $bcPreview = $barcodeAutoPerRow ? BarcodeService::previewNextBarcode((int)$companyId) : ['number' => 1000, 'barcode' => '1000'];
+        GstCompositionService::ensureSchema();
+        $isCompositionPurchase = GstCompositionService::getEffectiveRegimeForDate((int)$companyId, date('Y-m-d')) === GstCompositionService::REGIME_COMPOSITION;
 
         $this->view('transactions.purchases.form', [
             'pageTitle' => 'New Purchase Bill',
@@ -104,6 +107,7 @@ class PurchaseController extends Controller
             'barcodeNextNumber' => (int)($bcPreview['next_number'] ?? $bcCfg['next_number'] ?? 1000),
             'barcodeUsePrefix' => !empty($bcCfg['use_prefix']),
             'barcodePrefix' => (string)($bcCfg['prefix'] ?? ''),
+            'isCompositionPurchase' => $isCompositionPurchase,
         ]);
     }
 
@@ -138,6 +142,13 @@ class PurchaseController extends Controller
         $vendorStateCode = $vendor['state_code'] ?: '27';
         $isInterstate = GstEngine::isInterstate($companyStateCode, $vendorStateCode);
 
+        GstCompositionService::ensureSchema();
+        $effectiveRegime = GstCompositionService::getEffectiveRegimeForDate((int)$companyId, $purchaseDate);
+        $isCompositionPurchase = ($effectiveRegime === GstCompositionService::REGIME_COMPOSITION);
+        $itcEligible = ($gstEnabled && !$isCompositionPurchase) ? 1 : 0;
+        $isReverseCharge = !empty($this->request->input('is_reverse_charge')) ? 1 : 0;
+        $inputRcmTaxAmount = max(0.0, round((float)$this->request->input('rcm_tax_amount', 0), 2));
+
         $taxInclusive = $gstEnabled && GlobalSettingsService::isPurchaseTaxInclusive((int)$companyId);
         $hasTaxInclusiveCol = GlobalSettingsService::ensureTransactionTaxInclusiveColumn('purchases');
         $autoRowBarcode = BarcodeService::isPurchaseAutoRowBarcodeEnabled((int)$companyId);
@@ -149,7 +160,8 @@ class PurchaseController extends Controller
 
         try {
             $purchaseId = $db->transaction(function(Database $db) use (
-                $companyId, $fyId, $userId, $gstEnabled, $vendorId, $vendor, $supplierInvoiceNo,
+                $companyId, $fyId, $userId, $gstEnabled, $effectiveRegime, $isCompositionPurchase, $itcEligible,
+                $isReverseCharge, $inputRcmTaxAmount, $vendorId, $vendor, $supplierInvoiceNo,
                 $purchaseDate, $dueDate, $paymentMode, $notes, $isInterstate, $rawItems, $vendorStateCode,
                 $taxInclusive, $hasTaxInclusiveCol, $autoRowBarcode, $hasPurchaseBarcodeCol
             ) {
@@ -256,7 +268,7 @@ class PurchaseController extends Controller
                             'item_id' => $itemId,
                             'quantity' => $qty,
                             'rate' => $rate,
-                            'taxable_amount' => $computed['taxable_amount'],
+                            'taxable_amount' => $isCompositionPurchase ? $computed['total_amount'] : $computed['taxable_amount'],
                             'mode' => strtolower(trim((string)($raw['sale_price_mode'] ?? 'manual'))),
                             'markup_percent' => $raw['sale_markup_percent'] ?? null,
                             'sale_price' => $raw['sale_price'] ?? null,
@@ -269,6 +281,7 @@ class PurchaseController extends Controller
                 }
 
                 $totalTax = round($cgstTotal + $sgstTotal + $igstTotal, 2);
+                $rcmTaxAmount = $isReverseCharge ? ($inputRcmTaxAmount > 0 ? $inputRcmTaxAmount : $totalTax) : 0.00;
                 $preRound = round($taxableTotal + $totalTax, 2);
                 $grandTotal = round($preRound);
                 $roundOff = round($grandTotal - $preRound, 2);
@@ -285,14 +298,14 @@ class PurchaseController extends Controller
                 // 1. Insert Purchase
                 if ($hasTaxInclusiveCol) {
                     $sqlPur = "INSERT INTO `purchases` 
-                        (`company_id`, `financial_year_id`, `purchase_number`, `supplier_invoice_number`, `purchase_date`, `due_date`, `vendor_id`, `vendor_name`, `vendor_gstin`, `vendor_state`, `vendor_state_code`, `is_interstate`, `tax_inclusive`, `payment_mode`, `gross_amount`, `discount_amount`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `round_off`, `grand_total`, `paid_amount`, `balance_amount`, `payment_status`, `notes`, `status`, `created_by`) 
+                        (`company_id`, `financial_year_id`, `purchase_number`, `supplier_invoice_number`, `purchase_date`, `due_date`, `vendor_id`, `vendor_name`, `vendor_gstin`, `vendor_state`, `vendor_state_code`, `is_interstate`, `tax_inclusive`, `gst_regime`, `itc_eligible`, `is_reverse_charge`, `rcm_tax_amount`, `payment_mode`, `gross_amount`, `discount_amount`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `round_off`, `grand_total`, `paid_amount`, `balance_amount`, `payment_status`, `notes`, `status`, `created_by`) 
                         VALUES 
-                        (:comp_id, :fy_id, :pnum, :sinv, :pdate, :due, :vid, :vname, :vgst, :vstate, :vcode, :is_inter, :tax_incl, :pmode, :gross, :disc_amt, :taxable, :cgst, :sgst, :igst, :tax_amt, :round_off, :grand, :paid, :balance, :pstatus, :notes, 'active', :created_by)";
+                        (:comp_id, :fy_id, :pnum, :sinv, :pdate, :due, :vid, :vname, :vgst, :vstate, :vcode, :is_inter, :tax_incl, :gst_regime, :itc_elig, :is_rcm, :rcm_tax, :pmode, :gross, :disc_amt, :taxable, :cgst, :sgst, :igst, :tax_amt, :round_off, :grand, :paid, :balance, :pstatus, :notes, 'active', :created_by)";
                 } else {
                     $sqlPur = "INSERT INTO `purchases` 
-                        (`company_id`, `financial_year_id`, `purchase_number`, `supplier_invoice_number`, `purchase_date`, `due_date`, `vendor_id`, `vendor_name`, `vendor_gstin`, `vendor_state`, `vendor_state_code`, `is_interstate`, `payment_mode`, `gross_amount`, `discount_amount`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `round_off`, `grand_total`, `paid_amount`, `balance_amount`, `payment_status`, `notes`, `status`, `created_by`) 
+                        (`company_id`, `financial_year_id`, `purchase_number`, `supplier_invoice_number`, `purchase_date`, `due_date`, `vendor_id`, `vendor_name`, `vendor_gstin`, `vendor_state`, `vendor_state_code`, `is_interstate`, `gst_regime`, `itc_eligible`, `is_reverse_charge`, `rcm_tax_amount`, `payment_mode`, `gross_amount`, `discount_amount`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `round_off`, `grand_total`, `paid_amount`, `balance_amount`, `payment_status`, `notes`, `status`, `created_by`) 
                         VALUES 
-                        (:comp_id, :fy_id, :pnum, :sinv, :pdate, :due, :vid, :vname, :vgst, :vstate, :vcode, :is_inter, :pmode, :gross, :disc_amt, :taxable, :cgst, :sgst, :igst, :tax_amt, :round_off, :grand, :paid, :balance, :pstatus, :notes, 'active', :created_by)";
+                        (:comp_id, :fy_id, :pnum, :sinv, :pdate, :due, :vid, :vname, :vgst, :vstate, :vcode, :is_inter, :gst_regime, :itc_elig, :is_rcm, :rcm_tax, :pmode, :gross, :disc_amt, :taxable, :cgst, :sgst, :igst, :tax_amt, :round_off, :grand, :paid, :balance, :pstatus, :notes, 'active', :created_by)";
                 }
 
                 $purParams = [
@@ -308,6 +321,10 @@ class PurchaseController extends Controller
                     'vstate' => $vendor['state'],
                     'vcode' => $vendorStateCode,
                     'is_inter' => $isInterstate ? 1 : 0,
+                    'gst_regime' => $effectiveRegime,
+                    'itc_elig' => $itcEligible,
+                    'is_rcm' => $isReverseCharge,
+                    'rcm_tax' => $rcmTaxAmount,
                     'pmode' => $paymentMode,
                     'gross' => $grossTotal,
                     'disc_amt' => round($itemDiscountTotal, 2),
@@ -374,9 +391,12 @@ class PurchaseController extends Controller
                         );
                     }
 
-                    // Record Inward Stock Movement (net unit cost excludes Input GST ITC)
+                    // Record Inward Stock Movement
+                    // Regular GST: net unit cost excludes recoverable Input GST ITC
+                    // Composition GST: non-creditable supplier GST is part of landed inventory cost!
+                    $movementCostBase = $isCompositionPurchase ? (float)$pItem['total_amount'] : (float)$pItem['taxable_amount'];
                     $effectiveUnitCost = $pItem['quantity'] > 0
-                        ? round($pItem['taxable_amount'] / $pItem['quantity'], 2)
+                        ? round($movementCostBase / $pItem['quantity'], 2)
                         : $pItem['rate'];
                     StockEngine::recordMovement(
                         $companyId,
@@ -389,7 +409,7 @@ class PurchaseController extends Controller
                         $pItem['quantity'],
                         0.000,
                         $effectiveUnitCost,
-                        $pItem['taxable_amount'],
+                        $movementCostBase,
                         "Purchase Bill {$purchaseNumber}"
                     );
 
@@ -414,9 +434,12 @@ class PurchaseController extends Controller
                 // Debit Purchase Account (Taxable Total)
                 $ledgerLines[] = ['account_id' => $purchaseAccountId, 'debit' => $taxableTotal, 'credit' => 0.00, 'narration' => "Purchase Value {$purchaseNumber}"];
 
-                // Debit Input GST Accounts if applicable
+                // Debit Input GST Accounts (Regular GST) OR Non-Creditable Purchase GST Cost (Composition GST — ZERO ITC!)
                 if ($gstEnabled && $totalTax > 0) {
-                    if ($isInterstate) {
+                    if ($isCompositionPurchase) {
+                        $nonCreditGstId = AccountingEngine::getOrCreateAccount($companyId, 'Non-Creditable Purchase GST (Composition Cost)', 'expenses', 16);
+                        $ledgerLines[] = ['account_id' => $nonCreditGstId, 'debit' => $totalTax, 'credit' => 0.00, 'narration' => "Non-creditable Purchase GST (ITC Ineligible) on {$purchaseNumber}"];
+                    } elseif ($isInterstate) {
                         $inputIgstId = AccountingEngine::getOrCreateAccount($companyId, 'Input IGST', 'liabilities', 8);
                         $ledgerLines[] = ['account_id' => $inputIgstId, 'debit' => $igstTotal, 'credit' => 0.00, 'narration' => "Input IGST on {$purchaseNumber}"];
                     } else {
@@ -425,6 +448,14 @@ class PurchaseController extends Controller
                         $ledgerLines[] = ['account_id' => $inputCgstId, 'debit' => $cgstTotal, 'credit' => 0.00, 'narration' => "Input CGST on {$purchaseNumber}"];
                         $ledgerLines[] = ['account_id' => $inputSgstId, 'debit' => $sgstTotal, 'credit' => 0.00, 'narration' => "Input SGST on {$purchaseNumber}"];
                     }
+                }
+
+                // Reverse Charge Mechanism (RCM) Liability posting (tracked separately for CMP-08 / GSTR-4; non-creditable for Composition)
+                if ($isReverseCharge && $rcmTaxAmount > 0) {
+                    $rcmExpId = AccountingEngine::getOrCreateAccount($companyId, 'RCM GST Expense (Non-Creditable)', 'expenses', 16);
+                    $rcmLiabId = AccountingEngine::getOrCreateAccount($companyId, 'Reverse Charge GST Liability', 'liabilities', 8);
+                    $ledgerLines[] = ['account_id' => $rcmExpId, 'debit' => $rcmTaxAmount, 'credit' => 0.00, 'narration' => "RCM GST Expense on {$purchaseNumber}"];
+                    $ledgerLines[] = ['account_id' => $rcmLiabId, 'debit' => 0.00, 'credit' => $rcmTaxAmount, 'narration' => "Reverse Charge GST Payable on {$purchaseNumber}"];
                 }
 
                 // Round Off adjustment
@@ -569,6 +600,11 @@ class PurchaseController extends Controller
         $barcodeAutoPerRow = BarcodeService::isPurchaseAutoRowBarcodeEnabled((int)$companyId);
         $bcCfg = $barcodeAutoPerRow ? BarcodeService::getConfig((int)$companyId) : BarcodeService::DEFAULT_CONFIG;
         $bcPreview = $barcodeAutoPerRow ? BarcodeService::previewNextBarcode((int)$companyId) : ['number' => 1000, 'barcode' => '1000'];
+        GstCompositionService::ensureSchema();
+        $purRegime = !empty($purchase['gst_regime'])
+            ? (string)$purchase['gst_regime']
+            : GstCompositionService::getEffectiveRegimeForDate((int)$companyId, $purchase['purchase_date'] ?? null);
+        $isCompositionPurchase = ($purRegime === GstCompositionService::REGIME_COMPOSITION);
 
         $this->view('transactions.purchases.form', [
             'pageTitle' => 'Edit Purchase Bill: ' . $purchase['purchase_number'],
@@ -588,6 +624,7 @@ class PurchaseController extends Controller
             'barcodeNextNumber' => (int)($bcPreview['next_number'] ?? $bcCfg['next_number'] ?? 1000),
             'barcodeUsePrefix' => !empty($bcCfg['use_prefix']),
             'barcodePrefix' => (string)($bcCfg['prefix'] ?? ''),
+            'isCompositionPurchase' => $isCompositionPurchase,
         ]);
     }
 
@@ -634,6 +671,15 @@ class PurchaseController extends Controller
         $vendorStateCode = $vendor['state_code'] ?: '27';
         $isInterstate = GstEngine::isInterstate($companyStateCode, $vendorStateCode);
 
+        GstCompositionService::ensureSchema();
+        $effectiveRegime = !empty($purchase['gst_regime'])
+            ? (string)$purchase['gst_regime']
+            : GstCompositionService::getEffectiveRegimeForDate((int)$companyId, $purchaseDate);
+        $isCompositionPurchase = ($effectiveRegime === GstCompositionService::REGIME_COMPOSITION);
+        $itcEligible = ($gstEnabled && !$isCompositionPurchase) ? 1 : 0;
+        $isReverseCharge = !empty($this->request->input('is_reverse_charge')) ? 1 : 0;
+        $inputRcmTaxAmount = max(0.0, round((float)$this->request->input('rcm_tax_amount', 0), 2));
+
         // Preserve original purchase bill's tax_inclusive pricing basis when editing historical bills
         $taxInclusive = $gstEnabled && !empty($purchase['tax_inclusive']);
         $autoRowBarcode = BarcodeService::isPurchaseAutoRowBarcodeEnabled((int)$companyId);
@@ -645,7 +691,8 @@ class PurchaseController extends Controller
 
         try {
             $db->transaction(function(Database $db) use (
-                $companyId, $fyId, $userId, $gstEnabled, $id, $purchase, $vendorId, $vendor, $supplierInvoiceNo,
+                $companyId, $fyId, $userId, $gstEnabled, $effectiveRegime, $isCompositionPurchase, $itcEligible,
+                $isReverseCharge, $inputRcmTaxAmount, $id, $purchase, $vendorId, $vendor, $supplierInvoiceNo,
                 $purchaseDate, $dueDate, $paymentMode, $notes, $isInterstate, $rawItems, $vendorStateCode,
                 $taxInclusive, $autoRowBarcode, $hasPurchaseBarcodeCol
             ) {
@@ -752,7 +799,7 @@ class PurchaseController extends Controller
                             'item_id' => $itemId,
                             'quantity' => $qty,
                             'rate' => $rate,
-                            'taxable_amount' => $computed['taxable_amount'],
+                            'taxable_amount' => $isCompositionPurchase ? $computed['total_amount'] : $computed['taxable_amount'],
                             'mode' => strtolower(trim((string)($raw['sale_price_mode'] ?? 'manual'))),
                             'markup_percent' => $raw['sale_markup_percent'] ?? null,
                             'sale_price' => $raw['sale_price'] ?? null,
@@ -765,6 +812,7 @@ class PurchaseController extends Controller
                 }
 
                 $totalTax = round($cgstTotal + $sgstTotal + $igstTotal, 2);
+                $rcmTaxAmount = $isReverseCharge ? ($inputRcmTaxAmount > 0 ? $inputRcmTaxAmount : $totalTax) : 0.00;
                 $preRound = round($taxableTotal + $totalTax, 2);
                 $grandTotal = round($preRound);
                 $roundOff = round($grandTotal - $preRound, 2);
@@ -810,6 +858,10 @@ class PurchaseController extends Controller
                     `vendor_state` = :vstate,
                     `vendor_state_code` = :vcode,
                     `is_interstate` = :is_inter,
+                    `gst_regime` = :gst_regime,
+                    `itc_eligible` = :itc_elig,
+                    `is_reverse_charge` = :is_rcm,
+                    `rcm_tax_amount` = :rcm_tax,
                     `payment_mode` = :pmode,
                     `gross_amount` = :gross,
                     `discount_amount` = :disc_amt,
@@ -842,6 +894,10 @@ class PurchaseController extends Controller
                     'vstate' => $vendor['state'],
                     'vcode' => $vendorStateCode,
                     'is_inter' => $isInterstate ? 1 : 0,
+                    'gst_regime' => $effectiveRegime,
+                    'itc_elig' => $itcEligible,
+                    'is_rcm' => $isReverseCharge,
+                    'rcm_tax' => $rcmTaxAmount,
                     'pmode' => $paymentMode,
                     'gross' => $grossTotal,
                     'disc_amt' => round($itemDiscountTotal, 2),
@@ -901,8 +957,9 @@ class PurchaseController extends Controller
                         );
                     }
 
+                    $movementCostBase = $isCompositionPurchase ? (float)$pItem['total_amount'] : (float)$pItem['taxable_amount'];
                     $effectiveUnitCost = $pItem['quantity'] > 0
-                        ? round($pItem['taxable_amount'] / $pItem['quantity'], 2)
+                        ? round($movementCostBase / $pItem['quantity'], 2)
                         : $pItem['rate'];
                     StockEngine::recordMovement(
                         $companyId,
@@ -915,7 +972,7 @@ class PurchaseController extends Controller
                         $pItem['quantity'],
                         0.000,
                         $effectiveUnitCost,
-                        $pItem['taxable_amount'],
+                        $movementCostBase,
                         "Purchase Bill {$purchaseNumber} (Updated)"
                     );
 
@@ -939,7 +996,10 @@ class PurchaseController extends Controller
                 $ledgerLines[] = ['account_id' => $purchaseAccountId, 'debit' => $taxableTotal, 'credit' => 0.00, 'narration' => "Purchase Value {$purchaseNumber}"];
 
                 if ($gstEnabled && $totalTax > 0) {
-                    if ($isInterstate) {
+                    if ($isCompositionPurchase) {
+                        $nonCreditGstId = AccountingEngine::getOrCreateAccount($companyId, 'Non-Creditable Purchase GST (Composition Cost)', 'expenses', 16);
+                        $ledgerLines[] = ['account_id' => $nonCreditGstId, 'debit' => $totalTax, 'credit' => 0.00, 'narration' => "Non-creditable Purchase GST (ITC Ineligible) on {$purchaseNumber}"];
+                    } elseif ($isInterstate) {
                         $inputIgstId = AccountingEngine::getOrCreateAccount($companyId, 'Input IGST', 'liabilities', 8);
                         $ledgerLines[] = ['account_id' => $inputIgstId, 'debit' => $igstTotal, 'credit' => 0.00, 'narration' => "Input IGST on {$purchaseNumber}"];
                     } else {
@@ -948,6 +1008,13 @@ class PurchaseController extends Controller
                         $ledgerLines[] = ['account_id' => $inputCgstId, 'debit' => $cgstTotal, 'credit' => 0.00, 'narration' => "Input CGST on {$purchaseNumber}"];
                         $ledgerLines[] = ['account_id' => $inputSgstId, 'debit' => $sgstTotal, 'credit' => 0.00, 'narration' => "Input SGST on {$purchaseNumber}"];
                     }
+                }
+
+                if ($isReverseCharge && $rcmTaxAmount > 0) {
+                    $rcmExpId = AccountingEngine::getOrCreateAccount($companyId, 'RCM GST Expense (Non-Creditable)', 'expenses', 16);
+                    $rcmLiabId = AccountingEngine::getOrCreateAccount($companyId, 'Reverse Charge GST Liability', 'liabilities', 8);
+                    $ledgerLines[] = ['account_id' => $rcmExpId, 'debit' => $rcmTaxAmount, 'credit' => 0.00, 'narration' => "RCM GST Expense on {$purchaseNumber}"];
+                    $ledgerLines[] = ['account_id' => $rcmLiabId, 'debit' => 0.00, 'credit' => $rcmTaxAmount, 'narration' => "Reverse Charge GST Payable on {$purchaseNumber}"];
                 }
 
                 if ($roundOff > 0) {

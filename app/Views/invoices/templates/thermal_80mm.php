@@ -2,7 +2,13 @@
 /**
  * Thermal POS 80mm (3-Inch) Receipt Template
  */
-$isGst = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
+$hasGstin = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
+$isCompositionBill = isset($isCompositionBill)
+    ? (bool)$isCompositionBill
+    : ((($sale['gst_regime'] ?? '') === \App\Services\GstCompositionService::REGIME_COMPOSITION)
+        || (empty($sale['gst_regime']) && !empty($company['id']) && \App\Services\GstCompositionService::isCompositionCompany((int)$company['id'], $sale['invoice_date'] ?? null)));
+$compositionDeclaration = $compositionDeclaration ?? ($isCompositionBill ? \App\Services\GstCompositionService::DEFAULT_DECLARATION : '');
+$isGst = $hasGstin && !$isCompositionBill;
 $upiString = !empty($company['upi_id']) ? "upi://pay?pa=" . urlencode($company['upi_id']) . "&pn=" . urlencode($company['company_name']) . "&am=" . $sale['grand_total'] . "&cu=INR" : "";
 $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=" . urlencode($upiString) : "";
 ?>
@@ -17,10 +23,10 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
         <div style="font-size: 16px; font-weight: bold; text-transform: uppercase;"><?= e($company['company_name']) ?></div>
         <div><?= e($company['address_line1'] ?? '') ?>, <?= e($company['city'] ?? '') ?></div>
         <div>Ph: <?= e($company['mobile'] ?? '') ?></div>
-        <?php if ($isGst && !empty($company['gstin'])): ?>
+        <?php if ($hasGstin && !empty($company['gstin'])): ?>
             <div>GSTIN: <?= e($company['gstin']) ?></div>
         <?php endif; ?>
-        <div style="font-weight: bold; margin-top: 4px;"><?= $isGst ? '*** TAX INVOICE ***' : '*** CASH RECEIPT ***' ?></div>
+        <div style="font-weight: bold; margin-top: 4px;"><?= $isCompositionBill ? '*** BILL OF SUPPLY ***' : ($isGst ? '*** TAX INVOICE ***' : '*** CASH RECEIPT ***') ?></div>
     </div>
 
     <!-- Meta Details -->
@@ -110,6 +116,9 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
 
     <!-- Footer -->
     <div style="text-align: center; border-top: 1px dashed #000; padding-top: 6px; font-size: 11px;">
+        <?php if ($isCompositionBill): ?>
+            <div style="font-size: 9px; font-weight: bold; margin-bottom: 4px;"><?= e($compositionDeclaration) ?></div>
+        <?php endif; ?>
         <div><?= e($settings['thermal_footer_note'] ?? 'Thank you! Visit again.') ?></div>
         <div style="font-size: 9px; margin-top: 3px;">Powered by MYSLIP.IN</div>
     </div>

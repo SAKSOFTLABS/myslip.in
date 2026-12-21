@@ -2,7 +2,13 @@
 /**
  * Classic GST Invoice Template (A4 - Full Height Black Edition)
  */
-$isGst = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
+$hasGstin = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
+$isCompositionBill = isset($isCompositionBill)
+    ? (bool)$isCompositionBill
+    : ((($sale['gst_regime'] ?? '') === \App\Services\GstCompositionService::REGIME_COMPOSITION)
+        || (empty($sale['gst_regime']) && !empty($company['id']) && \App\Services\GstCompositionService::isCompositionCompany((int)$company['id'], $sale['invoice_date'] ?? null)));
+$compositionDeclaration = $compositionDeclaration ?? ($isCompositionBill ? \App\Services\GstCompositionService::DEFAULT_DECLARATION : '');
+$isGst = $hasGstin && !$isCompositionBill;
 $primaryColor = '#000000';
 $upiString = !empty($company['upi_id']) ? "upi://pay?pa=" . urlencode($company['upi_id']) . "&pn=" . urlencode($company['company_name']) . "&am=" . $sale['grand_total'] . "&cu=INR" : "";
 $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=" . urlencode($upiString) : "";
@@ -150,15 +156,18 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
                     <div class="small text-muted mb-1"><?= e($company['address_line1'] ?? '') ?><?= !empty($company['address_line2']) ? ', ' . e($company['address_line2']) : '' ?></div>
                     <div class="small text-muted mb-1"><?= e($company['city'] ?? '') ?><?= !empty($company['pin_code']) ? ' - ' . e($company['pin_code']) : '' ?>, <?= e($company['state'] ?? '') ?> (State Code: <?= e($company['state_code'] ?? '') ?>)</div>
                     <div class="small text-muted">Phone: <strong class="text-dark"><?= e($company['mobile'] ?? '') ?></strong> | Email: <?= e($company['email'] ?? 'sales@business.com') ?></div>
-                    <?php if ($isGst && !empty($company['gstin'])): ?>
+                    <?php if ($hasGstin && !empty($company['gstin'])): ?>
                         <div class="small fw-bold text-dark mt-1">GSTIN: <span class="text-uppercase"><?= e($company['gstin']) ?></span> | PAN: <?= e($company['pan'] ?? 'N/A') ?></div>
                     <?php endif; ?>
                 </div>
             </div>
             <div class="text-end">
                 <h4 class="fw-bold text-uppercase mb-1 text-dark">
-                    <?= $isGst ? 'TAX INVOICE' : 'BILL OF SUPPLY' ?>
+                    <?= $isCompositionBill ? 'BILL OF SUPPLY' : ($isGst ? 'TAX INVOICE' : 'BILL OF SUPPLY') ?>
                 </h4>
+                <?php if ($isCompositionBill): ?>
+                    <div class="small fw-semibold text-dark" style="font-size: 9.5px;"><?= e($compositionDeclaration) ?></div>
+                <?php endif; ?>
                 <div class="small text-muted">Original for Recipient</div>
                 <div class="fw-bold fs-6 text-dark mt-2">Invoice #: <?= e($sale['invoice_number']) ?></div>
                 <div class="small text-dark">Date: <strong><?= formatDate($sale['invoice_date']) ?></strong></div>
@@ -175,7 +184,7 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
                 <h6 class="fw-bold mb-1 text-dark"><?= e($sale['customer_name']) ?></h6>
                 <div class="small text-muted"><?= e($sale['place_of_supply']) ?> (State Code: <?= e($sale['customer_state_code']) ?>)</div>
                 <div class="small text-muted">Mobile: <?= e($sale['customer_mobile'] ?: 'N/A') ?></div>
-                <?php if ($isGst && !empty($sale['customer_gstin'])): ?>
+                <?php if ($hasGstin && !empty($sale['customer_gstin'])): ?>
                     <div class="small fw-bold text-dark">GSTIN: <?= e($sale['customer_gstin']) ?></div>
                 <?php endif; ?>
             </div>
@@ -337,8 +346,8 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
                 <div class="text-dark" style="font-size: 10px; line-height: 1.35;">
                     <?= nl2br(e($settings['terms_conditions'] ?? "1. Goods once sold will not be taken back.\n2. Subject to local jurisdiction.")) ?>
                 </div>
-                <div class="mt-2 text-muted" style="font-size: 9px;">
-                    <?= e($settings['declaration'] ?? "We declare that this invoice shows the actual price of the goods described.") ?>
+                <div class="mt-2 <?= $isCompositionBill ? 'fw-bold text-dark' : 'text-muted' ?>" style="font-size: <?= $isCompositionBill ? '10px' : '9px' ?>;">
+                    <?= e($isCompositionBill ? $compositionDeclaration : ($settings['declaration'] ?? "We declare that this invoice shows the actual price of the goods described.")) ?>
                 </div>
             </div>
             <div class="col-5 text-end small d-flex flex-column justify-content-between">

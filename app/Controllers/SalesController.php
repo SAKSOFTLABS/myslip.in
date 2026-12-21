@@ -19,6 +19,7 @@ use App\Services\AccountingEngine;
 use App\Services\NumberingEngine;
 use App\Services\WhatsAppTemplateEngine;
 use App\Services\GlobalSettingsService;
+use App\Services\GstCompositionService;
 use Exception;
 
 class SalesController extends Controller
@@ -92,9 +93,12 @@ class SalesController extends Controller
         $units = $unitModel->getAvailableUnits($companyId);
         $groupModel = new ItemGroup();
         $groups = $groupModel->all([], 'name ASC');
+        GstCompositionService::ensureSchema();
+        $compConfig = GstCompositionService::getCompanyConfig((int)$companyId);
+        $isCompositionSale = GstCompositionService::getEffectiveRegimeForDate((int)$companyId, date('Y-m-d')) === GstCompositionService::REGIME_COMPOSITION;
 
         $this->view('transactions.sales.form', [
-            'pageTitle' => 'New Sales Invoice',
+            'pageTitle' => $isCompositionSale ? 'New Bill of Supply (Composition GST)' : 'New Sales Invoice',
             'sale' => null,
             'customers' => $customers,
             'items' => $items,
@@ -104,9 +108,11 @@ class SalesController extends Controller
             'states' => INDIAN_STATES,
             'enableItemDiscount' => GlobalSettingsService::isSalesItemDiscountEnabled((int)$companyId),
             'enableItemDiscountPercent' => GlobalSettingsService::isSalesItemDiscountPercentEnabled((int)$companyId),
-            'taxInclusive' => GlobalSettingsService::isSalesTaxInclusive((int)$companyId),
+            'taxInclusive' => !$isCompositionSale && GlobalSettingsService::isSalesTaxInclusive((int)$companyId),
             'showPurchaseCostInSales' => GlobalSettingsService::isShowPurchaseCostInSalesEnabled((int)$companyId),
-            'purchaseTaxInclusive' => GlobalSettingsService::isPurchaseTaxInclusive((int)$companyId)
+            'purchaseTaxInclusive' => GlobalSettingsService::isPurchaseTaxInclusive((int)$companyId),
+            'isCompositionSale' => $isCompositionSale,
+            'compositionConfig' => $compConfig,
         ]);
     }
 
@@ -146,13 +152,30 @@ class SalesController extends Controller
         $placeOfSupply = $customer['state'];
         $isInterstate = GstEngine::isInterstate($companyStateCode, $customerStateCode);
 
-        $taxInclusive = $gstEnabled && GlobalSettingsService::isSalesTaxInclusive((int)$companyId);
+        GstCompositionService::ensureSchema();
+        $effectiveRegime = GstCompositionService::getEffectiveRegimeForDate((int)$companyId, $invoiceDate);
+        $isCompositionSale = ($effectiveRegime === GstCompositionService::REGIME_COMPOSITION);
+        $compConfig = $isCompositionSale ? GstCompositionService::getCompanyConfig((int)$companyId) : null;
+        $effectiveGstEnabled = $gstEnabled && !$isCompositionSale;
+        if ($isCompositionSale) {
+            $salesType = 'bill_of_supply';
+        }
+        $supplyClassification = $isCompositionSale
+            ? trim((string)$this->request->input('supply_classification', GstCompositionService::defaultSupplyClassForCategory((string)($compConfig['composition_category'] ?? 'trader'))))
+            : 'taxable_goods';
+        $isEcommerceSupply = !empty($this->request->input('is_ecommerce_supply')) ? 1 : 0;
+        $ecommerceTcsApplicable = !empty($this->request->input('ecommerce_tcs_applicable')) ? 1 : 0;
+        $compositionWarnings = [];
+
+        $taxInclusive = $effectiveGstEnabled && GlobalSettingsService::isSalesTaxInclusive((int)$companyId);
         $hasTaxInclusiveCol = GlobalSettingsService::ensureTransactionTaxInclusiveColumn('sales');
         $db = Database::getInstance();
 
         try {
             $saleId = $db->transaction(function(Database $db) use (
-                $companyId, $fyId, $userId, $gstEnabled, $customerId, $customer, $customerStateCode, $invoiceDate,
+                $companyId, $fyId, $userId, $effectiveGstEnabled, $isCompositionSale, $effectiveRegime,
+                $supplyClassification, $isEcommerceSupply, $ecommerceTcsApplicable, &$compositionWarnings,
+                $customerId, $customer, $customerStateCode, $invoiceDate,
                 $dueDate, $paymentMode, $salesType, $referenceNo, $notes, $placeOfSupply, $isInterstate, $rawItems,
                 $taxInclusive, $hasTaxInclusiveCol
             ) {
@@ -192,7 +215,7 @@ class SalesController extends Controller
                         $discAmt = max(0.0, (float)($raw['discount_amount'] ?? 0));
                         $discMode = ($rawMode === 'amount') ? 'amount' : 'percent';
                     }
-                    $gstRate = (float)($raw['gst_rate'] ?? 0);
+                    $gstRate = $isCompositionSale ? 0.0 : (float)($raw['gst_rate'] ?? 0);
 
                     if ($itemId <= 0 || $qty <= 0) {
                         continue;
@@ -206,7 +229,7 @@ class SalesController extends Controller
                     $unitName = $raw['unit_name'] ?? 'PCS';
                     $costRate = StockEngine::getItemCostRate($companyId, $itemId);
 
-                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, $discAmt, $gstRate, $isInterstate, $gstEnabled, $discMode, $taxInclusive);
+                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, $discAmt, $gstRate, $isInterstate, $effectiveGstEnabled, $discMode, $taxInclusive);
 
                     $grossTotal += $computed['gross_amount'];
                     $itemDiscountTotal += $computed['discount_amount'];
@@ -240,6 +263,22 @@ class SalesController extends Controller
 
                 if (empty($processedItems)) {
                     throw new Exception("Invoice must contain at least one valid line item.");
+                }
+
+                // Enforce GST Composition statutory rules (inter-state outward, e-commerce TCS, exclusions, Sec 10(1) mixed-service cap)
+                if ($isCompositionSale) {
+                    $compCheck = GstCompositionService::validateCompositionSale((int)$companyId, [
+                        'invoice_date' => $invoiceDate,
+                        'is_interstate' => $isInterstate,
+                        'place_of_supply' => $placeOfSupply,
+                        'supply_classification' => $supplyClassification,
+                        'is_ecommerce_supply' => $isEcommerceSupply,
+                        'ecommerce_tcs_applicable' => $ecommerceTcsApplicable,
+                        'taxable_amount' => $taxableTotal,
+                        'financial_year_id' => $fyId,
+                    ]);
+                    $supplyClassification = (string)($compCheck['supply_classification'] ?? $supplyClassification);
+                    $compositionWarnings = $compCheck['warnings'] ?? [];
                 }
 
                 // Prevent ordinary Sales Entry from selling stock reserved for Pre-Orders
@@ -278,14 +317,14 @@ class SalesController extends Controller
                 // 3. Insert Sales Header
                 if ($hasTaxInclusiveCol) {
                     $sqlSale = "INSERT INTO `sales` 
-                        (`company_id`, `financial_year_id`, `invoice_number`, `invoice_date`, `due_date`, `customer_id`, `customer_name`, `customer_mobile`, `customer_gstin`, `customer_state`, `customer_state_code`, `place_of_supply`, `is_interstate`, `tax_inclusive`, `payment_mode`, `sales_type`, `reference_no`, `gross_amount`, `item_discount_amount`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `round_off`, `grand_total`, `paid_amount`, `balance_amount`, `payment_status`, `notes`, `status`, `created_by`) 
+                        (`company_id`, `financial_year_id`, `invoice_number`, `invoice_date`, `due_date`, `customer_id`, `customer_name`, `customer_mobile`, `customer_gstin`, `customer_state`, `customer_state_code`, `place_of_supply`, `is_interstate`, `tax_inclusive`, `gst_regime`, `supply_classification`, `is_ecommerce_supply`, `ecommerce_tcs_applicable`, `payment_mode`, `sales_type`, `reference_no`, `gross_amount`, `item_discount_amount`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `round_off`, `grand_total`, `paid_amount`, `balance_amount`, `payment_status`, `notes`, `status`, `created_by`) 
                         VALUES 
-                        (:comp_id, :fy_id, :inv_num, :inv_date, :due_date, :cust_id, :cust_name, :cust_mobile, :cust_gstin, :cust_state, :cust_scode, :pos, :is_inter, :tax_incl, :pmode, :stype, :ref_no, :gross, :item_disc, :taxable, :cgst, :sgst, :igst, :tax_amt, :round_off, :grand, :paid, :balance, :pstatus, :notes, 'active', :created_by)";
+                        (:comp_id, :fy_id, :inv_num, :inv_date, :due_date, :cust_id, :cust_name, :cust_mobile, :cust_gstin, :cust_state, :cust_scode, :pos, :is_inter, :tax_incl, :gst_regime, :supply_cls, :is_ecom, :ecom_tcs, :pmode, :stype, :ref_no, :gross, :item_disc, :taxable, :cgst, :sgst, :igst, :tax_amt, :round_off, :grand, :paid, :balance, :pstatus, :notes, 'active', :created_by)";
                 } else {
                     $sqlSale = "INSERT INTO `sales` 
-                        (`company_id`, `financial_year_id`, `invoice_number`, `invoice_date`, `due_date`, `customer_id`, `customer_name`, `customer_mobile`, `customer_gstin`, `customer_state`, `customer_state_code`, `place_of_supply`, `is_interstate`, `payment_mode`, `sales_type`, `reference_no`, `gross_amount`, `item_discount_amount`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `round_off`, `grand_total`, `paid_amount`, `balance_amount`, `payment_status`, `notes`, `status`, `created_by`) 
+                        (`company_id`, `financial_year_id`, `invoice_number`, `invoice_date`, `due_date`, `customer_id`, `customer_name`, `customer_mobile`, `customer_gstin`, `customer_state`, `customer_state_code`, `place_of_supply`, `is_interstate`, `gst_regime`, `supply_classification`, `is_ecommerce_supply`, `ecommerce_tcs_applicable`, `payment_mode`, `sales_type`, `reference_no`, `gross_amount`, `item_discount_amount`, `taxable_amount`, `cgst_amount`, `sgst_amount`, `igst_amount`, `total_tax_amount`, `round_off`, `grand_total`, `paid_amount`, `balance_amount`, `payment_status`, `notes`, `status`, `created_by`) 
                         VALUES 
-                        (:comp_id, :fy_id, :inv_num, :inv_date, :due_date, :cust_id, :cust_name, :cust_mobile, :cust_gstin, :cust_state, :cust_scode, :pos, :is_inter, :pmode, :stype, :ref_no, :gross, :item_disc, :taxable, :cgst, :sgst, :igst, :tax_amt, :round_off, :grand, :paid, :balance, :pstatus, :notes, 'active', :created_by)";
+                        (:comp_id, :fy_id, :inv_num, :inv_date, :due_date, :cust_id, :cust_name, :cust_mobile, :cust_gstin, :cust_state, :cust_scode, :pos, :is_inter, :gst_regime, :supply_cls, :is_ecom, :ecom_tcs, :pmode, :stype, :ref_no, :gross, :item_disc, :taxable, :cgst, :sgst, :igst, :tax_amt, :round_off, :grand, :paid, :balance, :pstatus, :notes, 'active', :created_by)";
                 }
 
                 $saleParams = [
@@ -302,6 +341,10 @@ class SalesController extends Controller
                     'cust_scode' => $customerStateCode,
                     'pos' => $placeOfSupply,
                     'is_inter' => $isInterstate ? 1 : 0,
+                    'gst_regime' => $effectiveRegime,
+                    'supply_cls' => $supplyClassification,
+                    'is_ecom' => $isEcommerceSupply,
+                    'ecom_tcs' => $ecommerceTcsApplicable,
                     'pmode' => $paymentMode,
                     'stype' => $salesType,
                     'ref_no' => $referenceNo,
@@ -386,8 +429,8 @@ class SalesController extends Controller
                 // Credit Sales Account
                 $ledgerLines[] = ['account_id' => $salesAccountId, 'debit' => 0.00, 'credit' => $taxableTotal, 'narration' => "Sales Value for {$invoiceNumber}"];
 
-                // Credit GST Accounts if applicable
-                if ($gstEnabled && $totalTax > 0) {
+                // Credit GST Accounts if applicable (never posted for Composition Bill of Supply)
+                if ($effectiveGstEnabled && $totalTax > 0) {
                     if ($isInterstate) {
                         $igstAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Output IGST', 'liabilities', 8);
                         $ledgerLines[] = ['account_id' => $igstAccountId, 'debit' => 0.00, 'credit' => $igstTotal, 'narration' => "Output IGST on {$invoiceNumber}"];
@@ -414,7 +457,13 @@ class SalesController extends Controller
                 return $saleId;
             });
 
-            $this->flash('success', "Invoice created successfully.");
+            $flashMsg = $isCompositionSale ? 'Bill of Supply (Composition GST) created successfully.' : 'Invoice created successfully.';
+            if (!empty($compositionWarnings)) {
+                $flashMsg .= ' ' . implode(' ', $compositionWarnings);
+                $this->flash('warning', $flashMsg);
+            } else {
+                $this->flash('success', $flashMsg);
+            }
             
             // Check if Save & Print was clicked
             if ($this->request->input('action') === 'save_and_print') {
@@ -546,9 +595,15 @@ class SalesController extends Controller
         $units = $unitModel->getAvailableUnits($companyId);
         $groupModel = new ItemGroup();
         $groups = $groupModel->all([], 'name ASC');
+        GstCompositionService::ensureSchema();
+        $compConfig = GstCompositionService::getCompanyConfig((int)$companyId);
+        $saleRegime = !empty($sale['gst_regime'])
+            ? (string)$sale['gst_regime']
+            : GstCompositionService::getEffectiveRegimeForDate((int)$companyId, $sale['invoice_date'] ?? null);
+        $isCompositionSale = ($saleRegime === GstCompositionService::REGIME_COMPOSITION);
 
         $this->view('transactions.sales.form', [
-            'pageTitle' => 'Edit Sales Invoice: ' . $sale['invoice_number'],
+            'pageTitle' => ($isCompositionSale ? 'Edit Bill of Supply: ' : 'Edit Sales Invoice: ') . $sale['invoice_number'],
             'sale' => $sale,
             'customers' => $customers,
             'items' => $items,
@@ -558,9 +613,11 @@ class SalesController extends Controller
             'states' => INDIAN_STATES,
             'enableItemDiscount' => GlobalSettingsService::isSalesItemDiscountEnabled((int)$companyId),
             'enableItemDiscountPercent' => GlobalSettingsService::isSalesItemDiscountPercentEnabled((int)$companyId),
-            'taxInclusive' => !empty($sale['tax_inclusive']),
+            'taxInclusive' => !$isCompositionSale && !empty($sale['tax_inclusive']),
             'showPurchaseCostInSales' => GlobalSettingsService::isShowPurchaseCostInSalesEnabled((int)$companyId),
-            'purchaseTaxInclusive' => GlobalSettingsService::isPurchaseTaxInclusive((int)$companyId)
+            'purchaseTaxInclusive' => GlobalSettingsService::isPurchaseTaxInclusive((int)$companyId),
+            'isCompositionSale' => $isCompositionSale,
+            'compositionConfig' => $compConfig,
         ]);
     }
 
@@ -614,13 +671,32 @@ class SalesController extends Controller
         $placeOfSupply = $customer['state'];
         $isInterstate = GstEngine::isInterstate($companyStateCode, $customerStateCode);
 
+        GstCompositionService::ensureSchema();
+        // Preserve historical invoice regime when editing past invoices across a Regular <-> Composition switch
+        $effectiveRegime = !empty($sale['gst_regime'])
+            ? (string)$sale['gst_regime']
+            : GstCompositionService::getEffectiveRegimeForDate((int)$companyId, $invoiceDate);
+        $isCompositionSale = ($effectiveRegime === GstCompositionService::REGIME_COMPOSITION);
+        $compConfig = $isCompositionSale ? GstCompositionService::getCompanyConfig((int)$companyId) : null;
+        $effectiveGstEnabled = $gstEnabled && !$isCompositionSale;
+        if ($isCompositionSale) {
+            $salesType = 'bill_of_supply';
+        }
+        $supplyClassification = $isCompositionSale
+            ? trim((string)$this->request->input('supply_classification', $sale['supply_classification'] ?? GstCompositionService::defaultSupplyClassForCategory((string)($compConfig['composition_category'] ?? 'trader'))))
+            : ($sale['supply_classification'] ?? 'taxable_goods');
+        $isEcommerceSupply = !empty($this->request->input('is_ecommerce_supply')) ? 1 : 0;
+        $ecommerceTcsApplicable = !empty($this->request->input('ecommerce_tcs_applicable')) ? 1 : 0;
+
         // Preserve original invoice's tax_inclusive pricing basis when editing historical invoices
-        $taxInclusive = $gstEnabled && !empty($sale['tax_inclusive']);
+        $taxInclusive = $effectiveGstEnabled && !empty($sale['tax_inclusive']);
         $db = Database::getInstance();
 
         try {
             $db->transaction(function(Database $db) use (
-                $companyId, $fyId, $userId, $gstEnabled, $id, $sale, $customerId, $customer, $customerStateCode,
+                $companyId, $fyId, $userId, $effectiveGstEnabled, $isCompositionSale, $effectiveRegime,
+                $supplyClassification, $isEcommerceSupply, $ecommerceTcsApplicable,
+                $id, $sale, $customerId, $customer, $customerStateCode,
                 $invoiceDate, $dueDate, $paymentMode, $salesType, $referenceNo, $notes, $placeOfSupply, $isInterstate, $rawItems,
                 $taxInclusive
             ) {
@@ -659,7 +735,7 @@ class SalesController extends Controller
                         $discAmt = max(0.0, (float)($raw['discount_amount'] ?? 0));
                         $discMode = ($rawMode === 'amount') ? 'amount' : 'percent';
                     }
-                    $gstRate = (float)($raw['gst_rate'] ?? 0);
+                    $gstRate = $isCompositionSale ? 0.0 : (float)($raw['gst_rate'] ?? 0);
 
                     if ($itemId <= 0 || $qty <= 0) {
                         continue;
@@ -673,7 +749,7 @@ class SalesController extends Controller
                     $unitName = $raw['unit_name'] ?? 'PCS';
                     $costRate = StockEngine::getItemCostRate($companyId, $itemId);
 
-                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, $discAmt, $gstRate, $isInterstate, $gstEnabled, $discMode, $taxInclusive);
+                    $computed = GstEngine::computeLineItem($qty, $rate, $discPct, $discAmt, $gstRate, $isInterstate, $effectiveGstEnabled, $discMode, $taxInclusive);
 
                     $grossTotal += $computed['gross_amount'];
                     $itemDiscountTotal += $computed['discount_amount'];
@@ -707,6 +783,22 @@ class SalesController extends Controller
 
                 if (empty($processedItems)) {
                     throw new Exception("Invoice must contain at least one valid line item.");
+                }
+
+                // Enforce GST Composition statutory rules (inter-state outward, e-commerce TCS, exclusions, Sec 10(1) mixed-service cap)
+                if ($isCompositionSale) {
+                    $compCheck = GstCompositionService::validateCompositionSale((int)$companyId, [
+                        'invoice_date' => $invoiceDate,
+                        'is_interstate' => $isInterstate,
+                        'place_of_supply' => $placeOfSupply,
+                        'supply_classification' => $supplyClassification,
+                        'is_ecommerce_supply' => $isEcommerceSupply,
+                        'ecommerce_tcs_applicable' => $ecommerceTcsApplicable,
+                        'taxable_amount' => $taxableTotal,
+                        'financial_year_id' => $fyId,
+                    ]);
+                    $supplyClassification = (string)($compCheck['supply_classification'] ?? $supplyClassification);
+                    $compositionWarnings = $compCheck['warnings'] ?? [];
                 }
 
                 // Prevent ordinary Sales Entry from selling stock reserved for Pre-Orders
@@ -760,6 +852,20 @@ class SalesController extends Controller
                 );
 
                 // 3. Update Sales Header
+                if ($isCompositionSale) {
+                    $compCheck = GstCompositionService::validateCompositionSale((int)$companyId, [
+                        'invoice_date' => $invoiceDate,
+                        'is_interstate' => $isInterstate,
+                        'place_of_supply' => $placeOfSupply,
+                        'supply_classification' => $supplyClassification,
+                        'is_ecommerce_supply' => $isEcommerceSupply,
+                        'ecommerce_tcs_applicable' => $ecommerceTcsApplicable,
+                        'taxable_amount' => max(0.0, $taxableTotal - (float)($sale['taxable_amount'] ?? 0)),
+                        'financial_year_id' => $fyId,
+                    ]);
+                    $supplyClassification = (string)($compCheck['supply_classification'] ?? $supplyClassification);
+                }
+
                 $sqlUpdate = "UPDATE `sales` SET 
                     `invoice_date` = :inv_date,
                     `due_date` = :due_date,
@@ -771,6 +877,10 @@ class SalesController extends Controller
                     `customer_state_code` = :cust_scode,
                     `place_of_supply` = :pos,
                     `is_interstate` = :is_inter,
+                    `gst_regime` = :gst_regime,
+                    `supply_classification` = :supply_cls,
+                    `is_ecommerce_supply` = :is_ecom,
+                    `ecommerce_tcs_applicable` = :ecom_tcs,
                     `payment_mode` = :pmode,
                     `sales_type` = :stype,
                     `reference_no` = :ref_no,
@@ -806,6 +916,10 @@ class SalesController extends Controller
                     'cust_scode' => $customerStateCode,
                     'pos' => $placeOfSupply,
                     'is_inter' => $isInterstate ? 1 : 0,
+                    'gst_regime' => $effectiveRegime,
+                    'supply_cls' => $supplyClassification,
+                    'is_ecom' => $isEcommerceSupply,
+                    'ecom_tcs' => $ecommerceTcsApplicable,
                     'pmode' => $paymentMode,
                     'stype' => $salesType,
                     'ref_no' => $referenceNo,
@@ -880,7 +994,7 @@ class SalesController extends Controller
 
                 $ledgerLines[] = ['account_id' => $salesAccountId, 'debit' => 0.00, 'credit' => $taxableTotal, 'narration' => "Sales Value for {$invoiceNumber}"];
 
-                if ($gstEnabled && $totalTax > 0) {
+                if ($effectiveGstEnabled && $totalTax > 0) {
                     if ($isInterstate) {
                         $igstAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Output IGST', 'liabilities', 8);
                         $ledgerLines[] = ['account_id' => $igstAccountId, 'debit' => 0.00, 'credit' => $igstTotal, 'narration' => "Output IGST on {$invoiceNumber}"];

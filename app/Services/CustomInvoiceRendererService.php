@@ -27,8 +27,18 @@ class CustomInvoiceRendererService
         string $documentType = 'sales_invoice',
         string $publicUrl = ''
     ): array {
-        $isGst = !empty($company['gst_enabled']) && (int)$company['gst_enabled'] === 1;
-        $isInterstate = !empty($invoice['is_interstate']);
+        $hasGstEnabled = !empty($company['gst_enabled']) && (int)$company['gst_enabled'] === 1;
+        $isCompositionBill = ($documentType === 'sales_invoice') && (
+            (($invoice['gst_regime'] ?? '') === GstCompositionService::REGIME_COMPOSITION)
+            || (empty($invoice['gst_regime']) && !empty($company['id']) && GstCompositionService::isCompositionCompany((int)$company['id'], $invoice['invoice_date'] ?? null))
+        );
+        $compositionDeclaration = '';
+        if ($isCompositionBill) {
+            $compCfg = !empty($company['id']) ? GstCompositionService::getCompanyConfig((int)$company['id']) : [];
+            $compositionDeclaration = (string)($compCfg['declaration_text'] ?? GstCompositionService::DEFAULT_DECLARATION);
+        }
+        $isGst = $hasGstEnabled && !$isCompositionBill;
+        $isInterstate = !$isCompositionBill && !empty($invoice['is_interstate']);
         $currency = trim((string)($company['currency_symbol'] ?? Session::get('currency_symbol', '₹') ?? '₹'));
         if ($currency === '' || str_contains($currency, 'Ô') || str_contains($currency, 'â') || str_contains($currency, 'Ã')) {
             $currency = '₹';
@@ -91,9 +101,11 @@ class CustomInvoiceRendererService
             'purchase_invoice' => 'PURCHASE BILL',
             'sales_return' => 'CREDIT NOTE / SALES RETURN',
             'purchase_return' => 'DEBIT NOTE / PURCHASE RETURN',
-            default => $isGst
-                ? ($salesType === 'bill_of_supply' ? 'BILL OF SUPPLY' : 'TAX INVOICE')
-                : 'INVOICE',
+            default => $isCompositionBill
+                ? 'BILL OF SUPPLY'
+                : ($isGst
+                    ? ($salesType === 'bill_of_supply' ? 'BILL OF SUPPLY' : 'TAX INVOICE')
+                    : 'INVOICE'),
         };
 
         // Financial Year label
@@ -151,7 +163,7 @@ class CustomInvoiceRendererService
             'company.phone' => (string)($company['mobile'] ?? ''),
             'company.email' => (string)($company['email'] ?? ''),
             'company.website' => (string)($company['website'] ?? ''),
-            'company.gstin' => $isGst ? (string)($company['gstin'] ?? '') : '',
+            'company.gstin' => $hasGstEnabled ? (string)($company['gstin'] ?? '') : '',
             'company.pan' => (string)($company['pan'] ?? ''),
             'company.state' => (string)($company['state'] ?? ''),
             'company.state_code' => (string)($company['state_code'] ?? ''),
@@ -177,7 +189,7 @@ class CustomInvoiceRendererService
             'customer.shipping_address' => (string)($invoice['shipping_address'] ?? $custAddress),
             'customer.phone' => (string)($invoice['customer_mobile'] ?? ($customer['mobile'] ?? '')),
             'customer.email' => (string)($customer['email'] ?? ''),
-            'customer.gstin' => $isGst ? (string)($invoice['customer_gstin'] ?? $invoice['vendor_gstin'] ?? ($customer['gstin'] ?? '')) : '',
+            'customer.gstin' => $hasGstEnabled ? (string)($invoice['customer_gstin'] ?? $invoice['vendor_gstin'] ?? ($customer['gstin'] ?? '')) : '',
             'customer.state' => (string)($invoice['customer_state'] ?? $invoice['vendor_state'] ?? ($customer['state'] ?? '')),
             'customer.state_code' => (string)($invoice['customer_state_code'] ?? $invoice['vendor_state_code'] ?? ($customer['state_code'] ?? '')),
 
@@ -200,7 +212,9 @@ class CustomInvoiceRendererService
             'invoice.notes' => (string)($invoice['notes'] ?? ''),
             'invoice.payment_terms' => (string)($invoice['terms'] ?? ''),
             'settings.terms_conditions' => (string)($settings['terms_conditions'] ?? "1. Goods once sold will not be taken back.\n2. Subject to local jurisdiction."),
-            'settings.declaration' => (string)($settings['declaration'] ?? 'We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.'),
+            'settings.declaration' => $isCompositionBill
+                ? $compositionDeclaration
+                : (string)($settings['declaration'] ?? 'We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.'),
             'settings.signature_label' => (string)($settings['signature_label'] ?? ('For ' . ($company['company_name'] ?? 'Authorized Signatory'))),
         ];
 

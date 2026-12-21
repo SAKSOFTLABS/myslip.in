@@ -2,7 +2,13 @@
 /**
  * Minimalist Mono Invoice Template (A4)
  */
-$isGst = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
+$hasGstin = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
+$isCompositionBill = isset($isCompositionBill)
+    ? (bool)$isCompositionBill
+    : ((($sale['gst_regime'] ?? '') === \App\Services\GstCompositionService::REGIME_COMPOSITION)
+        || (empty($sale['gst_regime']) && !empty($company['id']) && \App\Services\GstCompositionService::isCompositionCompany((int)$company['id'], $sale['invoice_date'] ?? null)));
+$compositionDeclaration = $compositionDeclaration ?? ($isCompositionBill ? \App\Services\GstCompositionService::DEFAULT_DECLARATION : '');
+$isGst = $hasGstin && !$isCompositionBill;
 ?>
 <div class="invoice-minimal print-container p-5 bg-white" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #18181b;">
     <div class="d-flex justify-content-between align-items-baseline mb-5 pb-3 border-bottom border-dark border-2">
@@ -14,10 +20,13 @@ $isGst = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
                 <h2 class="fw-bolder tracking-tight mb-1" style="letter-spacing: -0.5px;"><?= e($company['company_name']) ?></h2>
                 <div class="small text-muted"><?= e($company['address_line1'] ?? '') ?>, <?= e($company['city'] ?? '') ?>, <?= e($company['state'] ?? '') ?></div>
                 <div class="small text-muted">Phone: <?= e($company['mobile'] ?? '') ?> | <?= e($company['email'] ?? '') ?></div>
+                <?php if ($hasGstin && !empty($company['gstin'])): ?>
+                    <div class="small font-monospace fw-bold mt-1">GSTIN: <?= e($company['gstin']) ?></div>
+                <?php endif; ?>
             </div>
         </div>
         <div class="text-end">
-            <div class="display-6 fw-bold" style="font-size: 1.8rem;"><?= $isGst ? 'INVOICE' : 'RECEIPT' ?></div>
+            <div class="display-6 fw-bold" style="font-size: 1.8rem;"><?= $isCompositionBill ? 'BILL OF SUPPLY' : ($isGst ? 'INVOICE' : 'RECEIPT') ?></div>
             <div class="small font-monospace text-muted"># <?= e($sale['invoice_number']) ?></div>
             <div class="small text-muted">Date: <?= formatDate($sale['invoice_date']) ?></div>
         </div>
@@ -88,7 +97,12 @@ $isGst = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
     </div>
 
     <div class="pt-4 border-top border-light-subtle text-muted small d-flex justify-content-between">
-        <div>Thank you for choosing <?= e($company['company_name']) ?>.</div>
+        <div>
+            <?php if ($isCompositionBill): ?>
+                <div class="fw-bold text-dark mb-1"><?= e($compositionDeclaration) ?></div>
+            <?php endif; ?>
+            Thank you for choosing <?= e($company['company_name']) ?>.
+        </div>
         <div><?= e($settings['signature_label'] ?? 'Authorized Signatory') ?></div>
     </div>
 </div>

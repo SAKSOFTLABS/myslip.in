@@ -2,7 +2,13 @@
 /**
  * Thermal POS 58mm (2-Inch) Receipt Template
  */
-$isGst = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
+$hasGstin = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
+$isCompositionBill = isset($isCompositionBill)
+    ? (bool)$isCompositionBill
+    : ((($sale['gst_regime'] ?? '') === \App\Services\GstCompositionService::REGIME_COMPOSITION)
+        || (empty($sale['gst_regime']) && !empty($company['id']) && \App\Services\GstCompositionService::isCompositionCompany((int)$company['id'], $sale['invoice_date'] ?? null)));
+$compositionDeclaration = $compositionDeclaration ?? ($isCompositionBill ? \App\Services\GstCompositionService::DEFAULT_DECLARATION : '');
+$isGst = $hasGstin && !$isCompositionBill;
 ?>
 <div class="thermal-receipt-58mm print-container bg-white text-dark" style="font-family: 'Courier New', Courier, monospace; width: 56mm; margin: 0 auto; padding: 2px; font-size: 11px; line-height: 1.2;">
     <div style="text-align: center; border-bottom: 1px dashed #000; padding-bottom: 4px; margin-bottom: 4px;">
@@ -13,8 +19,11 @@ $isGst = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
         <?php endif; ?>
         <div style="font-size: 13px; font-weight: bold;"><?= e($company['company_name']) ?></div>
         <div style="font-size: 10px;"><?= e($company['city'] ?? '') ?> | Ph: <?= e($company['mobile'] ?? '') ?></div>
-        <?php if ($isGst && !empty($company['gstin'])): ?>
+        <?php if ($hasGstin && !empty($company['gstin'])): ?>
             <div style="font-size: 9px;">GST: <?= e($company['gstin']) ?></div>
+        <?php endif; ?>
+        <?php if ($isCompositionBill): ?>
+            <div style="font-size: 10px; font-weight: bold; margin-top: 2px;">BILL OF SUPPLY</div>
         <?php endif; ?>
     </div>
 
@@ -54,6 +63,9 @@ $isGst = !empty($company['gst_enabled']) && $company['gst_enabled'] == 1;
     </div>
 
     <div style="text-align: center; font-size: 9px; padding-top: 2px;">
+        <?php if ($isCompositionBill): ?>
+            <div style="font-weight: bold; font-size: 8px; margin-bottom: 2px;"><?= e($compositionDeclaration) ?></div>
+        <?php endif; ?>
         <div>Thank You! Visit Again</div>
     </div>
 </div>
