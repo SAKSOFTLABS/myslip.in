@@ -36,6 +36,22 @@
                         </a>
                         <i class="bi bi-chevron-right text-muted"></i>
                     </li>
+                    <?php if (can('reports.view_sales')): ?>
+                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                        <a href="<?= url('/reports/outstanding/receivable') ?>" class="text-decoration-none fw-semibold text-success">
+                            <i class="bi bi-arrow-down-left-circle me-2 text-success"></i>Outstanding — Amount Receivable
+                        </a>
+                        <i class="bi bi-chevron-right text-muted"></i>
+                    </li>
+                    <?php endif; ?>
+                    <?php if (can('reports.view_purchases')): ?>
+                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                        <a href="<?= url('/reports/outstanding/payable') ?>" class="text-decoration-none fw-semibold text-danger">
+                            <i class="bi bi-arrow-up-right-circle me-2 text-danger"></i>Outstanding — Amount Payable
+                        </a>
+                        <i class="bi bi-chevron-right text-muted"></i>
+                    </li>
+                    <?php endif; ?>
                 </ul>
             </div>
         </div>

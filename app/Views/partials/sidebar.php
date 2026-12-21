@@ -28,6 +28,7 @@ $isPurchaseReportActive = $isReportsActive && (
     str_starts_with($path, '/reports/purchases') ||
     str_starts_with($path, '/reports/purchase')
 );
+$isOutstandingReportActive = $isReportsActive && str_starts_with($path, '/reports/outstanding');
 $isAccountsReportActive = $isReportsActive && (
     str_starts_with($path, '/reports/accounts') ||
     str_starts_with($path, '/reports/cash-book') ||
@@ -64,8 +65,9 @@ $preOrderModuleEnabled = \App\Services\GlobalSettingsService::isPreOrderEnabled(
 $showTransactionsMenu = can_any(['sales.view', 'purchases.view', 'returns.view', 'returns.view_purchase', 'receipts.view', 'payments.view', 'journals.view']) || ($preOrderModuleEnabled && can('pre_order.view'));
 $showSalesReportsMenu = can_any(['reports.view_sales', 'reports.view_profit', 'sales.view_profit_margin']);
 $showPurchaseReportsMenu = can('reports.view_purchases');
+$showOutstandingReportsMenu = can_any(['reports.view_sales', 'reports.view_purchases']);
 $showAccountsReportsMenu = can_any(['reports.view_cash_book', 'reports.view_bank_book', 'reports.view_day_book', 'reports.view_ledger', 'reports.view_profit_loss', 'reports.view_trial_balance', 'reports.view_balance_sheet']);
-$showReportsMenu = can_any(['reports.view', 'reports.view_stock', 'gst_reports.view']) || $showSalesReportsMenu || $showPurchaseReportsMenu || $showAccountsReportsMenu;
+$showReportsMenu = can_any(['reports.view', 'reports.view_stock', 'gst_reports.view']) || $showSalesReportsMenu || $showPurchaseReportsMenu || $showOutstandingReportsMenu || $showAccountsReportsMenu;
 $showUserMgmtMenu = can_any(['users.view', 'users.manage_roles', 'users.manage']);
 $showBulkUpdationsMenu = can('items.create');
 $showSettingsMenu = can_any(['settings.manage', 'items.adjust_stock', 'settings.manage_bill_designs', 'settings.manage_whatsapp', 'settings.manage_subscription', 'backup.create']) || $showUserMgmtMenu || $showBulkUpdationsMenu;
@@ -568,6 +570,36 @@ $showSettingsMenu = can_any(['settings.manage', 'items.adjust_stock', 'settings.
                                     <span>Item Wise Purchase Report</span>
                                 </a>
                             </li>
+                        </ul>
+                    </li>
+                    <?php endif; ?>
+                    <!-- Outstanding Report (Collapsible Submenu — Immediately After Purchase Report) -->
+                    <?php if ($showOutstandingReportsMenu): ?>
+                    <li class="submenu-item nested-dropdown <?= $isOutstandingReportActive ? 'open active' : '' ?>">
+                        <a href="javascript:void(0)" class="submenu-link nested-toggle d-flex justify-content-between align-items-center">
+                            <span class="d-flex align-items-center">
+                                <i class="bi bi-wallet2 submenu-icon text-danger"></i>
+                                <span class="submenu-title">Outstanding Report</span>
+                            </span>
+                            <i class="bi bi-chevron-right nested-arrow"></i>
+                        </a>
+                        <ul class="nested-submenu">
+                            <?php if (can('reports.view_sales')): ?>
+                            <li class="nested-item <?= (str_starts_with($path, '/reports/outstanding/receivable') || $path === '/reports/outstanding') ? 'active' : '' ?>">
+                                <a href="<?= url('/reports/outstanding/receivable') ?>" class="nested-link">
+                                    <i class="bi bi-arrow-down-left-circle nested-icon text-success"></i>
+                                    <span>Amount Receivable</span>
+                                </a>
+                            </li>
+                            <?php endif; ?>
+                            <?php if (can('reports.view_purchases')): ?>
+                            <li class="nested-item <?= str_starts_with($path, '/reports/outstanding/payable') ? 'active' : '' ?>">
+                                <a href="<?= url('/reports/outstanding/payable') ?>" class="nested-link">
+                                    <i class="bi bi-arrow-up-right-circle nested-icon text-danger"></i>
+                                    <span>Amount Payable</span>
+                                </a>
+                            </li>
+                            <?php endif; ?>
                         </ul>
                     </li>
                     <?php endif; ?>
