@@ -9,6 +9,7 @@ use App\Models\ItemGroup;
 use App\Models\User;
 use App\Services\ExportEngine;
 use App\Services\StockEngine;
+use App\Services\SettlementEngine;
 
 class SalesReportController extends Controller
 {
@@ -85,6 +86,7 @@ class SalesReportController extends Controller
     public function billWise(): void
     {
         $companyId = Session::getCompanyId();
+        SettlementEngine::syncCompanyIfNeeded((int)$companyId);
         $db = Database::getInstance();
 
         // Capture filters
@@ -533,6 +535,7 @@ class SalesReportController extends Controller
     public function paymentHistory(int $id): void
     {
         $companyId = Session::getCompanyId();
+        SettlementEngine::syncCompanyIfNeeded((int)$companyId);
         $db = Database::getInstance();
 
         $sale = $db->fetchOne(
@@ -548,9 +551,12 @@ class SalesReportController extends Controller
             return;
         }
 
-        // 1. Initial Invoice Payment record (if cash/upi/bank or partial paid at invoice generation)
+        // 1. Initial Invoice Payment record (uses initial_paid_amount so allocated Receipts are never double-counted)
         $payments = [];
-        if ((float)$sale['paid_amount'] > 0) {
+        $initPaid = array_key_exists('initial_paid_amount', $sale) && $sale['initial_paid_amount'] !== null
+            ? (float)$sale['initial_paid_amount']
+            : (float)$sale['paid_amount'];
+        if ($initPaid > 0) {
             $payments[] = [
                 'type' => 'invoice_payment',
                 'date' => $sale['invoice_date'],
@@ -559,7 +565,7 @@ class SalesReportController extends Controller
                 'customer_name' => $sale['customer_name'],
                 'payment_mode' => strtoupper($sale['payment_mode']),
                 'account_name' => ($sale['payment_mode'] === 'cash') ? 'Cash in Hand' : 'Bank Account',
-                'amount' => (float)$sale['paid_amount'],
+                'amount' => $initPaid,
                 'reference_no' => $sale['reference_no'] ?: 'Recorded at billing',
                 'status' => 'active'
             ];

@@ -20,6 +20,7 @@ use App\Services\NumberingEngine;
 use App\Services\WhatsAppTemplateEngine;
 use App\Services\GlobalSettingsService;
 use App\Services\GstCompositionService;
+use App\Services\SettlementEngine;
 use Exception;
 
 class SalesController extends Controller
@@ -38,6 +39,7 @@ class SalesController extends Controller
 
     public function index(): void
     {
+        SettlementEngine::syncCompanyIfNeeded((int)Session::getCompanyId());
         $startDate = $this->request->input('start_date');
         $endDate = $this->request->input('end_date');
         $search = $this->request->input('search');
@@ -153,6 +155,7 @@ class SalesController extends Controller
         $isInterstate = GstEngine::isInterstate($companyStateCode, $customerStateCode);
 
         GstCompositionService::ensureSchema();
+        SettlementEngine::ensureSchema();
         $effectiveRegime = GstCompositionService::getEffectiveRegimeForDate((int)$companyId, $invoiceDate);
         $isCompositionSale = ($effectiveRegime === GstCompositionService::REGIME_COMPOSITION);
         $compConfig = $isCompositionSale ? GstCompositionService::getCompanyConfig((int)$companyId) : null;
@@ -453,6 +456,12 @@ class SalesController extends Controller
 
                 AccountingEngine::postVoucher($companyId, $fyId, 'sale', $saleId, $invoiceNumber, $invoiceDate, $ledgerLines);
 
+                $db->execute(
+                    "UPDATE `sales` SET `initial_paid_amount` = :init_paid WHERE `id` = :id AND `company_id` = :cid",
+                    ['init_paid' => $paidAmount, 'id' => $saleId, 'cid' => $companyId]
+                );
+                SettlementEngine::reconcileCustomerReceivables((int)$companyId, (int)$customerId, $db);
+
                 AuditLog::log('Invoice Created', 'Sales', $saleId, ['invoice_number' => $invoiceNumber, 'grand_total' => $grandTotal]);
                 return $saleId;
             });
@@ -481,6 +490,7 @@ class SalesController extends Controller
     public function viewInvoice(int $id): void
     {
         $companyId = Session::getCompanyId();
+        SettlementEngine::syncCompanyIfNeeded((int)$companyId);
         $sale = $this->saleModel->getSaleWithItems($id);
         if (!$sale) {
             $this->flash('danger', 'Invoice not found.');
@@ -559,6 +569,10 @@ class SalesController extends Controller
 
             // 3. Reverse Accounting Ledger
             AccountingEngine::cancelVoucher($companyId, 'sale', $id);
+            $db->execute("DELETE FROM `receipt_allocations` WHERE `company_id` = :comp_id AND `sale_id` = :id", ['comp_id' => $companyId, 'id' => $id]);
+            if (!empty($sale['customer_id'])) {
+                SettlementEngine::reconcileCustomerReceivables((int)$companyId, (int)$sale['customer_id'], $db);
+            }
 
             AuditLog::log('Invoice Cancelled', 'Sales', $id, ['invoice_number' => $sale['invoice_number'], 'reason' => $reason]);
         });
@@ -596,6 +610,10 @@ class SalesController extends Controller
         $groupModel = new ItemGroup();
         $groups = $groupModel->all([], 'name ASC');
         GstCompositionService::ensureSchema();
+        SettlementEngine::ensureSchema();
+        if (array_key_exists('initial_paid_amount', $sale) && $sale['initial_paid_amount'] !== null) {
+            $sale['paid_amount'] = (float)$sale['initial_paid_amount'];
+        }
         $compConfig = GstCompositionService::getCompanyConfig((int)$companyId);
         $saleRegime = !empty($sale['gst_regime'])
             ? (string)$sale['gst_regime']
@@ -672,6 +690,7 @@ class SalesController extends Controller
         $isInterstate = GstEngine::isInterstate($companyStateCode, $customerStateCode);
 
         GstCompositionService::ensureSchema();
+        SettlementEngine::ensureSchema();
         // Preserve historical invoice regime when editing past invoices across a Regular <-> Composition switch
         $effectiveRegime = !empty($sale['gst_regime'])
             ? (string)$sale['gst_regime']
@@ -1014,6 +1033,15 @@ class SalesController extends Controller
 
                 AccountingEngine::postVoucher($companyId, $fyId, 'sale', $id, $invoiceNumber, $invoiceDate, $ledgerLines);
 
+                $db->execute(
+                    "UPDATE `sales` SET `initial_paid_amount` = :init_paid WHERE `id` = :id AND `company_id` = :cid",
+                    ['init_paid' => $paidAmount, 'id' => $id, 'cid' => $companyId]
+                );
+                if (!empty($sale['customer_id']) && (int)$sale['customer_id'] !== (int)$customerId) {
+                    SettlementEngine::reconcileCustomerReceivables((int)$companyId, (int)$sale['customer_id'], $db);
+                }
+                SettlementEngine::reconcileCustomerReceivables((int)$companyId, (int)$customerId, $db);
+
                 AuditLog::log('Invoice Updated', 'Sales', $id, ['invoice_number' => $invoiceNumber, 'grand_total' => $grandTotal]);
             });
 
@@ -1076,6 +1104,10 @@ class SalesController extends Controller
                      WHERE `company_id` = :comp_id AND `id` = :id",
                     ['comp_id' => $companyId, 'id' => $id]
                 );
+
+                if (!empty($sale['customer_id'])) {
+                    SettlementEngine::reconcileCustomerReceivables((int)$companyId, (int)$sale['customer_id'], $db);
+                }
 
                 // 6. Synchronize numbering series to highest remaining invoice number + 1
                 $highestRemaining = NumberingEngine::getHighestExistingNumber($companyId, (int)$sale['financial_year_id'], 'sale');

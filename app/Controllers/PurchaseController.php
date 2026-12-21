@@ -19,6 +19,7 @@ use App\Services\GlobalSettingsService;
 use App\Services\BarcodeService;
 use App\Services\PreOrderService;
 use App\Services\GstCompositionService;
+use App\Services\SettlementEngine;
 use Exception;
 
 class PurchaseController extends Controller
@@ -37,6 +38,7 @@ class PurchaseController extends Controller
 
     public function index(): void
     {
+        SettlementEngine::syncCompanyIfNeeded((int)Session::getCompanyId());
         $startDate = $this->request->input('start_date');
         $endDate = $this->request->input('end_date');
         $search = $this->request->input('search');
@@ -143,6 +145,7 @@ class PurchaseController extends Controller
         $isInterstate = GstEngine::isInterstate($companyStateCode, $vendorStateCode);
 
         GstCompositionService::ensureSchema();
+        SettlementEngine::ensureSchema();
         $effectiveRegime = GstCompositionService::getEffectiveRegimeForDate((int)$companyId, $purchaseDate);
         $isCompositionPurchase = ($effectiveRegime === GstCompositionService::REGIME_COMPOSITION);
         $itcEligible = ($gstEnabled && !$isCompositionPurchase) ? 1 : 0;
@@ -488,6 +491,12 @@ class PurchaseController extends Controller
 
                 AccountingEngine::postVoucher($companyId, $fyId, 'purchase', $purchaseId, $purchaseNumber, $purchaseDate, $ledgerLines);
 
+                $db->execute(
+                    "UPDATE `purchases` SET `initial_paid_amount` = :init_paid WHERE `id` = :id AND `company_id` = :cid",
+                    ['init_paid' => $paidAmount, 'id' => $purchaseId, 'cid' => $companyId]
+                );
+                SettlementEngine::reconcileVendorPayables((int)$companyId, (int)$vendorId, $db);
+
                 AuditLog::log('Purchase Created', 'Purchases', $purchaseId, ['purchase_number' => $purchaseNumber, 'grand_total' => $grandTotal]);
                 return $purchaseId;
             });
@@ -515,6 +524,7 @@ class PurchaseController extends Controller
 
     public function viewBill(int $id): void
     {
+        SettlementEngine::syncCompanyIfNeeded((int)Session::getCompanyId());
         $purchase = $this->purchaseModel->getPurchaseWithItems($id);
         if (!$purchase) {
             $this->flash('danger', 'Purchase bill not found.');
@@ -552,6 +562,7 @@ class PurchaseController extends Controller
         }
 
         $db = Database::getInstance();
+        SettlementEngine::ensureSchema();
         try {
             $db->transaction(function(Database $db) use ($companyId, $userId, $id, $purchase, $reason) {
                 PreOrderService::reconcilePurchaseReversal($db, (int)$companyId, (int)$id, (int)$userId);
@@ -566,6 +577,10 @@ class PurchaseController extends Controller
                 StockEngine::cancelTransactionMovements($companyId, 'purchase', $id);
                 AccountingEngine::cancelVoucher($companyId, 'purchase', $id);
                 BarcodeService::deletePurchaseItemBarcodes($db, (int)$companyId, (int)$id);
+                $db->execute("DELETE FROM `payment_allocations` WHERE `company_id` = :comp_id AND `purchase_id` = :id", ['comp_id' => $companyId, 'id' => $id]);
+                if (!empty($purchase['vendor_id'])) {
+                    SettlementEngine::reconcileVendorPayables((int)$companyId, (int)$purchase['vendor_id'], $db);
+                }
 
                 AuditLog::log('Purchase Cancelled', 'Purchases', $id, ['purchase_number' => $purchase['purchase_number']]);
             });
@@ -601,6 +616,11 @@ class PurchaseController extends Controller
         $bcCfg = $barcodeAutoPerRow ? BarcodeService::getConfig((int)$companyId) : BarcodeService::DEFAULT_CONFIG;
         $bcPreview = $barcodeAutoPerRow ? BarcodeService::previewNextBarcode((int)$companyId) : ['number' => 1000, 'barcode' => '1000'];
         GstCompositionService::ensureSchema();
+        SettlementEngine::ensureSchema();
+        // Show pure initial bill payment in edit form so voucher allocations are never double-posted on save
+        if (array_key_exists('initial_paid_amount', $purchase) && $purchase['initial_paid_amount'] !== null) {
+            $purchase['paid_amount'] = (float)$purchase['initial_paid_amount'];
+        }
         $purRegime = !empty($purchase['gst_regime'])
             ? (string)$purchase['gst_regime']
             : GstCompositionService::getEffectiveRegimeForDate((int)$companyId, $purchase['purchase_date'] ?? null);
@@ -672,6 +692,7 @@ class PurchaseController extends Controller
         $isInterstate = GstEngine::isInterstate($companyStateCode, $vendorStateCode);
 
         GstCompositionService::ensureSchema();
+        SettlementEngine::ensureSchema();
         $effectiveRegime = !empty($purchase['gst_regime'])
             ? (string)$purchase['gst_regime']
             : GstCompositionService::getEffectiveRegimeForDate((int)$companyId, $purchaseDate);
@@ -1045,6 +1066,15 @@ class PurchaseController extends Controller
 
                 AccountingEngine::postVoucher($companyId, $fyId, 'purchase', $id, $purchaseNumber, $purchaseDate, $ledgerLines);
 
+                $db->execute(
+                    "UPDATE `purchases` SET `initial_paid_amount` = :init_paid WHERE `id` = :id AND `company_id` = :cid",
+                    ['init_paid' => $paidAmount, 'id' => $id, 'cid' => $companyId]
+                );
+                if (!empty($purchase['vendor_id']) && (int)$purchase['vendor_id'] !== (int)$vendorId) {
+                    SettlementEngine::reconcileVendorPayables((int)$companyId, (int)$purchase['vendor_id'], $db);
+                }
+                SettlementEngine::reconcileVendorPayables((int)$companyId, (int)$vendorId, $db);
+
                 AuditLog::log('Purchase Updated', 'Purchases', $id, ['purchase_number' => $purchaseNumber, 'grand_total' => $grandTotal]);
             });
 
@@ -1120,6 +1150,10 @@ class PurchaseController extends Controller
                      WHERE `company_id` = :comp_id AND `id` = :id",
                     ['comp_id' => $companyId, 'id' => $id]
                 );
+
+                if (!empty($purchase['vendor_id'])) {
+                    SettlementEngine::reconcileVendorPayables((int)$companyId, (int)$purchase['vendor_id'], $db);
+                }
 
                 // 6. Synchronize numbering series to highest remaining purchase number + 1
                 $highestRemaining = NumberingEngine::getHighestExistingNumber($companyId, (int)$purchase['financial_year_id'], 'purchase');

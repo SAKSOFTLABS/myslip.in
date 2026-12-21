@@ -14,6 +14,7 @@ use App\Models\AccountGroup;
 use App\Models\AuditLog;
 use App\Services\AccountingEngine;
 use App\Services\NumberingEngine;
+use App\Services\SettlementEngine;
 use Exception;
 
 class VoucherController extends Controller
@@ -282,6 +283,7 @@ class VoucherController extends Controller
         }
 
         $partyName = $customer ? (string)$customer['name'] : (string)$sourceAccount['account_name'];
+        SettlementEngine::ensureSchema();
 
         try {
             $receiptId = $db->transaction(function(Database $db) use (
@@ -320,6 +322,10 @@ class VoucherController extends Controller
                 ];
 
                 AccountingEngine::postVoucher($companyId, $fyId, 'receipt', $receiptId, $receiptNumber, $receiptDate, $ledgerLines);
+
+                if ($customerId) {
+                    SettlementEngine::reconcileCustomerReceivables((int)$companyId, (int)$customerId, $db);
+                }
 
                 AuditLog::log('Receipt Created', 'Receipts', $receiptId, ['amount' => $amount, 'account' => $partyName]);
                 return $receiptId;
@@ -459,10 +465,12 @@ class VoucherController extends Controller
         $partyName = $customer ? (string)$customer['name'] : (string)$sourceAccount['account_name'];
         $receiptNumber = (string)$existing['receipt_number'];
         $fyId = (int)$existing['financial_year_id'];
+        $oldCustomerId = !empty($existing['customer_id']) ? (int)$existing['customer_id'] : null;
+        SettlementEngine::ensureSchema();
 
         try {
             $db->transaction(function(Database $db) use (
-                $id, $companyId, $fyId, $receiptNumber, $customerId, $accountId, $partyName, $depositAccountId,
+                $id, $companyId, $fyId, $receiptNumber, $oldCustomerId, $customerId, $accountId, $partyName, $depositAccountId,
                 $receiptDate, $amount, $paymentMode, $chequeNo, $utrNo, $notes
             ) {
                 // 1. Update receipt voucher header
@@ -506,6 +514,13 @@ class VoucherController extends Controller
                 ];
                 AccountingEngine::postVoucher($companyId, $fyId, 'receipt', $id, $receiptNumber, $receiptDate, $ledgerLines);
 
+                if ($oldCustomerId && $oldCustomerId !== (int)$customerId) {
+                    SettlementEngine::reconcileCustomerReceivables((int)$companyId, $oldCustomerId, $db);
+                }
+                if ($customerId) {
+                    SettlementEngine::reconcileCustomerReceivables((int)$companyId, (int)$customerId, $db);
+                }
+
                 AuditLog::log('Receipt Updated', 'Receipts', $id, [
                     'receipt_number' => $receiptNumber,
                     'amount' => $amount,
@@ -537,6 +552,7 @@ class VoucherController extends Controller
         }
 
         $db = Database::getInstance();
+        SettlementEngine::ensureSchema();
         try {
             $db->transaction(function(Database $db) use ($companyId, $id, $receipt) {
                 // 1. Delete associated ledger entries
@@ -559,6 +575,11 @@ class VoucherController extends Controller
                      WHERE `company_id` = :comp_id AND `id` = :id",
                     ['comp_id' => $companyId, 'id' => $id]
                 );
+
+                // Reconcile customer sales balances after receipt deletion
+                if (!empty($receipt['customer_id'])) {
+                    SettlementEngine::reconcileCustomerReceivables((int)$companyId, (int)$receipt['customer_id'], $db);
+                }
 
                 // 4. Synchronize numbering series
                 $fyId = (int)$receipt['financial_year_id'];
@@ -701,6 +722,7 @@ class VoucherController extends Controller
         }
 
         $partyName = $vendor ? (string)$vendor['name'] : (string)$targetAccount['account_name'];
+        SettlementEngine::ensureSchema();
 
         try {
             $paymentId = $db->transaction(function(Database $db) use (
@@ -739,6 +761,10 @@ class VoucherController extends Controller
                 ];
 
                 AccountingEngine::postVoucher($companyId, $fyId, 'payment', $paymentId, $paymentNumber, $paymentDate, $ledgerLines);
+
+                if ($vendorId) {
+                    SettlementEngine::reconcileVendorPayables((int)$companyId, (int)$vendorId, $db);
+                }
 
                 AuditLog::log('Payment Created', 'Payments', $paymentId, ['amount' => $amount, 'account' => $partyName]);
                 return $paymentId;
@@ -875,10 +901,12 @@ class VoucherController extends Controller
         $partyName = $vendor ? (string)$vendor['name'] : (string)$targetAccount['account_name'];
         $paymentNumber = (string)$existing['payment_number'];
         $fyId = (int)$existing['financial_year_id'];
+        $oldVendorId = !empty($existing['vendor_id']) ? (int)$existing['vendor_id'] : null;
+        SettlementEngine::ensureSchema();
 
         try {
             $db->transaction(function(Database $db) use (
-                $id, $companyId, $fyId, $paymentNumber, $vendorId, $accountId, $partyName, $paidFromAccountId,
+                $id, $companyId, $fyId, $paymentNumber, $oldVendorId, $vendorId, $accountId, $partyName, $paidFromAccountId,
                 $paymentDate, $amount, $paymentMode, $chequeNo, $utrNo, $notes
             ) {
                 // 1. Update payment voucher header
@@ -922,6 +950,13 @@ class VoucherController extends Controller
                 ];
                 AccountingEngine::postVoucher($companyId, $fyId, 'payment', $id, $paymentNumber, $paymentDate, $ledgerLines);
 
+                if ($oldVendorId && $oldVendorId !== (int)$vendorId) {
+                    SettlementEngine::reconcileVendorPayables((int)$companyId, $oldVendorId, $db);
+                }
+                if ($vendorId) {
+                    SettlementEngine::reconcileVendorPayables((int)$companyId, (int)$vendorId, $db);
+                }
+
                 AuditLog::log('Payment Updated', 'Payments', $id, [
                     'payment_number' => $paymentNumber,
                     'amount' => $amount,
@@ -952,6 +987,7 @@ class VoucherController extends Controller
         }
 
         $db = Database::getInstance();
+        SettlementEngine::ensureSchema();
         try {
             $db->transaction(function(Database $db) use ($companyId, $id, $payment) {
                 // 1. Delete associated ledger entries
@@ -974,6 +1010,11 @@ class VoucherController extends Controller
                      WHERE `company_id` = :comp_id AND `id` = :id",
                     ['comp_id' => $companyId, 'id' => $id]
                 );
+
+                // Reconcile vendor purchase balances after payment deletion
+                if (!empty($payment['vendor_id'])) {
+                    SettlementEngine::reconcileVendorPayables((int)$companyId, (int)$payment['vendor_id'], $db);
+                }
 
                 // 4. Synchronize numbering series
                 $fyId = (int)$payment['financial_year_id'];

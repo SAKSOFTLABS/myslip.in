@@ -215,12 +215,16 @@ Router::get('/reports/purchase/bill-wise', 'PurchaseReportController@billWise', 
 Router::get('/reports/purchase/item-wise', 'PurchaseReportController@itemWise', $perm('reports.view_purchases'));
 Router::get('/reports/purchase-returns', 'PurchaseReportController@billWise', $perm('reports.view_purchases'));
 
-// Outstanding Report Module Suite (Amount Receivable & Amount Payable)
+// Outstanding Report Module Suite (Amount Receivable & Amount Payable — Party-wise Summary + Drill-Down)
 Router::get('/reports/outstanding', 'OutstandingReportController@receivable', $permAny(['reports.view_sales', 'reports.view_purchases']));
 Router::get('/reports/outstanding/receivable', 'OutstandingReportController@receivable', $perm('reports.view_sales'));
 Router::get('/reports/outstanding/receivable/export', 'OutstandingReportController@exportReceivable', $permAny(['reports.export_sales', 'sales.export', 'reports.export']));
+Router::get('/reports/outstanding/receivable/party/{id}', 'OutstandingReportController@receivableParty', $perm('reports.view_sales'));
+Router::get('/reports/outstanding/receivable/party/{id}/export', 'OutstandingReportController@exportReceivableParty', $permAny(['reports.export_sales', 'sales.export', 'reports.export']));
 Router::get('/reports/outstanding/payable', 'OutstandingReportController@payable', $perm('reports.view_purchases'));
 Router::get('/reports/outstanding/payable/export', 'OutstandingReportController@exportPayable', $permAny(['reports.export_purchases', 'purchases.export', 'reports.export']));
+Router::get('/reports/outstanding/payable/party/{id}', 'OutstandingReportController@payableParty', $perm('reports.view_purchases'));
+Router::get('/reports/outstanding/payable/party/{id}/export', 'OutstandingReportController@exportPayableParty', $permAny(['reports.export_purchases', 'purchases.export', 'reports.export']));
 
 // Accounts Reports Module Suite (7 Complete Accounting Reports)
 Router::get('/reports/accounts/cash-book', 'AccountingReportController@cashBook', $perm('reports.view_cash_book'));

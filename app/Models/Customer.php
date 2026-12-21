@@ -12,6 +12,7 @@ class Customer extends Model
     public function getCustomersWithOutstanding(?string $search = null, ?string $state = null, ?string $gstFilter = null, ?string $balanceFilter = null): array
     {
         $companyId = $this->getCompanyId();
+        \App\Services\SettlementEngine::syncCompanyIfNeeded((int)$companyId);
         $sql = "SELECT c.*,
                        COALESCE((SELECT SUM(balance_amount) FROM `sales` s WHERE s.customer_id = c.id AND s.company_id = :comp_id_s AND s.status = 'active'), 0) as invoice_outstanding
                 FROM `customers` c
@@ -78,15 +79,9 @@ class Customer extends Model
 
     public function getOutstandingBalance(int $customerId): float
     {
-        $companyId = $this->getCompanyId();
-        $cust = $this->find($customerId);
-        if (!$cust) return 0.00;
-
-        $opening = ($cust['balance_type'] === 'DR') ? (float)$cust['opening_balance'] : -(float)$cust['opening_balance'];
-
-        $sql = "SELECT COALESCE(SUM(balance_amount), 0) FROM `sales` WHERE `company_id` = :comp_id AND `customer_id` = :cust_id AND `status` = 'active'";
-        $invOutstanding = (float)$this->db->fetchValue($sql, ['comp_id' => $companyId, 'cust_id' => $customerId]);
-
-        return round($opening + $invOutstanding, 2);
+        $companyId = (int)$this->getCompanyId();
+        $detail = \App\Services\SettlementEngine::getPartyOutstandingDetail($companyId, 'receivable', $customerId);
+        if (!$detail) return 0.00;
+        return round((float)($detail['summary']['closing_outstanding'] ?? 0.0), 2);
     }
 }

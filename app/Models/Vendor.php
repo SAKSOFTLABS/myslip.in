@@ -12,6 +12,7 @@ class Vendor extends Model
     public function getVendorsWithOutstanding(?string $search = null, ?string $state = null, ?string $gstFilter = null, ?string $balanceFilter = null): array
     {
         $companyId = $this->getCompanyId();
+        \App\Services\SettlementEngine::syncCompanyIfNeeded((int)$companyId);
         $sql = "SELECT v.*,
                        COALESCE((SELECT SUM(balance_amount) FROM `purchases` p WHERE p.vendor_id = v.id AND p.company_id = :comp_id_p AND p.status = 'active'), 0) as bill_outstanding
                 FROM `vendors` v
@@ -78,15 +79,9 @@ class Vendor extends Model
 
     public function getOutstandingPayable(int $vendorId): float
     {
-        $companyId = $this->getCompanyId();
-        $vend = $this->find($vendorId);
-        if (!$vend) return 0.00;
-
-        $opening = ($vend['balance_type'] === 'CR') ? (float)$vend['opening_balance'] : -(float)$vend['opening_balance'];
-
-        $sql = "SELECT COALESCE(SUM(balance_amount), 0) FROM `purchases` WHERE `company_id` = :comp_id AND `vendor_id` = :vend_id AND `status` = 'active'";
-        $billOutstanding = (float)$this->db->fetchValue($sql, ['comp_id' => $companyId, 'vend_id' => $vendorId]);
-
-        return round($opening + $billOutstanding, 2);
+        $companyId = (int)$this->getCompanyId();
+        $detail = \App\Services\SettlementEngine::getPartyOutstandingDetail($companyId, 'payable', $vendorId);
+        if (!$detail) return 0.00;
+        return round((float)($detail['summary']['closing_outstanding'] ?? 0.0), 2);
     }
 }

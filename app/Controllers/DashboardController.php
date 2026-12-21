@@ -10,6 +10,7 @@ use App\Models\Customer;
 use App\Models\Vendor;
 use App\Models\Item;
 use App\Services\StockEngine;
+use App\Services\SettlementEngine;
 
 class DashboardController extends Controller
 {
@@ -57,17 +58,9 @@ class DashboardController extends Controller
             ['comp_id' => $companyId, 'start' => $monthStart, 'end' => $monthEnd]
         );
 
-        // Outstanding Receivables
-        $receivables = (float)$db->fetchValue(
-            "SELECT COALESCE(SUM(balance_amount), 0) FROM `sales` WHERE `company_id` = :comp_id AND `status` = 'active'",
-            ['comp_id' => $companyId]
-        );
-
-        // Outstanding Payables
-        $payables = (float)$db->fetchValue(
-            "SELECT COALESCE(SUM(balance_amount), 0) FROM `purchases` WHERE `company_id` = :comp_id AND `status` = 'active'",
-            ['comp_id' => $companyId]
-        );
+        // Outstanding Receivables & Payables (synchronized with Payment & Receipt voucher allocations)
+        $receivables = SettlementEngine::getCompanyReceivableTotal((int)$companyId);
+        $payables = SettlementEngine::getCompanyPayableTotal((int)$companyId);
 
         // Current Stock Value (Dynamically computed from actual purchase bills and inventory movements)
         $stockValue = StockEngine::getTotalStockAssetValue($companyId);

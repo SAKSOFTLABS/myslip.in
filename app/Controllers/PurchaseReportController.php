@@ -9,6 +9,7 @@ use App\Models\ItemGroup;
 use App\Models\Item;
 use App\Models\Purchase;
 use App\Services\ExportEngine;
+use App\Services\SettlementEngine;
 
 /**
  * PurchaseReportController
@@ -31,6 +32,7 @@ class PurchaseReportController extends Controller
     public function billWise(): void
     {
         $companyId = Session::getCompanyId();
+        SettlementEngine::syncCompanyIfNeeded((int)$companyId);
         $db = Database::getInstance();
 
         // Capture filters
@@ -258,6 +260,7 @@ class PurchaseReportController extends Controller
     public function paymentHistory(int $id): void
     {
         $companyId = Session::getCompanyId();
+        SettlementEngine::syncCompanyIfNeeded((int)$companyId);
         $db = Database::getInstance();
 
         $purchase = $db->fetchOne(
@@ -274,8 +277,11 @@ class PurchaseReportController extends Controller
         }
 
         $payments = [];
-        // 1. Initial Purchase Payment
-        if ((float)$purchase['paid_amount'] > 0) {
+        // 1. Initial Purchase Payment (uses initial_paid_amount so allocated Payment Vouchers are never double-counted)
+        $initPaid = array_key_exists('initial_paid_amount', $purchase) && $purchase['initial_paid_amount'] !== null
+            ? (float)$purchase['initial_paid_amount']
+            : (float)$purchase['paid_amount'];
+        if ($initPaid > 0) {
             $payments[] = [
                 'type' => 'purchase_payment',
                 'date' => $purchase['purchase_date'],
@@ -284,7 +290,7 @@ class PurchaseReportController extends Controller
                 'vendor_name' => $purchase['vendor_name'],
                 'payment_mode' => strtoupper($purchase['payment_mode']),
                 'account_name' => ($purchase['payment_mode'] === 'cash') ? 'Cash in Hand' : 'Bank Account',
-                'amount' => (float)$purchase['paid_amount'],
+                'amount' => $initPaid,
                 'reference_no' => $purchase['reference_no'] ?: 'Recorded at purchase entry',
                 'status' => 'active'
             ];
