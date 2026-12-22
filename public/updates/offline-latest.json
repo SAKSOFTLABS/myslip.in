@@ -1,18 +1,19 @@
 {
     "app":  "MYSLIP Studio",
     "update_type":  "patch",
-    "version":  "1.12.0",
-    "display_version":  "V1.12.0",
+    "version":  "1.12.1",
+    "display_version":  "V1.12.1",
     "released_at":  "2026-12-22",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.12.0.zip",
-    "patch_sha256":  "6C2C7FFBD88D1289A185381DF2DA52035E1D190E2C254B753B85CFA4FC282362",
-    "patch_size_bytes":  3410988,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.12.0.zip",
-    "sha256":  "6C2C7FFBD88D1289A185381DF2DA52035E1D190E2C254B753B85CFA4FC282362",
-    "size_bytes":  3410988,
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.12.1.zip",
+    "patch_sha256":  "24DEAA27EC9997740D530C774192B6D65A3B6D6E464CA9223058DFD6D402AE74",
+    "patch_size_bytes":  3414294,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.12.1.zip",
+    "sha256":  "24DEAA27EC9997740D530C774192B6D65A3B6D6E464CA9223058DFD6D402AE74",
+    "size_bytes":  3414294,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "MYSLIP Studio V1.12.0: Rebranded Offline Desktop app with new logo \u0026 multi-res icon"
+                          "Added common Offline Admin user (sakadmin) with full Company Admin permissions across all companies",
+                          "MYSLIP Studio V1.12.1 build with synchronized version metadata"
                       ]
 }
