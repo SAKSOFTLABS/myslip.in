@@ -1,17 +1,18 @@
 {
-    "app":  "Myslip - Electron",
+    "app":  "MYSLIP Studio",
     "update_type":  "patch",
-    "version":  "1.0.43",
-    "released_at":  "2026-12-21",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.0.43.zip",
-    "patch_sha256":  "F047774146629D0A208E7B25D00BC378F7401D2ED42355A6A16D5D5737D6DBFD",
-    "patch_size_bytes":  3408273,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.0.43.zip",
-    "sha256":  "F047774146629D0A208E7B25D00BC378F7401D2ED42355A6A16D5D5737D6DBFD",
-    "size_bytes":  3408273,
+    "version":  "1.12.0",
+    "display_version":  "V1.12.0",
+    "released_at":  "2026-12-22",
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.12.0.zip",
+    "patch_sha256":  "6C2C7FFBD88D1289A185381DF2DA52035E1D190E2C254B753B85CFA4FC282362",
+    "patch_size_bytes":  3410988,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.12.0.zip",
+    "sha256":  "6C2C7FFBD88D1289A185381DF2DA52035E1D190E2C254B753B85CFA4FC282362",
+    "size_bytes":  3410988,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Show Running Outstanding Statement first on party outstanding detail view (Payable \u0026 Receivable)"
+                          "MYSLIP Studio V1.12.0: Rebranded Offline Desktop app with new logo \u0026 multi-res icon"
                       ]
 }

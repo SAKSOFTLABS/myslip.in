@@ -38,6 +38,8 @@ class LandingController extends Controller
     {
         $root = dirname(__DIR__, 2);
         $directCandidates = [
+            $root . '/public/downloads/MYSLIP-Studio-Setup-x64.exe',
+            $root . '/public/updates/MYSLIP-Studio-Setup-x64.exe',
             $root . '/public/downloads/Myslip-Electron-Setup-x64.exe',
             $root . '/public/updates/Myslip-Electron-Setup-x64.exe',
         ];
@@ -48,6 +50,8 @@ class LandingController extends Controller
         }
 
         $patterns = [
+            $root . '/public/downloads/MYSLIP-Studio-Setup-*.exe',
+            $root . '/public/updates/MYSLIP-Studio-Setup-*.exe',
             $root . '/public/downloads/Myslip-Electron-Setup-*.exe',
             $root . '/public/downloads/MYSLIP-Offline-Setup-*.exe',
             $root . '/public/updates/Myslip-Electron-Setup-*.exe',
@@ -182,10 +186,11 @@ class LandingController extends Controller
                 'available' => ($offlineExePath !== null || $offlineExternalUrl !== ''),
                 'is_external' => ($offlineExePath === null && $offlineExternalUrl !== ''),
                 'external_url' => $offlineExternalUrl,
-                'filename' => $offlineExePath ? basename($offlineExePath) : 'Myslip-Electron-Setup-x64.exe',
+                'filename' => $offlineExePath ? basename($offlineExePath) : 'MYSLIP-Studio-Setup-x64.exe',
                 'size_bytes' => $offlineExePath ? (int)filesize($offlineExePath) : (int)($manifest['installer_size_bytes'] ?? 0),
                 'updated_at' => $offlineExePath ? date('d M Y', (int)filemtime($offlineExePath)) : ($manifest['released_at'] ?? ''),
-                'version' => (string)($manifest['version'] ?? '1.0.0'),
+                'version' => (string)($manifest['version'] ?? '1.12.0'),
+                'display_version' => (string)($manifest['display_version'] ?? ('V' . ltrim((string)($manifest['version'] ?? '1.12.0'), 'vV'))),
             ],
             'offlinePatch' => [
                 'available' => $offlinePatchPath !== null,
@@ -264,7 +269,7 @@ class LandingController extends Controller
         }
 
         http_response_code(404);
-        die("Offline installer (Myslip-Electron-Setup-x64.exe) is not yet uploaded to public/downloads/. Please upload it via cPanel/FTP or configure OFFLINE_INSTALLER_URL.");
+        die("Offline installer (MYSLIP-Studio-Setup-x64.exe) is not yet uploaded to public/downloads/. Please upload it via cPanel/FTP or configure OFFLINE_INSTALLER_URL.");
     }
 
     /**

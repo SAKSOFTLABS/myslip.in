@@ -97,9 +97,9 @@ $fmtBytes = static function (int $bytes): string {
                         <div class="d-flex justify-content-between align-items-start gap-2">
                             <div>
                                 <span class="badge bg-warning text-dark fw-bold mb-2">
-                                    <i class="bi bi-wifi-off me-1"></i> Offline Installer
+                                    <i class="bi bi-wifi-off me-1"></i> Offline Installer &bull; <?= e($offlineExe['display_version'] ?? ('V' . ($offlineExe['version'] ?? '1.12.0'))) ?>
                                 </span>
-                                <h3 class="fw-bold mb-1">Myslip - Electron Offline</h3>
+                                <h3 class="fw-bold mb-1">MYSLIP Studio Offline</h3>
                                 <p class="small mb-0" style="color: #cbd5e1;">100% offline Windows software for Standalone &amp; Multi-PC LAN Server&ndash;Client shops.</p>
                             </div>
                             <div class="p-3 rounded-3" style="background: rgba(245, 158, 11, 0.16);">
