@@ -337,6 +337,7 @@ Router::post('/settings/financial-years/reconcile/{id}', 'FinancialYearControlle
 Router::get('/settings/financial-years/close/{id}', 'FinancialYearController@closeWizard', $permAny(['fy.close', 'settings.manage']));
 Router::post('/settings/financial-years/close/{id}', 'FinancialYearController@executeClose', $permAny(['fy.close', 'settings.manage']));
 Router::post('/settings/financial-years/reopen/{id}', 'FinancialYearController@reopen', $permAny(['fy.reopen', 'settings.manage']));
+Router::post('/settings/financial-years/delete/{id}', 'FinancialYearController@delete', $permAny(['fy.create', 'fy.close', 'settings.manage']));
 Router::get('/settings/financial-years/audit', 'FinancialYearController@auditLog', $permAny(['fy.view_audit', 'fy.view', 'settings.manage']));
 
 Router::get('/settings/opening-stock', 'SettingsController@openingStock', $perm('items.adjust_stock'));

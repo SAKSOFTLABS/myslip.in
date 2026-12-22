@@ -48,6 +48,9 @@ class FinancialYearController extends Controller
                  WHERE `company_id` = :cid AND `target_fy_id` = :fid AND `impact_severity` = 'conflict' AND `resolved_status` = 'needs_review'",
                 ['cid' => $companyId, 'fid' => $fid]
             );
+            $delCheck = FinancialYearService::getDeletionCheck($companyId, $fid);
+            $fy['can_delete'] = !empty($delCheck['can_delete']);
+            $fy['delete_block_reason'] = (string)($delCheck['reason'] ?? '');
         }
         unset($fy);
 
@@ -318,6 +321,29 @@ class FinancialYearController extends Controller
                 Session::setFinancialYear($reopened);
             }
             $this->flash('warning', "Financial Year {$reopened['fy_name']} has been REOPENED for audit adjustments. Remember to re-close and reconcile the next Financial Year when finished.");
+        } catch (\Throwable $e) {
+            $this->flash('danger', $e->getMessage());
+        }
+
+        $this->redirect('/settings/financial-years');
+    }
+
+    /**
+     * Delete an empty, open leaf Financial Year
+     */
+    public function delete(int $id): void
+    {
+        $this->validateCsrf();
+        $companyId = (int)Session::getCompanyId();
+        $userId = Session::getUserId();
+
+        try {
+            $res = FinancialYearService::deleteFinancialYear($companyId, $id, $userId);
+            // If deleted FY was active in user's session, switch session cleanly to fallback FY
+            if ((int)Session::getFinancialYearId() === $id && !empty($res['fallback_fy'])) {
+                Session::setFinancialYear($res['fallback_fy']);
+            }
+            $this->flash('success', "Financial Year {$res['deleted_fy_name']} has been deleted.");
         } catch (\Throwable $e) {
             $this->flash('danger', $e->getMessage());
         }

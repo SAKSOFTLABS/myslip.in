@@ -83,6 +83,7 @@ class BackupEngine
         'fy_opening_stock_batches',
         'fy_reconciliation_adjustments',
         'fy_audit_events',
+        'voucher_settlements',
     ];
 
     /**
@@ -273,6 +274,10 @@ class BackupEngine
         ],
         'fy_audit_events' => [
             'financial_year_id' => 'financial_years',
+        ],
+        'voucher_settlements' => [
+            'financial_year_id' => 'financial_years',
+            'account_id' => 'accounts',
         ],
     ];
 

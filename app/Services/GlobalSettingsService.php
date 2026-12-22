@@ -22,6 +22,8 @@ class GlobalSettingsService
     public const KEY_SET_SALE_PRICE_DISPLAY_MODE = 'purchase_set_sale_price_mode';
     public const KEY_SHOW_PURCHASE_COST_IN_SALES = 'sales_show_purchase_cost';
     public const KEY_ENABLE_PRE_ORDER = 'enable_pre_order';
+    public const KEY_ENABLE_SALES_SETTLEMENT = 'sales_enable_settlement_window';
+    public const KEY_ENABLE_PURCHASE_SETTLEMENT = 'purchase_enable_settlement_window';
     public const KEY_ENABLE_BARCODE = 'enable_barcode';
     public const KEY_SALES_TAX_INCLUSIVE = 'sales_tax_inclusive';
     public const KEY_PURCHASE_TAX_INCLUSIVE = 'purchase_tax_inclusive';
@@ -47,6 +49,8 @@ class GlobalSettingsService
         self::KEY_SET_SALE_PRICE_DISPLAY_MODE => self::SALE_PRICE_MODE_POPUP,
         self::KEY_SHOW_PURCHASE_COST_IN_SALES => false,
         self::KEY_ENABLE_PRE_ORDER => false,
+        self::KEY_ENABLE_SALES_SETTLEMENT => false,
+        self::KEY_ENABLE_PURCHASE_SETTLEMENT => false,
         self::KEY_ENABLE_BARCODE => false,
         self::KEY_SALES_TAX_INCLUSIVE => false,
         self::KEY_PURCHASE_TAX_INCLUSIVE => false,
@@ -95,6 +99,14 @@ class GlobalSettingsService
                     [
                         'key' => self::KEY_ENABLE_PRE_ORDER,
                         'label' => 'Enable Pre-Order',
+                    ],
+                    [
+                        'key' => self::KEY_ENABLE_SALES_SETTLEMENT,
+                        'label' => 'Enable Settlement Window in Sales',
+                    ],
+                    [
+                        'key' => self::KEY_ENABLE_PURCHASE_SETTLEMENT,
+                        'label' => 'Enable Settlement Window in Purchase',
                     ],
                 ],
             ],
@@ -526,6 +538,16 @@ class GlobalSettingsService
             'enabled' => $enabled,
             'config' => self::getVoucherPrefixConfig($companyId, true),
         ];
+    }
+
+    public static function isSalesSettlementWindowEnabled(?int $companyId = null): bool
+    {
+        return self::getBool(self::KEY_ENABLE_SALES_SETTLEMENT, $companyId);
+    }
+
+    public static function isPurchaseSettlementWindowEnabled(?int $companyId = null): bool
+    {
+        return self::getBool(self::KEY_ENABLE_PURCHASE_SETTLEMENT, $companyId);
     }
 
     public static function isSalesAmountDiscountEnabled(?int $companyId = null): bool

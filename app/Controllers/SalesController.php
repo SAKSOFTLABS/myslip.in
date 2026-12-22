@@ -99,6 +99,11 @@ class SalesController extends Controller
         $compConfig = GstCompositionService::getCompanyConfig((int)$companyId);
         $isCompositionSale = GstCompositionService::getEffectiveRegimeForDate((int)$companyId, date('Y-m-d')) === GstCompositionService::REGIME_COMPOSITION;
 
+        $enableSettlementWindow = GlobalSettingsService::isSalesSettlementWindowEnabled((int)$companyId);
+        $settlementModes = $enableSettlementWindow ? \App\Services\VoucherSettlementService::getAvailablePaymentModes((int)$companyId) : [];
+        $submitToken = bin2hex(random_bytes(16));
+        Session::set('_sale_submit_token', $submitToken);
+
         $this->view('transactions.sales.form', [
             'pageTitle' => $isCompositionSale ? 'New Bill of Supply (Composition GST)' : 'New Sales Invoice',
             'sale' => null,
@@ -115,6 +120,10 @@ class SalesController extends Controller
             'purchaseTaxInclusive' => GlobalSettingsService::isPurchaseTaxInclusive((int)$companyId),
             'isCompositionSale' => $isCompositionSale,
             'compositionConfig' => $compConfig,
+            'enableSettlementWindow' => $enableSettlementWindow,
+            'settlementModes' => $settlementModes,
+            'existingSettlements' => [],
+            'submitToken' => $submitToken,
         ]);
     }
 
@@ -163,6 +172,32 @@ class SalesController extends Controller
 
         GstCompositionService::ensureSchema();
         SettlementEngine::ensureSchema();
+        $settlementWindowEnabled = GlobalSettingsService::isSalesSettlementWindowEnabled((int)$companyId);
+        $useSplitSettlement = $settlementWindowEnabled && ((string)$this->request->input('settlement_window_used', '0') === '1');
+        if ($useSplitSettlement) {
+            \App\Services\VoucherSettlementService::ensureSchema();
+        }
+        $rawSettlements = $this->request->input('settlements', []);
+        if (!is_array($rawSettlements)) {
+            $rawSettlements = [];
+        }
+
+        // Duplicate submission guard when Settlement Window token is sent
+        $incomingToken = trim((string)$this->request->input('submit_token', ''));
+        $expectedToken = (string)Session::get('_sale_submit_token', '');
+        $lastConsumedToken = (string)Session::get('_sale_last_consumed_token', '');
+        if ($incomingToken !== '' && (
+            ($lastConsumedToken !== '' && hash_equals($lastConsumedToken, $incomingToken))
+            || ($expectedToken !== '' && !hash_equals($expectedToken, $incomingToken))
+        )) {
+            $this->flash('warning', 'This invoice was already submitted. Duplicate submission prevented.');
+            $this->redirect('/sales');
+            return;
+        }
+        if ($incomingToken !== '') {
+            Session::remove('_sale_submit_token');
+            Session::set('_sale_last_consumed_token', $incomingToken);
+        }
         $effectiveRegime = GstCompositionService::getEffectiveRegimeForDate((int)$companyId, $invoiceDate);
         $isCompositionSale = ($effectiveRegime === GstCompositionService::REGIME_COMPOSITION);
         $compConfig = $isCompositionSale ? GstCompositionService::getCompanyConfig((int)$companyId) : null;
@@ -187,7 +222,7 @@ class SalesController extends Controller
                 $supplyClassification, $isEcommerceSupply, $ecommerceTcsApplicable, &$compositionWarnings,
                 $customerId, $customer, $customerStateCode, $invoiceDate,
                 $dueDate, $paymentMode, $salesType, $referenceNo, $notes, $placeOfSupply, $isInterstate, $rawItems,
-                $taxInclusive, $hasTaxInclusiveCol
+                $taxInclusive, $hasTaxInclusiveCol, $useSplitSettlement, $rawSettlements
             ) {
                 // 1. Generate guaranteed invoice number
                 $invoiceNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'sale');
@@ -315,14 +350,27 @@ class SalesController extends Controller
                     throw new Exception($limitError);
                 }
 
-                $paidAmount = (float)$this->request->input('paid_amount', 0.00);
-                if ($paymentMode === 'cash' || $paymentMode === 'upi' || $paymentMode === 'bank') {
-                    $paidAmount = $grandTotal;
+                $splitResult = null;
+                if ($useSplitSettlement) {
+                    $splitResult = \App\Services\VoucherSettlementService::parseAndValidateSplits(
+                        (int)$companyId,
+                        $rawSettlements,
+                        (float)$grandTotal
+                    );
+                    $paidAmount = $splitResult['total_settled'];
+                    $balanceAmount = $splitResult['balance_due'];
+                    $paymentStatus = $splitResult['payment_status'];
+                    $paymentMode = $splitResult['header_payment_mode'];
                 } else {
-                    $paidAmount = max(0.00, min($grandTotal, round($paidAmount, 2)));
+                    $paidAmount = (float)$this->request->input('paid_amount', 0.00);
+                    if ($paymentMode === 'cash' || $paymentMode === 'upi' || $paymentMode === 'bank') {
+                        $paidAmount = $grandTotal;
+                    } else {
+                        $paidAmount = max(0.00, min($grandTotal, round($paidAmount, 2)));
+                    }
+                    $balanceAmount = max(0, round($grandTotal - $paidAmount, 2));
+                    $paymentStatus = ($balanceAmount == 0) ? 'paid' : (($paidAmount > 0) ? 'partial' : 'unpaid');
                 }
-                $balanceAmount = max(0, round($grandTotal - $paidAmount, 2));
-                $paymentStatus = ($balanceAmount == 0) ? 'paid' : (($paidAmount > 0) ? 'partial' : 'unpaid');
 
                 // 3. Insert Sales Header
                 if ($hasTaxInclusiveCol) {
@@ -422,7 +470,12 @@ class SalesController extends Controller
 
                 $ledgerLines = [];
 
-                if ($paymentMode === 'cash') {
+                if ($splitResult !== null) {
+                    $ledgerLines = array_merge(
+                        $ledgerLines,
+                        \App\Services\VoucherSettlementService::buildLedgerLines('sale', $invoiceNumber, $customerAccountId, $splitResult)
+                    );
+                } elseif ($paymentMode === 'cash') {
                     $cashAccountId = AccountingEngine::getPrimaryCashAccountId($companyId);
                     $ledgerLines[] = ['account_id' => $cashAccountId, 'debit' => $grandTotal, 'credit' => 0.00, 'narration' => "Cash Sale {$invoiceNumber}"];
                 } elseif ($paymentMode === 'bank' || $paymentMode === 'upi') {
@@ -468,6 +521,17 @@ class SalesController extends Controller
                 }
 
                 AccountingEngine::postVoucher($companyId, $fyId, 'sale', $saleId, $invoiceNumber, $invoiceDate, $ledgerLines);
+
+                if ($splitResult !== null) {
+                    \App\Services\VoucherSettlementService::saveVoucherSettlements(
+                        $db,
+                        (int)$companyId,
+                        (int)$fyId,
+                        'sale',
+                        (int)$saleId,
+                        $splitResult['entries']
+                    );
+                }
 
                 $db->execute(
                     "UPDATE `sales` SET `initial_paid_amount` = :init_paid WHERE `id` = :id AND `company_id` = :cid",
@@ -533,10 +597,13 @@ class SalesController extends Controller
             $publicInvoiceUrl
         );
 
+        $settlementBreakdown = \App\Services\VoucherSettlementService::getVoucherSettlements((int)$companyId, 'sale', (int)$sale['id']);
+
         $this->view('transactions.sales.view', [
             'pageTitle' => 'Invoice ' . $sale['invoice_number'],
             'sale' => $sale,
-            'whatsappMessage' => $whatsappMessage
+            'whatsappMessage' => $whatsappMessage,
+            'settlementBreakdown' => $settlementBreakdown,
         ]);
     }
 
@@ -640,6 +707,12 @@ class SalesController extends Controller
             : GstCompositionService::getEffectiveRegimeForDate((int)$companyId, $sale['invoice_date'] ?? null);
         $isCompositionSale = ($saleRegime === GstCompositionService::REGIME_COMPOSITION);
 
+        $enableSettlementWindow = GlobalSettingsService::isSalesSettlementWindowEnabled((int)$companyId);
+        $settlementModes = $enableSettlementWindow ? \App\Services\VoucherSettlementService::getAvailablePaymentModes((int)$companyId) : [];
+        $existingSettlements = $enableSettlementWindow ? \App\Services\VoucherSettlementService::getVoucherSettlements((int)$companyId, 'sale', (int)$sale['id']) : [];
+        $submitToken = bin2hex(random_bytes(16));
+        Session::set('_sale_edit_token_' . $sale['id'], $submitToken);
+
         $this->view('transactions.sales.form', [
             'pageTitle' => ($isCompositionSale ? 'Edit Bill of Supply: ' : 'Edit Sales Invoice: ') . $sale['invoice_number'],
             'sale' => $sale,
@@ -656,6 +729,10 @@ class SalesController extends Controller
             'purchaseTaxInclusive' => GlobalSettingsService::isPurchaseTaxInclusive((int)$companyId),
             'isCompositionSale' => $isCompositionSale,
             'compositionConfig' => $compConfig,
+            'enableSettlementWindow' => $enableSettlementWindow,
+            'settlementModes' => $settlementModes,
+            'existingSettlements' => $existingSettlements,
+            'submitToken' => $submitToken,
         ]);
     }
 
@@ -719,6 +796,34 @@ class SalesController extends Controller
 
         GstCompositionService::ensureSchema();
         SettlementEngine::ensureSchema();
+        $settlementWindowEnabled = GlobalSettingsService::isSalesSettlementWindowEnabled((int)$companyId);
+        $useSplitSettlement = $settlementWindowEnabled && ((string)$this->request->input('settlement_window_used', '0') === '1');
+        if ($useSplitSettlement) {
+            \App\Services\VoucherSettlementService::ensureSchema();
+        }
+        $rawSettlements = $this->request->input('settlements', []);
+        if (!is_array($rawSettlements)) {
+            $rawSettlements = [];
+        }
+
+        // Duplicate submission guard when Settlement Window token is sent
+        $editTokenKey = '_sale_edit_token_' . $id;
+        $editConsumedKey = '_sale_edit_consumed_' . $id;
+        $incomingToken = trim((string)$this->request->input('submit_token', ''));
+        $expectedToken = (string)Session::get($editTokenKey, '');
+        $lastConsumedToken = (string)Session::get($editConsumedKey, '');
+        if ($incomingToken !== '' && (
+            ($lastConsumedToken !== '' && hash_equals($lastConsumedToken, $incomingToken))
+            || ($expectedToken !== '' && !hash_equals($expectedToken, $incomingToken))
+        )) {
+            $this->flash('warning', 'This invoice update was already submitted. Duplicate submission prevented.');
+            $this->redirect('/sales/view/' . $id);
+            return;
+        }
+        if ($incomingToken !== '') {
+            Session::remove($editTokenKey);
+            Session::set($editConsumedKey, $incomingToken);
+        }
         // Preserve historical invoice regime when editing past invoices across a Regular <-> Composition switch
         $effectiveRegime = !empty($sale['gst_regime'])
             ? (string)$sale['gst_regime']
@@ -745,7 +850,7 @@ class SalesController extends Controller
                 $supplyClassification, $isEcommerceSupply, $ecommerceTcsApplicable,
                 $id, $sale, $customerId, $customer, $customerStateCode,
                 $invoiceDate, $dueDate, $paymentMode, $salesType, $referenceNo, $notes, $placeOfSupply, $isInterstate, $rawItems,
-                $taxInclusive
+                $taxInclusive, $useSplitSettlement, $rawSettlements
             ) {
                 $invoiceNumber = $sale['invoice_number'];
 
@@ -872,14 +977,27 @@ class SalesController extends Controller
                     throw new Exception($limitError);
                 }
 
-                $paidAmount = (float)$this->request->input('paid_amount', $sale['paid_amount'] ?? 0.00);
-                if ($paymentMode === 'cash' || $paymentMode === 'upi' || $paymentMode === 'bank') {
-                    $paidAmount = $grandTotal;
+                $splitResult = null;
+                if ($useSplitSettlement) {
+                    $splitResult = \App\Services\VoucherSettlementService::parseAndValidateSplits(
+                        (int)$companyId,
+                        $rawSettlements,
+                        (float)$grandTotal
+                    );
+                    $paidAmount = $splitResult['total_settled'];
+                    $balanceAmount = $splitResult['balance_due'];
+                    $paymentStatus = $splitResult['payment_status'];
+                    $paymentMode = $splitResult['header_payment_mode'];
                 } else {
-                    $paidAmount = max(0.00, min($grandTotal, round($paidAmount, 2)));
+                    $paidAmount = (float)$this->request->input('paid_amount', $sale['paid_amount'] ?? 0.00);
+                    if ($paymentMode === 'cash' || $paymentMode === 'upi' || $paymentMode === 'bank') {
+                        $paidAmount = $grandTotal;
+                    } else {
+                        $paidAmount = max(0.00, min($grandTotal, round($paidAmount, 2)));
+                    }
+                    $balanceAmount = max(0, round($grandTotal - $paidAmount, 2));
+                    $paymentStatus = ($balanceAmount == 0) ? 'paid' : (($paidAmount > 0) ? 'partial' : 'unpaid');
                 }
-                $balanceAmount = max(0, round($grandTotal - $paidAmount, 2));
-                $paymentStatus = ($balanceAmount == 0) ? 'paid' : (($paidAmount > 0) ? 'partial' : 'unpaid');
 
                 // 2. Clear old stock movements, ledger entries, and sales items
                 $db->execute(
@@ -1025,7 +1143,12 @@ class SalesController extends Controller
                 $roundOffAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Round Off Account', 'expenses', 18);
 
                 $ledgerLines = [];
-                if ($paymentMode === 'cash') {
+                if ($splitResult !== null) {
+                    $ledgerLines = array_merge(
+                        $ledgerLines,
+                        \App\Services\VoucherSettlementService::buildLedgerLines('sale', $invoiceNumber, $customerAccountId, $splitResult)
+                    );
+                } elseif ($paymentMode === 'cash') {
                     $cashAccountId = AccountingEngine::getPrimaryCashAccountId($companyId);
                     $ledgerLines[] = ['account_id' => $cashAccountId, 'debit' => $grandTotal, 'credit' => 0.00, 'narration' => "Cash Sale {$invoiceNumber}"];
                 } elseif ($paymentMode === 'bank' || $paymentMode === 'upi') {
@@ -1066,6 +1189,19 @@ class SalesController extends Controller
                 }
 
                 AccountingEngine::postVoucher($companyId, $fyId, 'sale', $id, $invoiceNumber, $invoiceDate, $ledgerLines);
+
+                if ($splitResult !== null) {
+                    \App\Services\VoucherSettlementService::saveVoucherSettlements(
+                        $db,
+                        (int)$companyId,
+                        (int)$saleFyId,
+                        'sale',
+                        (int)$id,
+                        $splitResult['entries']
+                    );
+                } else {
+                    \App\Services\VoucherSettlementService::deleteVoucherSettlements($db, (int)$companyId, 'sale', (int)$id);
+                }
 
                 $db->execute(
                     "UPDATE `sales` SET `initial_paid_amount` = :init_paid WHERE `id` = :id AND `company_id` = :cid",
@@ -1119,7 +1255,8 @@ class SalesController extends Controller
                     ['comp_id' => $companyId, 'id' => $id]
                 );
 
-                // 2. Delete associated double-entry ledger entries
+                // 2. Delete associated double-entry ledger entries & split settlements
+                \App\Services\VoucherSettlementService::deleteVoucherSettlements($db, (int)$companyId, 'sale', (int)$id);
                 $db->execute(
                     "DELETE FROM `ledger_entries` 
                      WHERE `company_id` = :comp_id AND `voucher_type` = 'sale' AND `voucher_id` = :id",

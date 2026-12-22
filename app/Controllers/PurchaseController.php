@@ -92,6 +92,11 @@ class PurchaseController extends Controller
         GstCompositionService::ensureSchema();
         $isCompositionPurchase = GstCompositionService::getEffectiveRegimeForDate((int)$companyId, date('Y-m-d')) === GstCompositionService::REGIME_COMPOSITION;
 
+        $enableSettlementWindow = GlobalSettingsService::isPurchaseSettlementWindowEnabled((int)$companyId);
+        $settlementModes = $enableSettlementWindow ? \App\Services\VoucherSettlementService::getAvailablePaymentModes((int)$companyId) : [];
+        $submitToken = bin2hex(random_bytes(16));
+        Session::set('_purchase_submit_token', $submitToken);
+
         $this->view('transactions.purchases.form', [
             'pageTitle' => 'New Purchase Bill',
             'vendors' => $vendors,
@@ -110,6 +115,10 @@ class PurchaseController extends Controller
             'barcodeUsePrefix' => !empty($bcCfg['use_prefix']),
             'barcodePrefix' => (string)($bcCfg['prefix'] ?? ''),
             'isCompositionPurchase' => $isCompositionPurchase,
+            'enableSettlementWindow' => $enableSettlementWindow,
+            'settlementModes' => $settlementModes,
+            'existingSettlements' => [],
+            'submitToken' => $submitToken,
         ]);
     }
 
@@ -153,6 +162,32 @@ class PurchaseController extends Controller
 
         GstCompositionService::ensureSchema();
         SettlementEngine::ensureSchema();
+        $settlementWindowEnabled = GlobalSettingsService::isPurchaseSettlementWindowEnabled((int)$companyId);
+        $useSplitSettlement = $settlementWindowEnabled && ((string)$this->request->input('settlement_window_used', '0') === '1');
+        if ($useSplitSettlement) {
+            \App\Services\VoucherSettlementService::ensureSchema();
+        }
+        $rawSettlements = $this->request->input('settlements', []);
+        if (!is_array($rawSettlements)) {
+            $rawSettlements = [];
+        }
+
+        // Duplicate submission guard when Settlement Window token is sent
+        $incomingToken = trim((string)$this->request->input('submit_token', ''));
+        $expectedToken = (string)Session::get('_purchase_submit_token', '');
+        $lastConsumedToken = (string)Session::get('_purchase_last_consumed_token', '');
+        if ($incomingToken !== '' && (
+            ($lastConsumedToken !== '' && hash_equals($lastConsumedToken, $incomingToken))
+            || ($expectedToken !== '' && !hash_equals($expectedToken, $incomingToken))
+        )) {
+            $this->flash('warning', 'This purchase bill was already submitted. Duplicate submission prevented.');
+            $this->redirect('/purchases');
+            return;
+        }
+        if ($incomingToken !== '') {
+            Session::remove('_purchase_submit_token');
+            Session::set('_purchase_last_consumed_token', $incomingToken);
+        }
         $effectiveRegime = GstCompositionService::getEffectiveRegimeForDate((int)$companyId, $purchaseDate);
         $isCompositionPurchase = ($effectiveRegime === GstCompositionService::REGIME_COMPOSITION);
         $itcEligible = ($gstEnabled && !$isCompositionPurchase) ? 1 : 0;
@@ -173,7 +208,8 @@ class PurchaseController extends Controller
                 $companyId, $fyId, $userId, $gstEnabled, $effectiveRegime, $isCompositionPurchase, $itcEligible,
                 $isReverseCharge, $inputRcmTaxAmount, $vendorId, $vendor, $supplierInvoiceNo,
                 $purchaseDate, $dueDate, $paymentMode, $notes, $isInterstate, $rawItems, $vendorStateCode,
-                $taxInclusive, $hasTaxInclusiveCol, $autoRowBarcode, $hasPurchaseBarcodeCol
+                $taxInclusive, $hasTaxInclusiveCol, $autoRowBarcode, $hasPurchaseBarcodeCol,
+                $useSplitSettlement, $rawSettlements
             ) {
                 $purchaseNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'purchase');
 
@@ -296,14 +332,27 @@ class PurchaseController extends Controller
                 $grandTotal = round($preRound);
                 $roundOff = round($grandTotal - $preRound, 2);
 
-                $paidAmount = (float)$this->request->input('paid_amount', 0.00);
-                if ($paymentMode === 'cash' || $paymentMode === 'upi' || $paymentMode === 'bank') {
-                    $paidAmount = $grandTotal;
+                $splitResult = null;
+                if ($useSplitSettlement) {
+                    $splitResult = \App\Services\VoucherSettlementService::parseAndValidateSplits(
+                        (int)$companyId,
+                        $rawSettlements,
+                        (float)$grandTotal
+                    );
+                    $paidAmount = $splitResult['total_settled'];
+                    $balanceAmount = $splitResult['balance_due'];
+                    $paymentStatus = $splitResult['payment_status'];
+                    $paymentMode = $splitResult['header_payment_mode'];
                 } else {
-                    $paidAmount = max(0.00, min($grandTotal, round($paidAmount, 2)));
+                    $paidAmount = (float)$this->request->input('paid_amount', 0.00);
+                    if ($paymentMode === 'cash' || $paymentMode === 'upi' || $paymentMode === 'bank') {
+                        $paidAmount = $grandTotal;
+                    } else {
+                        $paidAmount = max(0.00, min($grandTotal, round($paidAmount, 2)));
+                    }
+                    $balanceAmount = max(0, round($grandTotal - $paidAmount, 2));
+                    $paymentStatus = ($balanceAmount == 0) ? 'paid' : (($paidAmount > 0) ? 'partial' : 'unpaid');
                 }
-                $balanceAmount = max(0, round($grandTotal - $paidAmount, 2));
-                $paymentStatus = ($balanceAmount == 0) ? 'paid' : (($paidAmount > 0) ? 'partial' : 'unpaid');
 
                 // 1. Insert Purchase
                 if ($hasTaxInclusiveCol) {
@@ -481,7 +530,12 @@ class PurchaseController extends Controller
                 }
 
                 // Credit Vendor / Cash / Bank Account (Grand Total)
-                if ($paymentMode === 'cash') {
+                if ($splitResult !== null) {
+                    $ledgerLines = array_merge(
+                        $ledgerLines,
+                        \App\Services\VoucherSettlementService::buildLedgerLines('purchase', $purchaseNumber, $vendorAccountId, $splitResult)
+                    );
+                } elseif ($paymentMode === 'cash') {
                     $cashId = AccountingEngine::getPrimaryCashAccountId($companyId);
                     $ledgerLines[] = ['account_id' => $cashId, 'debit' => 0.00, 'credit' => $grandTotal, 'narration' => "Cash Paid for {$purchaseNumber}"];
                 } elseif ($paymentMode === 'bank' || $paymentMode === 'upi') {
@@ -502,6 +556,17 @@ class PurchaseController extends Controller
                 }
 
                 AccountingEngine::postVoucher($companyId, $fyId, 'purchase', $purchaseId, $purchaseNumber, $purchaseDate, $ledgerLines);
+
+                if ($splitResult !== null) {
+                    \App\Services\VoucherSettlementService::saveVoucherSettlements(
+                        $db,
+                        (int)$companyId,
+                        (int)$fyId,
+                        'purchase',
+                        (int)$purchaseId,
+                        $splitResult['entries']
+                    );
+                }
 
                 $db->execute(
                     "UPDATE `purchases` SET `initial_paid_amount` = :init_paid WHERE `id` = :id AND `company_id` = :cid",
@@ -546,9 +611,12 @@ class PurchaseController extends Controller
             \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to access this purchase bill.');
         }
 
+        $settlementBreakdown = \App\Services\VoucherSettlementService::getVoucherSettlements((int)Session::getCompanyId(), 'purchase', (int)$purchase['id']);
+
         $this->view('transactions.purchases.view', [
             'pageTitle' => 'Purchase ' . $purchase['purchase_number'],
-            'purchase' => $purchase
+            'purchase' => $purchase,
+            'settlementBreakdown' => $settlementBreakdown,
         ]);
     }
 
@@ -645,6 +713,12 @@ class PurchaseController extends Controller
             : GstCompositionService::getEffectiveRegimeForDate((int)$companyId, $purchase['purchase_date'] ?? null);
         $isCompositionPurchase = ($purRegime === GstCompositionService::REGIME_COMPOSITION);
 
+        $enableSettlementWindow = GlobalSettingsService::isPurchaseSettlementWindowEnabled((int)$companyId);
+        $settlementModes = $enableSettlementWindow ? \App\Services\VoucherSettlementService::getAvailablePaymentModes((int)$companyId) : [];
+        $existingSettlements = $enableSettlementWindow ? \App\Services\VoucherSettlementService::getVoucherSettlements((int)$companyId, 'purchase', (int)$purchase['id']) : [];
+        $submitToken = bin2hex(random_bytes(16));
+        Session::set('_purchase_edit_token_' . $purchase['id'], $submitToken);
+
         $this->view('transactions.purchases.form', [
             'pageTitle' => 'Edit Purchase Bill: ' . $purchase['purchase_number'],
             'purchase' => $purchase,
@@ -664,6 +738,10 @@ class PurchaseController extends Controller
             'barcodeUsePrefix' => !empty($bcCfg['use_prefix']),
             'barcodePrefix' => (string)($bcCfg['prefix'] ?? ''),
             'isCompositionPurchase' => $isCompositionPurchase,
+            'enableSettlementWindow' => $enableSettlementWindow,
+            'settlementModes' => $settlementModes,
+            'existingSettlements' => $existingSettlements,
+            'submitToken' => $submitToken,
         ]);
     }
 
@@ -720,6 +798,34 @@ class PurchaseController extends Controller
 
         GstCompositionService::ensureSchema();
         SettlementEngine::ensureSchema();
+        $settlementWindowEnabled = GlobalSettingsService::isPurchaseSettlementWindowEnabled((int)$companyId);
+        $useSplitSettlement = $settlementWindowEnabled && ((string)$this->request->input('settlement_window_used', '0') === '1');
+        if ($useSplitSettlement) {
+            \App\Services\VoucherSettlementService::ensureSchema();
+        }
+        $rawSettlements = $this->request->input('settlements', []);
+        if (!is_array($rawSettlements)) {
+            $rawSettlements = [];
+        }
+
+        // Duplicate submission guard when Settlement Window token is sent
+        $editTokenKey = '_purchase_edit_token_' . $id;
+        $editConsumedKey = '_purchase_edit_consumed_' . $id;
+        $incomingToken = trim((string)$this->request->input('submit_token', ''));
+        $expectedToken = (string)Session::get($editTokenKey, '');
+        $lastConsumedToken = (string)Session::get($editConsumedKey, '');
+        if ($incomingToken !== '' && (
+            ($lastConsumedToken !== '' && hash_equals($lastConsumedToken, $incomingToken))
+            || ($expectedToken !== '' && !hash_equals($expectedToken, $incomingToken))
+        )) {
+            $this->flash('warning', 'This purchase bill update was already submitted. Duplicate submission prevented.');
+            $this->redirect('/purchases/view/' . $id);
+            return;
+        }
+        if ($incomingToken !== '') {
+            Session::remove($editTokenKey);
+            Session::set($editConsumedKey, $incomingToken);
+        }
         $effectiveRegime = !empty($purchase['gst_regime'])
             ? (string)$purchase['gst_regime']
             : GstCompositionService::getEffectiveRegimeForDate((int)$companyId, $purchaseDate);
@@ -742,7 +848,8 @@ class PurchaseController extends Controller
                 $companyId, $fyId, $userId, $gstEnabled, $effectiveRegime, $isCompositionPurchase, $itcEligible,
                 $isReverseCharge, $inputRcmTaxAmount, $id, $purchase, $vendorId, $vendor, $supplierInvoiceNo,
                 $purchaseDate, $dueDate, $paymentMode, $notes, $isInterstate, $rawItems, $vendorStateCode,
-                $taxInclusive, $autoRowBarcode, $hasPurchaseBarcodeCol
+                $taxInclusive, $autoRowBarcode, $hasPurchaseBarcodeCol,
+                $useSplitSettlement, $rawSettlements
             ) {
                 $purchaseNumber = $purchase['purchase_number'];
 
@@ -865,14 +972,27 @@ class PurchaseController extends Controller
                 $grandTotal = round($preRound);
                 $roundOff = round($grandTotal - $preRound, 2);
 
-                $paidAmount = (float)$this->request->input('paid_amount', $purchase['paid_amount'] ?? 0.00);
-                if ($paymentMode === 'cash' || $paymentMode === 'upi' || $paymentMode === 'bank') {
-                    $paidAmount = $grandTotal;
+                $splitResult = null;
+                if ($useSplitSettlement) {
+                    $splitResult = \App\Services\VoucherSettlementService::parseAndValidateSplits(
+                        (int)$companyId,
+                        $rawSettlements,
+                        (float)$grandTotal
+                    );
+                    $paidAmount = $splitResult['total_settled'];
+                    $balanceAmount = $splitResult['balance_due'];
+                    $paymentStatus = $splitResult['payment_status'];
+                    $paymentMode = $splitResult['header_payment_mode'];
                 } else {
-                    $paidAmount = max(0.00, min($grandTotal, round($paidAmount, 2)));
+                    $paidAmount = (float)$this->request->input('paid_amount', $purchase['paid_amount'] ?? 0.00);
+                    if ($paymentMode === 'cash' || $paymentMode === 'upi' || $paymentMode === 'bank') {
+                        $paidAmount = $grandTotal;
+                    } else {
+                        $paidAmount = max(0.00, min($grandTotal, round($paidAmount, 2)));
+                    }
+                    $balanceAmount = max(0, round($grandTotal - $paidAmount, 2));
+                    $paymentStatus = ($balanceAmount == 0) ? 'paid' : (($paidAmount > 0) ? 'partial' : 'unpaid');
                 }
-                $balanceAmount = max(0, round($grandTotal - $paidAmount, 2));
-                $paymentStatus = ($balanceAmount == 0) ? 'paid' : (($paidAmount > 0) ? 'partial' : 'unpaid');
 
                 // Reconcile any Pre-Order allocations before replacing purchase line items
                 PreOrderService::reconcilePurchaseReversal($db, (int)$companyId, (int)$id, (int)$userId);
@@ -1076,7 +1196,12 @@ class PurchaseController extends Controller
                     $ledgerLines[] = ['account_id' => $roundOffAccountId, 'debit' => 0.00, 'credit' => abs($roundOff), 'narration' => "Round off {$purchaseNumber}"];
                 }
 
-                if ($paymentMode === 'cash') {
+                if ($splitResult !== null) {
+                    $ledgerLines = array_merge(
+                        $ledgerLines,
+                        \App\Services\VoucherSettlementService::buildLedgerLines('purchase', $purchaseNumber, $vendorAccountId, $splitResult)
+                    );
+                } elseif ($paymentMode === 'cash') {
                     $cashId = AccountingEngine::getPrimaryCashAccountId($companyId);
                     $ledgerLines[] = ['account_id' => $cashId, 'debit' => 0.00, 'credit' => $grandTotal, 'narration' => "Cash Paid for {$purchaseNumber}"];
                 } elseif ($paymentMode === 'bank' || $paymentMode === 'upi') {
@@ -1097,6 +1222,19 @@ class PurchaseController extends Controller
                 }
 
                 AccountingEngine::postVoucher($companyId, $fyId, 'purchase', $id, $purchaseNumber, $purchaseDate, $ledgerLines);
+
+                if ($splitResult !== null) {
+                    \App\Services\VoucherSettlementService::saveVoucherSettlements(
+                        $db,
+                        (int)$companyId,
+                        (int)$purchaseFyId,
+                        'purchase',
+                        (int)$id,
+                        $splitResult['entries']
+                    );
+                } else {
+                    \App\Services\VoucherSettlementService::deleteVoucherSettlements($db, (int)$companyId, 'purchase', (int)$id);
+                }
 
                 $db->execute(
                     "UPDATE `purchases` SET `initial_paid_amount` = :init_paid WHERE `id` = :id AND `company_id` = :cid",
@@ -1161,7 +1299,8 @@ class PurchaseController extends Controller
                     ['comp_id' => $companyId, 'id' => $id]
                 );
 
-                // 2. Delete associated double-entry ledger entries
+                // 2. Delete associated double-entry ledger entries & split settlements
+                \App\Services\VoucherSettlementService::deleteVoucherSettlements($db, (int)$companyId, 'purchase', (int)$id);
                 $db->execute(
                     "DELETE FROM `ledger_entries` 
                      WHERE `company_id` = :comp_id AND `voucher_type` = 'purchase' AND `voucher_id` = :id",

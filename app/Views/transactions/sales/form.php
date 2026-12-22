@@ -306,6 +306,9 @@ $taxInclusiveActive = $collectGstOnSale && $taxInclusive;
                     <input type="hidden" name="grand_total" id="inputGrandTotal" value="0.00">
                     <input type="hidden" name="balance_amount" id="inputBalanceAmount" value="0.00">
                     <input type="hidden" name="action" id="formSubmitAction" value="save">
+                    <input type="hidden" name="submit_token" value="<?= e($submitToken ?? '') ?>">
+                    <input type="hidden" name="settlement_window_used" id="inputSettlementWindowUsed" value="0">
+                    <div id="settlementHiddenInputs"></div>
 
                     <div class="d-flex justify-content-end gap-2 mt-3 pt-3 border-top">
                         <button type="button" data-enter-save="true" onclick="submitSalesInvoice('save')" class="btn btn-outline-primary fw-bold px-3">
@@ -322,6 +325,12 @@ $taxInclusiveActive = $collectGstOnSale && $taxInclusive;
 </form>
 
 <!-- Quick Add Customer Modal -->
+<?php if (!empty($enableSettlementWindow)): ?>
+    <?php
+    $settlementContext = 'sale';
+    require __DIR__ . '/../../partials/settlement_modal.php';
+    ?>
+<?php endif; ?>
 <div class="modal fade" id="quickCustomerModal" tabindex="-1" aria-labelledby="quickCustomerModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content shadow-lg border-0">
@@ -583,6 +592,47 @@ function submitSalesInvoice(actionType) {
     }
 
     document.getElementById('formSubmitAction').value = actionType;
+
+    const settlementEnabled = <?= !empty($enableSettlementWindow) ? 'true' : 'false' ?>;
+    if (settlementEnabled && typeof window.openVoucherSettlementModal === 'function') {
+        // Re-enable rows temporarily in case user cancels modal and keeps editing
+        rows.forEach(r => r.querySelectorAll('input, select').forEach(el => el.disabled = false));
+        const grandVal = parseFloat(document.getElementById('inputGrandTotal')?.value || 0);
+        const confirmLabel = actionType === 'save_and_print'
+            ? '<i class="bi bi-printer-fill me-1"></i> Confirm Settlement &amp; Print'
+            : '<i class="bi bi-check2-circle me-1"></i> Confirm Settlement &amp; Save';
+
+        window.openVoucherSettlementModal(grandVal, function(entries) {
+            // Disable blank item rows right before final submit
+            rows.forEach(r => {
+                const itemSelect = r.querySelector('.item-select');
+                const qty = parseFloat(r.querySelector('.item-qty')?.value || 0);
+                if (itemSelect && itemSelect.value && qty > 0) {
+                    r.querySelectorAll('input, select').forEach(el => el.disabled = false);
+                } else {
+                    r.querySelectorAll('input, select').forEach(el => el.disabled = true);
+                }
+            });
+
+            const container = document.getElementById('settlementHiddenInputs');
+            container.innerHTML = '';
+            entries.forEach(function(e, idx) {
+                ['key', 'payment_mode', 'mode_label', 'account_id', 'amount'].forEach(function(field) {
+                    const hi = document.createElement('input');
+                    hi.type = 'hidden';
+                    hi.name = `settlements[${idx}][${field}]`;
+                    hi.value = e[field] ?? '';
+                    container.appendChild(hi);
+                });
+            });
+            document.getElementById('inputSettlementWindowUsed').value = '1';
+            form.submit();
+        }, { confirmLabel });
+        return;
+    }
+
+    if (form.dataset.submitting === '1') return;
+    form.dataset.submitting = '1';
     form.submit();
 }
 

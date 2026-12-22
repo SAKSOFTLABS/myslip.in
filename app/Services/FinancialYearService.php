@@ -360,6 +360,172 @@ class FinancialYearService
     }
 
     /**
+     * Check whether a Financial Year is eligible for safe deletion.
+     * Prevents deleting closed years, the company's sole FY, years with transactions,
+     * or years linked as `previous_fy_id` by a newer Financial Year.
+     */
+    public static function getDeletionCheck(int $companyId, int $fyId): array
+    {
+        $db = Database::getInstance();
+        $fy = self::getById($companyId, $fyId);
+        if (!$fy) {
+            return ['can_delete' => false, 'reason' => 'Financial Year not found.'];
+        }
+
+        $totalFys = (int)$db->fetchValue(
+            "SELECT COUNT(*) FROM `financial_years` WHERE `company_id` = :cid",
+            ['cid' => $companyId]
+        );
+        if ($totalFys <= 1) {
+            return ['can_delete' => false, 'reason' => 'Cannot delete the only Financial Year of this company.'];
+        }
+
+        if (self::isLocked($fy)) {
+            return ['can_delete' => false, 'reason' => "FY {$fy['fy_name']} is CLOSED. Closed financial years cannot be deleted."];
+        }
+
+        // Prevent breaking the FY chain if a newer FY carries forward from this FY
+        $childFy = $db->fetchOne(
+            "SELECT `fy_name` FROM `financial_years` WHERE `company_id` = :cid AND `previous_fy_id` = :fid LIMIT 1",
+            ['cid' => $companyId, 'fid' => $fyId]
+        );
+        if ($childFy) {
+            return ['can_delete' => false, 'reason' => "Cannot delete FY {$fy['fy_name']} while FY {$childFy['fy_name']} carries forward from it. Delete FY {$childFy['fy_name']} first."];
+        }
+
+        // Check all transaction & ledger tables for any records belonging to this FY
+        $txTables = [
+            'sales' => 'Sales Invoices',
+            'purchases' => 'Purchase Bills',
+            'sales_returns' => 'Sales Returns',
+            'purchase_returns' => 'Purchase Returns',
+            'receipts' => 'Receipts',
+            'payments' => 'Payments',
+            'journals' => 'Journals',
+            'opening_stock_entries' => 'Opening Stock Entries',
+            'ledger_entries' => 'Ledger Entries',
+            'stock_movements' => 'Stock Movements',
+            'pre_orders' => 'Pre-Orders',
+            'gst_composition_payments' => 'GST Composition Payments',
+        ];
+
+        $found = [];
+        foreach ($txTables as $tbl => $label) {
+            try {
+                $cnt = (int)$db->fetchValue(
+                    "SELECT COUNT(*) FROM `{$tbl}` WHERE `company_id` = :cid AND `financial_year_id` = :fid",
+                    ['cid' => $companyId, 'fid' => $fyId]
+                );
+                if ($cnt > 0) {
+                    $found[] = "{$cnt} {$label}";
+                }
+            } catch (\Throwable $e) {
+                // Optional module table may not exist
+            }
+        }
+
+        if (!empty($found)) {
+            return [
+                'can_delete' => false,
+                'reason' => "Cannot delete FY {$fy['fy_name']} because it has recorded transactions: " . implode(', ', array_slice($found, 0, 4)) . (count($found) > 4 ? ' …' : '') . '.',
+            ];
+        }
+
+        return ['can_delete' => true, 'reason' => ''];
+    }
+
+    /**
+     * Permanently delete an empty, unlocked leaf Financial Year inside an atomic transaction.
+     * Automatically cleans up numbering_series & opening snapshots and switches active FY if needed.
+     */
+    public static function deleteFinancialYear(int $companyId, int $fyId, ?int $userId = null): array
+    {
+        FinancialYearMigrationService::ensureSchemaAndPermissions();
+        $check = self::getDeletionCheck($companyId, $fyId);
+        if (empty($check['can_delete'])) {
+            throw new \RuntimeException((string)$check['reason']);
+        }
+
+        $db = Database::getInstance();
+
+        return $db->transaction(function (Database $db) use ($companyId, $fyId, $userId): array {
+            $fy = $db->fetchOne(
+                "SELECT * FROM `financial_years` WHERE `id` = :id AND `company_id` = :cid FOR UPDATE",
+                ['id' => $fyId, 'cid' => $companyId]
+            );
+            if (!$fy) {
+                throw new \RuntimeException('Financial Year not found.');
+            }
+
+            // Re-validate inside lock
+            $recheck = self::getDeletionCheck($companyId, $fyId);
+            if (empty($recheck['can_delete'])) {
+                throw new \RuntimeException((string)$recheck['reason']);
+            }
+
+            $fyName = (string)$fy['fy_name'];
+            $wasCurrent = !empty($fy['is_current']);
+
+            // Clean up dependent FY configuration / snapshot records safely
+            $db->execute(
+                "DELETE FROM `numbering_series` WHERE `company_id` = :cid AND `financial_year_id` = :fid",
+                ['cid' => $companyId, 'fid' => $fyId]
+            );
+            $db->execute(
+                "DELETE FROM `fy_reconciliation_adjustments` WHERE `company_id` = :cid AND (`target_fy_id` = :fid1 OR `source_fy_id` = :fid2)",
+                ['cid' => $companyId, 'fid1' => $fyId, 'fid2' => $fyId]
+            );
+            $db->execute(
+                "DELETE FROM `fy_opening_snapshots` WHERE `company_id` = :cid AND `financial_year_id` = :fid",
+                ['cid' => $companyId, 'fid' => $fyId]
+            );
+            try {
+                $db->execute(
+                    "UPDATE `company_gst_config` SET `financial_year_id` = NULL WHERE `company_id` = :cid AND `financial_year_id` = :fid",
+                    ['cid' => $companyId, 'fid' => $fyId]
+                );
+            } catch (\Throwable $e) {}
+
+            // Delete the Financial Year row
+            $db->execute(
+                "DELETE FROM `financial_years` WHERE `id` = :id AND `company_id` = :cid",
+                ['id' => $fyId, 'cid' => $companyId]
+            );
+
+            // Pick fallback FY (latest remaining) and promote to is_current if needed
+            $fallbackFy = $db->fetchOne(
+                "SELECT * FROM `financial_years` WHERE `company_id` = :cid ORDER BY `is_current` DESC, `start_date` DESC, `id` DESC LIMIT 1",
+                ['cid' => $companyId]
+            );
+            if ($wasCurrent && $fallbackFy) {
+                $db->execute(
+                    "UPDATE `financial_years` SET `is_current` = 1 WHERE `id` = :id AND `company_id` = :cid",
+                    ['id' => (int)$fallbackFy['id'], 'cid' => $companyId]
+                );
+                $fallbackFy['is_current'] = 1;
+            }
+
+            // Record immutable audit event on fallback FY (plus global AuditLog)
+            if ($fallbackFy) {
+                self::logAuditEvent(
+                    $companyId,
+                    (int)$fallbackFy['id'],
+                    'FY_DELETED',
+                    $userId,
+                    "Deleted empty Financial Year {$fyName} ({$fy['start_date']} to {$fy['end_date']})",
+                    ['deleted_fy_id' => $fyId, 'deleted_fy_name' => $fyName],
+                    ['fallback_fy_id' => (int)$fallbackFy['id'], 'fallback_fy_name' => $fallbackFy['fy_name']]
+                );
+            }
+
+            return [
+                'deleted_fy_name' => $fyName,
+                'fallback_fy' => $fallbackFy ?: null,
+            ];
+        });
+    }
+
+    /**
      * Initialize fresh sequential numbering series (starting at 1) for a new FY.
      */
     public static function initializeNumberingSeriesForFy(Database $db, int $companyId, int $fyId): void

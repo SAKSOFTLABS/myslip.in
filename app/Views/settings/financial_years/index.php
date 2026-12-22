@@ -142,6 +142,21 @@ $curr = \App\Core\Session::get('currency_symbol', '₹');
                                     <i class="bi bi-unlock me-1"></i>Reopen
                                 </button>
                             <?php endif; ?>
+
+                            <?php if (can_any(['fy.create', 'fy.close', 'settings.manage'])): ?>
+                                <?php if (!empty($fy['can_delete'])): ?>
+                                    <form method="POST" action="<?= url('/settings/financial-years/delete/' . $fid) ?>" class="d-inline" onsubmit="return confirm('Permanently delete Financial Year FY <?= e($fy['fy_name']) ?>? This action cannot be undone.');">
+                                        <?= csrf_field() ?>
+                                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete empty Financial Year">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </form>
+                                <?php else: ?>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary opacity-50" disabled title="<?= e($fy['delete_block_reason'] ?? 'Cannot delete this Financial Year') ?>">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                <?php endif; ?>
+                            <?php endif; ?>
                         </div>
                     </td>
                 </tr>

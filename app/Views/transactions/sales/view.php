@@ -66,8 +66,19 @@
             <div class="card-body">
                 <div class="d-flex justify-content-between mb-2">
                     <span class="text-muted">Payment Mode:</span>
-                    <span class="fw-bold text-uppercase"><?= e($sale['payment_mode']) ?></span>
+                    <span class="fw-bold text-uppercase"><?= !empty($settlementBreakdown) && count($settlementBreakdown) > 1 ? 'SPLIT PAYMENT' : e($sale['payment_mode']) ?></span>
                 </div>
+                <?php if (!empty($settlementBreakdown)): ?>
+                <div class="border rounded bg-light p-2 mb-2">
+                    <div class="text-muted small fw-semibold mb-1"><i class="bi bi-wallet2 me-1"></i>Settlement Breakdown</div>
+                    <?php foreach ($settlementBreakdown as $sb): ?>
+                    <div class="d-flex justify-content-between small py-1 border-bottom border-light-subtle">
+                        <span><?= e($sb['mode_label']) ?><?= !empty($sb['account_name']) ? ' <span class="text-muted">(' . e($sb['account_name']) . ')</span>' : '' ?></span>
+                        <span class="fw-semibold text-success"><?= formatCurrency($sb['amount']) ?></span>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+                <?php endif; ?>
                 <div class="d-flex justify-content-between mb-2">
                     <span class="text-muted">Paid Amount:</span>
                     <span class="fw-bold text-success"><?= formatCurrency($sale['paid_amount']) ?></span>
