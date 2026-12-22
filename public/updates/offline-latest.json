@@ -1,19 +1,18 @@
 {
     "app":  "MYSLIP Studio",
     "update_type":  "patch",
-    "version":  "1.12.1",
-    "display_version":  "V1.12.1",
+    "version":  "1.12.2",
+    "display_version":  "V1.12.2",
     "released_at":  "2026-12-22",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.12.1.zip",
-    "patch_sha256":  "24DEAA27EC9997740D530C774192B6D65A3B6D6E464CA9223058DFD6D402AE74",
-    "patch_size_bytes":  3414294,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.12.1.zip",
-    "sha256":  "24DEAA27EC9997740D530C774192B6D65A3B6D6E464CA9223058DFD6D402AE74",
-    "size_bytes":  3414294,
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.12.2.zip",
+    "patch_sha256":  "DA42E4B0438DF95605ED9AAADEAB73575D4A879A774F9A2FB0B8E9CCD7314B68",
+    "patch_size_bytes":  3414860,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.12.2.zip",
+    "sha256":  "DA42E4B0438DF95605ED9AAADEAB73575D4A879A774F9A2FB0B8E9CCD7314B68",
+    "size_bytes":  3414860,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Added common Offline Admin user (sakadmin) with full Company Admin permissions across all companies",
-                          "MYSLIP Studio V1.12.1 build with synchronized version metadata"
+                          "Hide technical service admin user (sakadmin) from Users \u0026 Team, Roles \u0026 Permissions, and user seat counts while preserving full admin access"
                       ]
 }
