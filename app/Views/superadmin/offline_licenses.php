@@ -1,16 +1,19 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
     <div>
-        <h4 class="fw-bold mb-1"><i class="bi bi-key-fill text-primary me-2"></i>Offline License Generator &mdash; Myslip - Electron</h4>
-        <p class="text-muted small mb-0">Generate hardware-bound 26-character offline license keys (<code>MYLIC1-XXXX-XXXX-XXXX-XXXX</code>, exact same length as System ID) for 1 Month, 6 Months, 1 Year, or Custom Dates.</p>
+        <h4 class="fw-bold mb-1"><i class="bi bi-key-fill text-primary me-2"></i>Offline Tenants &amp; License Generator &mdash; MYSLIP Studio</h4>
+        <p class="text-muted small mb-0">Register Offline Businesses (Tenants) by Local System ID, auto-recall customer details on input, and generate 26-character hardware-bound offline license keys.</p>
     </div>
-    <div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <button type="button" class="btn btn-primary btn-sm fw-bold shadow-sm" id="btnOpenCreateTenantModal">
+            <i class="bi bi-building-add me-1"></i> Create Offline Business (Tenant)
+        </button>
         <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
             <i class="bi bi-shield-lock-fill me-1"></i> License Generator Ready
         </span>
     </div>
 </div>
 
-<!-- Signing Key Setup Banner (shown prominently if not yet imported, or collapsible if already active) -->
+<!-- Signing Key Setup Banner (shown only if not ready) -->
 <?php if (empty($signingKeyReady)): ?>
 <div class="card-custom border-danger mb-4" id="signingKeySetupCard">
     <div class="card-header bg-danger-subtle text-danger fw-bold">
@@ -18,7 +21,7 @@
     </div>
     <div class="card-body">
         <p class="small text-muted mb-3">
-            Paste your <strong>ECDSA P-256 Signing Private Key</strong> (Base64 or PEM) below once. It is stored securely in your Cloud database and verified against the official Public Key embedded inside <strong>Myslip - Electron</strong>.
+            Paste your <strong>ECDSA P-256 Signing Private Key</strong> (Base64 or PEM) below once. It is stored securely in your Cloud database and verified against the official Public Key embedded inside <strong>MYSLIP Studio</strong>.
         </p>
         <form method="POST" action="<?= url('/sakadmin/offline-licenses/signing-key') ?>">
             <?= csrf_field() ?>
@@ -36,12 +39,12 @@
 
 <!-- Newly Generated License Result Card -->
 <?php if (!empty($newlyGenerated)):
-    $waMsg = "MYSLIP Offline License Activated!\n"
+    $waMsg = "MYSLIP Studio Offline License Activated!\n"
         . "Business: " . ($newlyGenerated['company_name'] ?? '') . "\n"
         . "Plan: " . ($newlyGenerated['plan_name'] ?? '') . "\n"
         . "Valid: " . ($newlyGenerated['start_date'] ?? '') . " to " . ($newlyGenerated['expiry_date'] ?? '') . "\n"
         . "System ID: " . ($newlyGenerated['system_id'] ?? '') . "\n\n"
-        . "License Key (Copy & Paste into Myslip - Electron -> License):\n"
+        . "License Key (Copy & Paste into MYSLIP Studio -> Offline License):\n"
         . ($newlyGenerated['license_key'] ?? '');
     $waPhone = preg_replace('/[^0-9]/', '', (string)($newlyGenerated['mobile'] ?? ''));
     if (strlen($waPhone) === 10) $waPhone = '91' . $waPhone;
@@ -54,7 +57,7 @@
     </div>
     <div class="card-body">
         <div class="row g-2 small mb-3">
-            <div class="col-md-4"><strong>Customer:</strong> <?= e($newlyGenerated['customer_name']) ?></div>
+            <div class="col-md-4"><strong>Business / Customer:</strong> <?= e($newlyGenerated['company_name'] ?: $newlyGenerated['customer_name']) ?></div>
             <div class="col-md-4"><strong>System ID:</strong> <code><?= e($newlyGenerated['system_id']) ?></code></div>
             <div class="col-md-4"><strong>Plan:</strong> <?= e($newlyGenerated['plan_name']) ?></div>
         </div>
@@ -77,62 +80,77 @@
 
 <!-- KPI Summary -->
 <div class="row g-3 mb-4">
-    <div class="col-md-3 col-6">
-        <div class="card-custom p-3">
-            <div class="text-muted small">Total Issued</div>
+    <div class="col-lg col-6">
+        <div class="card-custom p-3 h-100">
+            <div class="text-muted small">Offline Businesses</div>
+            <div class="fs-4 fw-bold text-primary"><?= (int)($stats['tenants'] ?? 0) ?></div>
+        </div>
+    </div>
+    <div class="col-lg col-6">
+        <div class="card-custom p-3 h-100">
+            <div class="text-muted small">Total Licenses Issued</div>
             <div class="fs-4 fw-bold text-dark"><?= (int)$stats['total'] ?></div>
         </div>
     </div>
-    <div class="col-md-3 col-6">
-        <div class="card-custom p-3">
+    <div class="col-lg col-6">
+        <div class="card-custom p-3 h-100">
             <div class="text-muted small">Active Licenses</div>
             <div class="fs-4 fw-bold text-success"><?= (int)$stats['active'] ?></div>
         </div>
     </div>
-    <div class="col-md-3 col-6">
-        <div class="card-custom p-3">
+    <div class="col-lg col-6">
+        <div class="card-custom p-3 h-100">
             <div class="text-muted small">Expired</div>
             <div class="fs-4 fw-bold text-warning"><?= (int)$stats['expired'] ?></div>
         </div>
     </div>
-    <div class="col-md-3 col-6">
-        <div class="card-custom p-3">
+    <div class="col-lg col-12">
+        <div class="card-custom p-3 h-100">
             <div class="text-muted small">Revoked</div>
             <div class="fs-4 fw-bold text-danger"><?= (int)$stats['revoked'] ?></div>
         </div>
     </div>
 </div>
 
-<!-- License Generator Form -->
-<div class="card-custom mb-4">
-    <div class="card-header fw-bold">
-        <i class="bi bi-plus-circle-fill text-primary me-2"></i>Generate New Offline License Key
+<!-- License Generator Form (with Auto Customer Recall by Local System ID) -->
+<div class="card-custom mb-4" id="offlineLicenseGeneratorCard">
+    <div class="card-header fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span><i class="bi bi-plus-circle-fill text-primary me-2"></i>Generate New Offline License Key</span>
+        <span class="small text-muted fw-normal"><i class="bi bi-magic text-primary me-1"></i>Enter a Customer Local System ID to auto-recall saved business details</span>
     </div>
     <div class="card-body">
         <form method="POST" action="<?= url('/sakadmin/offline-licenses/generate') ?>" id="offlineLicenseGenForm">
             <?= csrf_field() ?>
 
-            <div class="row g-3 mb-3">
+            <div class="row g-3 mb-2">
                 <div class="col-md-5">
                     <label class="form-label small fw-semibold">Customer Local System ID <span class="text-danger">*</span></label>
-                    <input type="text" name="system_id" class="form-control font-monospace text-uppercase" required
-                           placeholder="MYSLIP-XXXX-XXXX-XXXX-XXXX" maxlength="32">
-                    <div class="form-text">Copied by customer from <em>Myslip - Electron &rarr; Offline License</em>.</div>
+                    <div class="input-group">
+                        <input type="text" name="system_id" id="licSystemIdInput" class="form-control font-monospace text-uppercase" required
+                               placeholder="MYSLIP-XXXX-XXXX-XXXX-XXXX" maxlength="64" autocomplete="off">
+                        <button type="button" class="btn btn-outline-primary" id="btnRecallSystemId" title="Recall saved Offline Business by System ID">
+                            <i class="bi bi-search me-1"></i> Recall
+                        </button>
+                    </div>
+                    <div class="form-text">Paste System ID (or WhatsApp snippet) from <em>MYSLIP Studio &rarr; Offline License</em>.</div>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label small fw-semibold">Customer / Owner Name <span class="text-danger">*</span></label>
-                    <input type="text" name="customer_name" class="form-control" required placeholder="e.g., Ramesh Traders">
+                    <input type="text" name="customer_name" id="licCustomerName" class="form-control" required placeholder="e.g., Ramesh Traders">
                 </div>
                 <div class="col-md-3">
                     <label class="form-label small fw-semibold">WhatsApp / Mobile</label>
-                    <input type="text" name="mobile" class="form-control" placeholder="98XXXXXXXX">
+                    <input type="text" name="mobile" id="licMobile" class="form-control" placeholder="98XXXXXXXX">
                 </div>
             </div>
+
+            <!-- Live Customer Recall Status Banner -->
+            <div id="systemIdRecallBanner" class="alert py-2 px-3 small mb-3 d-none" role="alert"></div>
 
             <div class="row g-3 mb-3">
                 <div class="col-md-4">
                     <label class="form-label small fw-semibold">Business / Shop Name</label>
-                    <input type="text" name="company_name" class="form-control" placeholder="Optional business name">
+                    <input type="text" name="company_name" id="licCompanyName" class="form-control" placeholder="Optional business name">
                 </div>
                 <div class="col-md-3">
                     <label class="form-label small fw-semibold">Deployment Edition</label>
@@ -184,19 +202,14 @@
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small fw-semibold">Internal Notes (Optional)</label>
-                        <input type="text" name="notes" class="form-control form-control-sm" placeholder="e.g., Paid via UPI ₹2999">
+                        <input type="text" name="notes" id="licNotes" class="form-control form-control-sm" placeholder="e.g., Paid via UPI ₹6999">
                     </div>
                 </div>
             </div>
 
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <div>
-                    <?php if (empty($signingKeyReady)): ?>
-                        <span class="text-danger small fw-semibold">
-                            <i class="bi bi-exclamation-circle-fill me-1"></i>
-                            Import the ECDSA Signing Private Key in the red setup box above before generating licenses.
-                        </span>
-                    <?php endif; ?>
+                <div class="small text-muted">
+                    <i class="bi bi-check2-circle text-success me-1"></i> Generating a license automatically saves/updates this business in <strong>Offline Businesses</strong>.
                 </div>
                 <button type="submit" id="btnGenerateOfflineLicense" class="btn btn-primary fw-bold px-4" data-key-ready="<?= !empty($signingKeyReady) ? '1' : '0' ?>">
                     <i class="bi bi-key-fill me-1"></i> Generate Signed Offline License
@@ -206,11 +219,139 @@
     </div>
 </div>
 
+<!-- Registered Offline Businesses (Tenants) Directory -->
+<div class="card-custom mb-4">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span class="fw-bold">
+            <i class="bi bi-buildings-fill text-primary me-2"></i>Registered Offline Businesses (Tenants)
+            <span class="badge bg-primary-subtle text-primary border ms-1"><?= count($tenants ?? []) ?></span>
+        </span>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <form method="GET" action="<?= url('/sakadmin/offline-licenses') ?>" class="input-group input-group-sm" style="max-width: 280px;">
+                <?php if (!empty($search)): ?>
+                    <input type="hidden" name="search" value="<?= e($search) ?>">
+                <?php endif; ?>
+                <input type="text" name="tenant_search" class="form-control" value="<?= e($tenantSearch ?? '') ?>" placeholder="Search business, System ID, mobile...">
+                <button class="btn btn-outline-primary" type="submit"><i class="bi bi-search"></i></button>
+            </form>
+            <button type="button" class="btn btn-sm btn-primary fw-semibold" id="btnAddTenantInline">
+                <i class="bi bi-plus-lg me-1"></i> Add Business
+            </button>
+        </div>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th class="ps-3">Business / Shop</th>
+                        <th>Owner &amp; Contact</th>
+                        <th>Local System ID</th>
+                        <th>Edition</th>
+                        <th class="text-center">License Status</th>
+                        <th class="text-end pe-3">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (empty($tenants)): ?>
+                        <tr>
+                            <td colspan="6" class="text-center py-4 text-muted">
+                                No Offline Businesses registered yet. Click <strong>Create Offline Business (Tenant)</strong> above to register your first offline customer.
+                            </td>
+                        </tr>
+                    <?php else: foreach ($tenants as $t):
+                        $hasExpiry = !empty($t['latest_expiry']);
+                        $isExpired = $hasExpiry && ($t['latest_expiry'] < date('Y-m-d'));
+                        $licBadge = !$hasExpiry
+                            ? 'bg-secondary-subtle text-secondary border'
+                            : ($isExpired ? 'bg-warning-subtle text-warning-emphasis border border-warning' : 'bg-success-subtle text-success border border-success-subtle');
+                        $licLabel = !$hasExpiry
+                            ? 'NO LICENSE YET'
+                            : ($isExpired ? 'EXPIRED ' . date('d M Y', strtotime($t['latest_expiry'])) : 'VALID UNTIL ' . date('d M Y', strtotime($t['latest_expiry'])));
+                        $tenantPayload = htmlspecialchars(json_encode([
+                            'id' => (int)$t['id'],
+                            'system_id' => (string)$t['system_id'],
+                            'company_name' => (string)$t['company_name'],
+                            'customer_name' => (string)$t['customer_name'],
+                            'mobile' => (string)($t['mobile'] ?? ''),
+                            'email' => (string)($t['email'] ?? ''),
+                            'gstin' => (string)($t['gstin'] ?? ''),
+                            'city' => (string)($t['city'] ?? ''),
+                            'state' => (string)($t['state'] ?? ''),
+                            'address' => (string)($t['address'] ?? ''),
+                            'deployment_mode' => (string)$t['deployment_mode'],
+                            'max_users' => (int)$t['max_users'],
+                            'status' => (string)$t['status'],
+                            'notes' => (string)($t['notes'] ?? ''),
+                        ], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+                    ?>
+                    <tr>
+                        <td class="ps-3">
+                            <div class="fw-bold text-dark"><?= e($t['company_name']) ?></div>
+                            <div class="text-muted" style="font-size: 0.73rem;">
+                                <?php if (!empty($t['gstin'])): ?>
+                                    <span>GSTIN: <?= e($t['gstin']) ?></span>
+                                <?php endif; ?>
+                                <?php if (!empty($t['city']) || !empty($t['state'])): ?>
+                                    <?= !empty($t['gstin']) ? ' &bull; ' : '' ?><?= e(trim(($t['city'] ?? '') . (!empty($t['city']) && !empty($t['state']) ? ', ' : '') . ($t['state'] ?? ''))) ?>
+                                <?php endif; ?>
+                                <?php if (empty($t['gstin']) && empty($t['city']) && empty($t['state'])): ?>
+                                    <span>Offline Tenant #<?= (int)$t['id'] ?></span>
+                                <?php endif; ?>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="fw-semibold"><?= e($t['customer_name']) ?></div>
+                            <?php if (!empty($t['mobile'])): ?>
+                                <div class="text-muted" style="font-size: 0.72rem;"><i class="bi bi-telephone"></i> <?= e($t['mobile']) ?></div>
+                            <?php endif; ?>
+                            <?php if (!empty($t['email'])): ?>
+                                <div class="text-muted" style="font-size: 0.72rem;"><i class="bi bi-envelope"></i> <?= e($t['email']) ?></div>
+                            <?php endif; ?>
+                        </td>
+                        <td>
+                            <code class="text-primary fw-semibold"><?= e($t['system_id']) ?></code>
+                            <div class="text-muted" style="font-size: 0.71rem;"><?= (int)($t['license_count'] ?? 0) ?> license(s) issued</div>
+                        </td>
+                        <td>
+                            <span class="badge bg-light text-dark border"><?= e(strtoupper($t['deployment_mode'])) ?></span>
+                            <div class="text-muted" style="font-size: 0.72rem;"><?= (int)$t['max_users'] ?> User(s)</div>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge <?= $licBadge ?> px-2 py-1"><?= e($licLabel) ?></span>
+                        </td>
+                        <td class="text-end pe-3">
+                            <div class="d-inline-flex gap-1">
+                                <button type="button" class="btn btn-xs btn-primary py-1 px-2 btn-select-tenant" data-system-id="<?= e($t['system_id']) ?>" title="Load into License Generator">
+                                    <i class="bi bi-key"></i> Issue Key
+                                </button>
+                                <button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2 btn-edit-tenant" data-tenant="<?= $tenantPayload ?>" title="Edit Offline Business">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                                <form method="POST" action="<?= url('/sakadmin/offline-licenses/tenants/delete/' . (int)$t['id']) ?>" class="d-inline" onsubmit="return confirm('Remove this Offline Business from the directory? (Existing issued license history is kept.)')">
+                                    <?= csrf_field() ?>
+                                    <button type="submit" class="btn btn-xs btn-outline-danger py-1 px-2" title="Delete Offline Business">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    <?php endforeach; endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
 <!-- Issued Licenses History Ledger -->
 <div class="card-custom">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span class="fw-bold"><i class="bi bi-clock-history text-primary me-2"></i>Issued Offline Licenses</span>
         <form method="GET" action="<?= url('/sakadmin/offline-licenses') ?>" class="input-group input-group-sm" style="max-width: 300px;">
+            <?php if (!empty($tenantSearch)): ?>
+                <input type="hidden" name="tenant_search" value="<?= e($tenantSearch) ?>">
+            <?php endif; ?>
             <input type="text" name="search" class="form-control" value="<?= e($search) ?>" placeholder="Search System ID, customer, mobile...">
             <button class="btn btn-primary" type="submit"><i class="bi bi-search"></i></button>
         </form>
@@ -291,8 +432,109 @@
     </div>
 </div>
 
+<!-- Create / Edit Offline Business (Tenant) Modal -->
+<div class="modal fade" id="offlineTenantModal" tabindex="-1" aria-labelledby="offlineTenantModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <form method="POST" action="<?= url('/sakadmin/offline-licenses/tenants/store') ?>" id="offlineTenantForm">
+                <?= csrf_field() ?>
+                <input type="hidden" name="tenant_id" id="otTenantId" value="0">
+                <div class="modal-header bg-light">
+                    <h5 class="modal-title fw-bold" id="offlineTenantModalLabel">
+                        <i class="bi bi-building-add text-primary me-2"></i>Create Offline Business (Tenant)
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">Customer Local System ID <span class="text-danger">*</span></label>
+                            <input type="text" name="system_id" id="otSystemId" class="form-control font-monospace text-uppercase" required
+                                   placeholder="MYSLIP-XXXX-XXXX-XXXX-XXXX" maxlength="64">
+                            <div class="form-text">Unique hardware System ID from customer's MYSLIP Studio app.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">Business / Shop Name <span class="text-danger">*</span></label>
+                            <input type="text" name="company_name" id="otCompanyName" class="form-control" required placeholder="e.g., KP Automobile Spares">
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Customer / Owner Name <span class="text-danger">*</span></label>
+                            <input type="text" name="customer_name" id="otCustomerName" class="form-control" required placeholder="e.g., Rajesh Kumar">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">WhatsApp / Mobile</label>
+                            <input type="text" name="mobile" id="otMobile" class="form-control" placeholder="98XXXXXXXX">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Email</label>
+                            <input type="email" name="email" id="otEmail" class="form-control" placeholder="owner@shop.com">
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">GSTIN</label>
+                            <input type="text" name="gstin" id="otGstin" class="form-control text-uppercase" maxlength="20" placeholder="Optional 15-char GSTIN">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">City</label>
+                            <input type="text" name="city" id="otCity" class="form-control" placeholder="e.g., Kochi">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">State</label>
+                            <input type="text" name="state" id="otState" class="form-control" placeholder="e.g., Kerala">
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Address</label>
+                        <input type="text" name="address" id="otAddress" class="form-control" placeholder="Optional shop address">
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Deployment Edition</label>
+                            <select name="deployment_mode" id="otMode" class="form-select">
+                                <option value="standalone">Standalone (Single PC)</option>
+                                <option value="lan_server">LAN Server (Multi-User)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Max Users</label>
+                            <input type="number" name="max_users" id="otMaxUsers" class="form-control" value="1" min="1" max="500">
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label small fw-semibold">Status</label>
+                            <select name="status" id="otStatus" class="form-select">
+                                <option value="active">Active</option>
+                                <option value="inactive">Inactive</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="form-label small fw-semibold">Notes</label>
+                        <input type="text" name="notes" id="otNotes" class="form-control" placeholder="Optional customer / AMC notes">
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm fw-bold px-4" id="otSubmitBtn">
+                        <i class="bi bi-check2-circle me-1"></i> Save Offline Business
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <script>
 (function() {
+    const LOOKUP_URL = <?= json_encode(url('/sakadmin/offline-licenses/lookup')) ?>;
+
     function pad2(n) {
         return String(n).padStart(2, '0');
     }
@@ -321,7 +563,6 @@
         return { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() };
     }
 
-    // Pure local calendar math (no UTC timezone shift, clamps month-end cleanly)
     function addDurationYmd(startYmd, dur) {
         const p = parseYmd(startYmd);
         let y = p.y;
@@ -350,8 +591,29 @@
         return Math.max(0, Math.round((t2 - t1) / 86400000));
     }
 
+    function extractSystemIdFromText(raw) {
+        const txt = String(raw || '').trim().toUpperCase();
+        const m = txt.match(/MYSLIP-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/);
+        return m ? m[0] : txt;
+    }
+
+    function escapeHtml(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
     function initOfflineLicenseForm() {
         const form = document.getElementById('offlineLicenseGenForm');
+        const sysInput = document.getElementById('licSystemIdInput');
+        const btnRecall = document.getElementById('btnRecallSystemId');
+        const recallBanner = document.getElementById('systemIdRecallBanner');
+        const custInp = document.getElementById('licCustomerName');
+        const mobInp = document.getElementById('licMobile');
+        const compInp = document.getElementById('licCompanyName');
+        const notesInp = document.getElementById('licNotes');
         const startInp = document.getElementById('licStartDate');
         const expInp = document.getElementById('licExpiryDate');
         const modeSel = document.getElementById('licModeSelect');
@@ -426,7 +688,218 @@
             updateSummaryBadge();
         }
 
-        // Bind both radio change and label click so duration buttons ALWAYS auto-update dates immediately
+        // =========================================================================
+        // LIVE CUSTOMER RECALL BY LOCAL SYSTEM ID
+        // =========================================================================
+        let recallTimer = null;
+        let lastRecalledSysId = '';
+
+        function hideRecallBanner() {
+            if (!recallBanner) return;
+            recallBanner.className = 'alert py-2 px-3 small mb-3 d-none';
+            recallBanner.innerHTML = '';
+        }
+
+        async function runSystemIdLookup(force) {
+            if (!sysInput) return;
+            const extracted = extractSystemIdFromText(sysInput.value);
+            if (extracted !== sysInput.value && /^MYSLIP-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(extracted)) {
+                sysInput.value = extracted;
+            }
+            const sid = extracted;
+            if (sid.length < 10) {
+                lastRecalledSysId = '';
+                hideRecallBanner();
+                return;
+            }
+            if (!force && sid === lastRecalledSysId) {
+                return;
+            }
+            lastRecalledSysId = sid;
+
+            try {
+                const res = await fetch(LOOKUP_URL + '?system_id=' + encodeURIComponent(sid), {
+                    headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+                });
+                const json = await res.json();
+                if (!json || !json.success || !json.data) {
+                    hideRecallBanner();
+                    return;
+                }
+                const d = json.data;
+                if (!d.found) {
+                    if (recallBanner) {
+                        recallBanner.className = 'alert alert-warning py-2 px-3 small mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2';
+                        recallBanner.innerHTML =
+                            '<span><i class="bi bi-info-circle-fill me-1"></i><strong>New System ID:</strong> <code>' + escapeHtml(d.system_id) + '</code> is not registered yet. Enter details below (auto-saved on generate) or create the Offline Business now.</span>'
+                            + '<button type="button" class="btn btn-xs btn-outline-dark py-0 px-2 fw-semibold" id="btnQuickCreateFromSysId"><i class="bi bi-building-add me-1"></i>Register Business</button>';
+                        const qBtn = document.getElementById('btnQuickCreateFromSysId');
+                        if (qBtn) {
+                            qBtn.addEventListener('click', function() {
+                                openTenantModal(null, d.system_id);
+                            });
+                        }
+                    }
+                    return;
+                }
+
+                // Auto-populate customer & business fields immediately!
+                if (custInp && d.customer_name) custInp.value = d.customer_name;
+                if (compInp && d.company_name) compInp.value = d.company_name;
+                if (mobInp) mobInp.value = d.mobile || '';
+                if (modeSel && d.deployment_mode) modeSel.value = d.deployment_mode;
+                if (maxUsers && d.max_users) maxUsers.value = d.max_users;
+                if (notesInp && !notesInp.value && d.notes) notesInp.value = d.notes;
+
+                const metaParts = [];
+                if (d.company_name) metaParts.push('<strong>' + escapeHtml(d.company_name) + '</strong>');
+                if (d.customer_name && d.customer_name !== d.company_name) metaParts.push('Owner: ' + escapeHtml(d.customer_name));
+                if (d.mobile) metaParts.push('<i class="bi bi-telephone"></i> ' + escapeHtml(d.mobile));
+                if (d.gstin) metaParts.push('GSTIN: ' + escapeHtml(d.gstin));
+                if (d.city || d.state) metaParts.push(escapeHtml([d.city, d.state].filter(Boolean).join(', ')));
+                if (d.license_count > 0) {
+                    metaParts.push(d.license_count + ' prior license(s)' + (d.last_expiry_date ? ', last expiry: <strong>' + escapeHtml(formatDmy(d.last_expiry_date)) + '</strong>' : ''));
+                }
+
+                if (recallBanner) {
+                    let renewBtnHtml = '';
+                    if (d.last_expiry_date && d.last_expiry_date >= todayYmd()) {
+                        renewBtnHtml = '<button type="button" class="btn btn-xs btn-success py-0 px-2 fw-semibold" id="btnRenewFromExpiry"><i class="bi bi-calendar-plus me-1"></i>Start from ' + escapeHtml(formatDmy(d.last_expiry_date)) + '</button>';
+                    }
+                    recallBanner.className = 'alert alert-success py-2 px-3 small mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2';
+                    recallBanner.innerHTML =
+                        '<span><i class="bi bi-check-circle-fill me-1"></i><strong>Customer Recalled:</strong> ' + metaParts.join(' &bull; ') + '</span>'
+                        + renewBtnHtml;
+
+                    const renewBtn = document.getElementById('btnRenewFromExpiry');
+                    if (renewBtn) {
+                        renewBtn.addEventListener('click', function() {
+                            setInputYmd(startInp, d.last_expiry_date);
+                            recalcExpiry(null, false);
+                        });
+                    }
+                }
+            } catch (_) {
+                // Silent network fallback
+            }
+        }
+
+        if (sysInput) {
+            sysInput.addEventListener('input', function() {
+                clearTimeout(recallTimer);
+                const val = extractSystemIdFromText(sysInput.value);
+                const isExact = /^MYSLIP-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(val);
+                recallTimer = setTimeout(function() {
+                    runSystemIdLookup(false);
+                }, isExact ? 50 : 300);
+            });
+            sysInput.addEventListener('paste', function() {
+                setTimeout(function() {
+                    runSystemIdLookup(true);
+                }, 40);
+            });
+            sysInput.addEventListener('blur', function() {
+                if (sysInput.value.trim().length >= 10) {
+                    runSystemIdLookup(false);
+                }
+            });
+        }
+        if (btnRecall) {
+            btnRecall.addEventListener('click', function() {
+                runSystemIdLookup(true);
+            });
+        }
+
+        // =========================================================================
+        // CREATE / EDIT OFFLINE BUSINESS (TENANT) MODAL
+        // =========================================================================
+        const modalEl = document.getElementById('offlineTenantModal');
+        const otForm = document.getElementById('offlineTenantForm');
+        const otTitle = document.getElementById('offlineTenantModalLabel');
+        const otSubmitBtn = document.getElementById('otSubmitBtn');
+        const otMode = document.getElementById('otMode');
+        const otMaxUsers = document.getElementById('otMaxUsers');
+        const otSysId = document.getElementById('otSystemId');
+
+        function openTenantModal(tenantData, prefillSystemId) {
+            if (!modalEl || !otForm) return;
+            otForm.reset();
+            if (tenantData) {
+                document.getElementById('otTenantId').value = tenantData.id || 0;
+                document.getElementById('otSystemId').value = tenantData.system_id || '';
+                document.getElementById('otCompanyName').value = tenantData.company_name || '';
+                document.getElementById('otCustomerName').value = tenantData.customer_name || '';
+                document.getElementById('otMobile').value = tenantData.mobile || '';
+                document.getElementById('otEmail').value = tenantData.email || '';
+                document.getElementById('otGstin').value = tenantData.gstin || '';
+                document.getElementById('otCity').value = tenantData.city || '';
+                document.getElementById('otState').value = tenantData.state || '';
+                document.getElementById('otAddress').value = tenantData.address || '';
+                document.getElementById('otMode').value = tenantData.deployment_mode || 'standalone';
+                document.getElementById('otMaxUsers').value = tenantData.max_users || 1;
+                document.getElementById('otStatus').value = tenantData.status || 'active';
+                document.getElementById('otNotes').value = tenantData.notes || '';
+                otTitle.innerHTML = '<i class="bi bi-pencil-square text-primary me-2"></i>Edit Offline Business (Tenant)';
+                otSubmitBtn.innerHTML = '<i class="bi bi-check2-circle me-1"></i> Update Offline Business';
+            } else {
+                document.getElementById('otTenantId').value = '0';
+                document.getElementById('otSystemId').value = prefillSystemId || '';
+                document.getElementById('otMode').value = 'standalone';
+                document.getElementById('otMaxUsers').value = '1';
+                document.getElementById('otStatus').value = 'active';
+                otTitle.innerHTML = '<i class="bi bi-building-add text-primary me-2"></i>Create Offline Business (Tenant)';
+                otSubmitBtn.innerHTML = '<i class="bi bi-check2-circle me-1"></i> Save Offline Business';
+            }
+            const bsModal = bootstrap.Modal.getOrCreateInstance(modalEl);
+            bsModal.show();
+            setTimeout(() => {
+                if (otSysId && !otSysId.value) otSysId.focus();
+                else if (document.getElementById('otCompanyName')) document.getElementById('otCompanyName').focus();
+            }, 200);
+        }
+
+        const btnCreateTop = document.getElementById('btnOpenCreateTenantModal');
+        const btnCreateInline = document.getElementById('btnAddTenantInline');
+        if (btnCreateTop) btnCreateTop.addEventListener('click', () => openTenantModal(null, ''));
+        if (btnCreateInline) btnCreateInline.addEventListener('click', () => openTenantModal(null, ''));
+
+        if (otSysId) {
+            otSysId.addEventListener('paste', function() {
+                setTimeout(() => {
+                    otSysId.value = extractSystemIdFromText(otSysId.value);
+                }, 20);
+            });
+        }
+        if (otMode && otMaxUsers) {
+            otMode.addEventListener('change', function() {
+                otMaxUsers.value = otMode.value === 'lan_server' ? 5 : 1;
+            });
+        }
+
+        document.querySelectorAll('.btn-edit-tenant').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                try {
+                    const data = JSON.parse(this.getAttribute('data-tenant') || '{}');
+                    openTenantModal(data, '');
+                } catch (_) {}
+            });
+        });
+
+        document.querySelectorAll('.btn-select-tenant').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                const sid = this.getAttribute('data-system-id') || '';
+                if (sysInput && sid) {
+                    sysInput.value = sid;
+                    runSystemIdLookup(true);
+                    const card = document.getElementById('offlineLicenseGeneratorCard');
+                    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            });
+        });
+
+        // =========================================================================
+        // DURATION BUTTONS & DATE CALCULATIONS (PRESERVED)
+        // =========================================================================
         document.querySelectorAll('input[name="duration_type"]').forEach(function(radio) {
             radio.addEventListener('change', function() {
                 recalcExpiry(radio.value, radio.value === 'custom');
@@ -449,7 +922,6 @@
         });
         expInp.addEventListener('change', updateSummaryBadge);
 
-        // Hook Flatpickr instances once app.js finishes initializing them
         function hookFlatpickr() {
             if (startInp._flatpickr && !startInp._myslipHooked) {
                 startInp._myslipHooked = true;
@@ -475,22 +947,20 @@
             });
         }
 
-        // Ensure valid Y-M-D values are synced and give clear guidance if Signing Key isn't imported yet
         form.addEventListener('submit', function(e) {
             if (btnGen && btnGen.getAttribute('data-key-ready') !== '1') {
                 e.preventDefault();
                 const setupCard = document.getElementById('signingKeySetupCard');
                 const keyBox = document.getElementById('privateKeyInputBox');
-                if (setupCard) {
-                    setupCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                }
-                if (keyBox) {
-                    setTimeout(() => keyBox.focus(), 300);
-                }
+                if (setupCard) setupCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                if (keyBox) setTimeout(() => keyBox.focus(), 300);
                 if (typeof showToast === 'function') {
                     showToast('Please paste & save your ECDSA Signing Private Key in the red setup box first.', 'danger');
                 }
                 return;
+            }
+            if (sysInput) {
+                sysInput.value = extractSystemIdFromText(sysInput.value);
             }
             const s = getInputYmd(startInp);
             const exp = getInputYmd(expInp);
