@@ -371,9 +371,14 @@ class PurchaseReportController extends Controller
     private function buildBillWiseDataset(int $companyId, array $f, ?int $limit = 25, ?int $page = 1): array
     {
         $db = Database::getInstance();
+        $fyId = (int)(Session::getFinancialYearId() ?? 0);
         $params = ['comp_id' => $companyId, 'comp_id_ret' => $companyId];
 
         $where = "p.company_id = :comp_id";
+        if ($fyId > 0 && !in_array($f['date_preset'] ?? '', ['all_time', 'prev_fy'], true)) {
+            $where .= " AND p.financial_year_id = :fy_id";
+            $params['fy_id'] = $fyId;
+        }
 
         if (!empty($f['from_date'])) {
             $where .= " AND p.purchase_date >= :from_date";
@@ -771,9 +776,14 @@ class PurchaseReportController extends Controller
     private function buildItemWiseDataset(int $companyId, array $f, ?int $limit = 25, ?int $page = 1): array
     {
         $db = Database::getInstance();
+        $fyId = (int)(Session::getFinancialYearId() ?? 0);
         $params = ['comp_id' => $companyId];
 
         $innerWhere = "p.company_id = :comp_id AND p.status = 'active'";
+        if ($fyId > 0 && !in_array($f['date_preset'] ?? '', ['all_time', 'prev_fy'], true)) {
+            $innerWhere .= " AND p.financial_year_id = :fy_id";
+            $params['fy_id'] = $fyId;
+        }
 
         if (!empty($f['from_date'])) {
             $innerWhere .= " AND p.purchase_date >= :from_date";

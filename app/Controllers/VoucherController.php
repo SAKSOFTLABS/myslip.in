@@ -1046,6 +1046,7 @@ class VoucherController extends Controller
     public function journalsIndex(): void
     {
         $companyId = Session::getCompanyId();
+        $fyId = (int)(Session::getFinancialYearId() ?? 0);
         $db = Database::getInstance();
 
         $search = trim((string)$this->request->input('search', ''));
@@ -1060,6 +1061,10 @@ class VoucherController extends Controller
             'comp_id_cnt' => $companyId,
             'comp_id' => $companyId,
         ];
+        if ($fyId > 0) {
+            $sql .= " AND j.financial_year_id = :fy_id";
+            $params['fy_id'] = $fyId;
+        }
 
         if ($search !== '') {
             $like = "%{$search}%";

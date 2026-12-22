@@ -5,6 +5,7 @@ use App\Middleware\TenantMiddleware;
 use App\Middleware\SuperAdminMiddleware;
 use App\Middleware\SubscriptionMiddleware;
 use App\Middleware\PermissionMiddleware;
+use App\Middleware\FinancialYearGuardMiddleware;
 
 // -------------------------------------------------------------
 // 1. PUBLIC & GUEST ROUTES
@@ -48,6 +49,8 @@ Router::get('/company/switch/{id}', 'CompanyController@selectCompany', [AuthMidd
 $saasMiddlewares = [AuthMiddleware::class, TenantMiddleware::class, SubscriptionMiddleware::class];
 $perm = static fn(string $permission): array => [...$saasMiddlewares, PermissionMiddleware::require($permission)];
 $permAny = static fn(array $permissions): array => [...$saasMiddlewares, PermissionMiddleware::requireAny($permissions)];
+$permWrite = static fn(string $permission): array => [...$saasMiddlewares, FinancialYearGuardMiddleware::class, PermissionMiddleware::require($permission)];
+$permAnyWrite = static fn(array $permissions): array => [...$saasMiddlewares, FinancialYearGuardMiddleware::class, PermissionMiddleware::requireAny($permissions)];
 
 // Dashboard
 Router::get('/dashboard', 'DashboardController@index', $perm('dashboard.view'));
@@ -105,86 +108,86 @@ Router::get('/accounts/ledger/{id}', 'AccountController@ledger', $perm('accounts
 
 // Sales Invoices
 Router::get('/sales', 'SalesController@index', $perm('sales.view'));
-Router::get('/sales/create', 'SalesController@create', $perm('sales.create'));
-Router::post('/sales/store', 'SalesController@store', $perm('sales.create'));
+Router::get('/sales/create', 'SalesController@create', $permWrite('sales.create'));
+Router::post('/sales/store', 'SalesController@store', $permWrite('sales.create'));
 Router::get('/sales/view/{id}', 'SalesController@viewInvoice', $perm('sales.view'));
-Router::get('/sales/edit/{id}', 'SalesController@edit', $perm('sales.edit'));
-Router::post('/sales/update/{id}', 'SalesController@update', $perm('sales.edit'));
-Router::get('/sales/delete/{id}', 'SalesController@delete', $perm('sales.delete'));
-Router::post('/sales/delete/{id}', 'SalesController@delete', $perm('sales.delete'));
-Router::post('/sales/cancel/{id}', 'SalesController@cancel', $perm('sales.cancel'));
+Router::get('/sales/edit/{id}', 'SalesController@edit', $permWrite('sales.edit'));
+Router::post('/sales/update/{id}', 'SalesController@update', $permWrite('sales.edit'));
+Router::get('/sales/delete/{id}', 'SalesController@delete', $permWrite('sales.delete'));
+Router::post('/sales/delete/{id}', 'SalesController@delete', $permWrite('sales.delete'));
+Router::post('/sales/cancel/{id}', 'SalesController@cancel', $permWrite('sales.cancel'));
 
 // Purchase Bills
 Router::get('/purchases', 'PurchaseController@index', $perm('purchases.view'));
 
 // Pre-Order Management (Gated by Global Settings -> Enable Pre-Order + RBAC)
 Router::get('/pre-orders', 'PreOrderController@index', $perm('pre_order.view'));
-Router::get('/pre-orders/create', 'PreOrderController@create', $perm('pre_order.create'));
-Router::post('/pre-orders/store', 'PreOrderController@store', $perm('pre_order.create'));
+Router::get('/pre-orders/create', 'PreOrderController@create', $permWrite('pre_order.create'));
+Router::post('/pre-orders/store', 'PreOrderController@store', $permWrite('pre_order.create'));
 Router::get('/pre-orders/view/{id}', 'PreOrderController@show', $perm('pre_order.view'));
-Router::get('/pre-orders/edit/{id}', 'PreOrderController@edit', $perm('pre_order.edit'));
-Router::post('/pre-orders/update/{id}', 'PreOrderController@update', $perm('pre_order.edit'));
-Router::post('/pre-orders/cancel/{id}', 'PreOrderController@cancel', $perm('pre_order.cancel'));
-Router::post('/pre-orders/{id}/bookings/store', 'PreOrderController@addBooking', $perm('pre_order.add_booking'));
-Router::post('/pre-orders/bookings/update/{id}', 'PreOrderController@updateBooking', $perm('pre_order.add_booking'));
-Router::post('/pre-orders/bookings/cancel/{id}', 'PreOrderController@cancelBooking', $perm('pre_order.cancel_booking'));
+Router::get('/pre-orders/edit/{id}', 'PreOrderController@edit', $permWrite('pre_order.edit'));
+Router::post('/pre-orders/update/{id}', 'PreOrderController@update', $permWrite('pre_order.edit'));
+Router::post('/pre-orders/cancel/{id}', 'PreOrderController@cancel', $permWrite('pre_order.cancel'));
+Router::post('/pre-orders/{id}/bookings/store', 'PreOrderController@addBooking', $permWrite('pre_order.add_booking'));
+Router::post('/pre-orders/bookings/update/{id}', 'PreOrderController@updateBooking', $permWrite('pre_order.add_booking'));
+Router::post('/pre-orders/bookings/cancel/{id}', 'PreOrderController@cancelBooking', $permWrite('pre_order.cancel_booking'));
 Router::get('/pre-orders/bookings/{id}', 'PreOrderController@bookingShow', $perm('pre_order.view'));
-Router::post('/pre-orders/bookings/{id}/payments', 'PreOrderController@recordPayment', $perm('pre_order.record_payment'));
-Router::post('/pre-orders/payments/reverse/{id}', 'PreOrderController@reversePayment', $perm('pre_order.record_payment'));
-Router::post('/pre-orders/{id}/allocate', 'PreOrderController@allocateStock', $perm('pre_order.allocate_stock'));
-Router::post('/pre-orders/{id}/generate-drafts', 'PreOrderController@generateDrafts', $perm('pre_order.generate_draft'));
-Router::post('/pre-orders/customers/{customerId}/generate-draft', 'PreOrderController@generateCustomerDraft', $perm('pre_order.generate_draft'));
+Router::post('/pre-orders/bookings/{id}/payments', 'PreOrderController@recordPayment', $permWrite('pre_order.record_payment'));
+Router::post('/pre-orders/payments/reverse/{id}', 'PreOrderController@reversePayment', $permWrite('pre_order.record_payment'));
+Router::post('/pre-orders/{id}/allocate', 'PreOrderController@allocateStock', $permWrite('pre_order.allocate_stock'));
+Router::post('/pre-orders/{id}/generate-drafts', 'PreOrderController@generateDrafts', $permWrite('pre_order.generate_draft'));
+Router::post('/pre-orders/customers/{customerId}/generate-draft', 'PreOrderController@generateCustomerDraft', $permWrite('pre_order.generate_draft'));
 Router::get('/pre-orders/drafts', 'PreOrderController@draftsIndex', $perm('pre_order.view'));
 Router::get('/pre-orders/drafts/{id}', 'PreOrderController@draftShow', $perm('pre_order.view'));
-Router::post('/pre-orders/drafts/{id}/finalise', 'PreOrderController@draftFinalise', $perm('sales.create'));
-Router::post('/pre-orders/drafts/{id}/cancel', 'PreOrderController@draftCancel', $perm('pre_order.generate_draft'));
+Router::post('/pre-orders/drafts/{id}/finalise', 'PreOrderController@draftFinalise', $permWrite('sales.create'));
+Router::post('/pre-orders/drafts/{id}/cancel', 'PreOrderController@draftCancel', $permWrite('pre_order.generate_draft'));
 Router::get('/pre-orders/reports', 'PreOrderController@reports', $perm('pre_order.view_reports'));
-Router::get('/purchases/create', 'PurchaseController@create', $perm('purchases.create'));
-Router::post('/purchases/store', 'PurchaseController@store', $perm('purchases.create'));
+Router::get('/purchases/create', 'PurchaseController@create', $permWrite('purchases.create'));
+Router::post('/purchases/store', 'PurchaseController@store', $permWrite('purchases.create'));
 Router::get('/purchases/view/{id}', 'PurchaseController@viewBill', $perm('purchases.view'));
-Router::get('/purchases/edit/{id}', 'PurchaseController@edit', $perm('purchases.edit'));
-Router::post('/purchases/update/{id}', 'PurchaseController@update', $perm('purchases.edit'));
-Router::get('/purchases/delete/{id}', 'PurchaseController@delete', $perm('purchases.delete'));
-Router::post('/purchases/delete/{id}', 'PurchaseController@delete', $perm('purchases.delete'));
-Router::post('/purchases/cancel/{id}', 'PurchaseController@cancel', $perm('purchases.cancel'));
+Router::get('/purchases/edit/{id}', 'PurchaseController@edit', $permWrite('purchases.edit'));
+Router::post('/purchases/update/{id}', 'PurchaseController@update', $permWrite('purchases.edit'));
+Router::get('/purchases/delete/{id}', 'PurchaseController@delete', $permWrite('purchases.delete'));
+Router::post('/purchases/delete/{id}', 'PurchaseController@delete', $permWrite('purchases.delete'));
+Router::post('/purchases/cancel/{id}', 'PurchaseController@cancel', $permWrite('purchases.cancel'));
 
 // Returns (Credit / Debit Notes)
 Router::get('/returns', 'ReturnController@salesIndex', $perm('returns.view'));
 Router::get('/returns/sales', 'ReturnController@salesIndex', $perm('returns.view'));
-Router::get('/returns/sales/create', 'ReturnController@createSalesReturn', $perm('returns.create'));
-Router::post('/returns/sales/store', 'ReturnController@storeSalesReturn', $perm('returns.create'));
+Router::get('/returns/sales/create', 'ReturnController@createSalesReturn', $permWrite('returns.create'));
+Router::post('/returns/sales/store', 'ReturnController@storeSalesReturn', $permWrite('returns.create'));
 Router::get('/returns/purchases', 'ReturnController@purchasesIndex', $permAny(['returns.view_purchase', 'returns.view']));
-Router::get('/returns/purchases/create', 'ReturnController@createPurchaseReturn', $permAny(['returns.create_purchase', 'returns.create']));
-Router::post('/returns/purchases/store', 'ReturnController@storePurchaseReturn', $permAny(['returns.create_purchase', 'returns.create']));
+Router::get('/returns/purchases/create', 'ReturnController@createPurchaseReturn', $permAnyWrite(['returns.create_purchase', 'returns.create']));
+Router::post('/returns/purchases/store', 'ReturnController@storePurchaseReturn', $permAnyWrite(['returns.create_purchase', 'returns.create']));
 Router::get('/purchase-returns', 'ReturnController@purchasesIndex', $permAny(['returns.view_purchase', 'returns.view']));
 
 // Financial Vouchers (Receipts, Payments, Journals)
 Router::get('/vouchers/receipts', 'VoucherController@receiptsIndex', $perm('receipts.view'));
-Router::get('/vouchers/receipts/create', 'VoucherController@createReceipt', $perm('receipts.create'));
-Router::post('/vouchers/receipts/store', 'VoucherController@storeReceipt', $perm('receipts.create'));
+Router::get('/vouchers/receipts/create', 'VoucherController@createReceipt', $permWrite('receipts.create'));
+Router::post('/vouchers/receipts/store', 'VoucherController@storeReceipt', $permWrite('receipts.create'));
 Router::get('/vouchers/receipts/view/{id}', 'VoucherController@viewReceipt', $perm('receipts.view'));
-Router::get('/vouchers/receipts/edit/{id}', 'VoucherController@editReceipt', $perm('receipts.edit'));
-Router::post('/vouchers/receipts/update/{id}', 'VoucherController@updateReceipt', $perm('receipts.edit'));
-Router::post('/vouchers/receipts/delete/{id}', 'VoucherController@deleteReceipt', $perm('receipts.delete'));
-Router::get('/vouchers/receipts/delete/{id}', 'VoucherController@deleteReceipt', $perm('receipts.delete'));
+Router::get('/vouchers/receipts/edit/{id}', 'VoucherController@editReceipt', $permWrite('receipts.edit'));
+Router::post('/vouchers/receipts/update/{id}', 'VoucherController@updateReceipt', $permWrite('receipts.edit'));
+Router::post('/vouchers/receipts/delete/{id}', 'VoucherController@deleteReceipt', $permWrite('receipts.delete'));
+Router::get('/vouchers/receipts/delete/{id}', 'VoucherController@deleteReceipt', $permWrite('receipts.delete'));
 
 Router::get('/vouchers/payments', 'VoucherController@paymentsIndex', $perm('payments.view'));
-Router::get('/vouchers/payments/create', 'VoucherController@createPayment', $perm('payments.create'));
-Router::post('/vouchers/payments/store', 'VoucherController@storePayment', $perm('payments.create'));
+Router::get('/vouchers/payments/create', 'VoucherController@createPayment', $permWrite('payments.create'));
+Router::post('/vouchers/payments/store', 'VoucherController@storePayment', $permWrite('payments.create'));
 Router::get('/vouchers/payments/view/{id}', 'VoucherController@viewPayment', $perm('payments.view'));
-Router::get('/vouchers/payments/edit/{id}', 'VoucherController@editPayment', $perm('payments.edit'));
-Router::post('/vouchers/payments/update/{id}', 'VoucherController@updatePayment', $perm('payments.edit'));
-Router::post('/vouchers/payments/delete/{id}', 'VoucherController@deletePayment', $perm('payments.delete'));
-Router::get('/vouchers/payments/delete/{id}', 'VoucherController@deletePayment', $perm('payments.delete'));
+Router::get('/vouchers/payments/edit/{id}', 'VoucherController@editPayment', $permWrite('payments.edit'));
+Router::post('/vouchers/payments/update/{id}', 'VoucherController@updatePayment', $permWrite('payments.edit'));
+Router::post('/vouchers/payments/delete/{id}', 'VoucherController@deletePayment', $permWrite('payments.delete'));
+Router::get('/vouchers/payments/delete/{id}', 'VoucherController@deletePayment', $permWrite('payments.delete'));
 
 Router::get('/vouchers/journals', 'VoucherController@journalsIndex', $perm('journals.view'));
-Router::get('/vouchers/journals/create', 'VoucherController@createJournal', $perm('journals.create'));
-Router::post('/vouchers/journals/store', 'VoucherController@storeJournal', $perm('journals.create'));
+Router::get('/vouchers/journals/create', 'VoucherController@createJournal', $permWrite('journals.create'));
+Router::post('/vouchers/journals/store', 'VoucherController@storeJournal', $permWrite('journals.create'));
 Router::get('/vouchers/journals/view/{id}', 'VoucherController@viewJournal', $perm('journals.view'));
-Router::get('/vouchers/journals/edit/{id}', 'VoucherController@editJournal', $perm('journals.edit'));
-Router::post('/vouchers/journals/update/{id}', 'VoucherController@updateJournal', $perm('journals.edit'));
-Router::post('/vouchers/journals/delete/{id}', 'VoucherController@deleteJournal', $perm('journals.delete'));
-Router::get('/vouchers/journals/delete/{id}', 'VoucherController@deleteJournal', $perm('journals.delete'));
+Router::get('/vouchers/journals/edit/{id}', 'VoucherController@editJournal', $permWrite('journals.edit'));
+Router::post('/vouchers/journals/update/{id}', 'VoucherController@updateJournal', $permWrite('journals.edit'));
+Router::post('/vouchers/journals/delete/{id}', 'VoucherController@deleteJournal', $permWrite('journals.delete'));
+Router::get('/vouchers/journals/delete/{id}', 'VoucherController@deleteJournal', $permWrite('journals.delete'));
 
 // Reports & Financial Statements
 Router::get('/reports', 'ReportController@index', $perm('reports.view'));
@@ -325,15 +328,26 @@ Router::post('/settings/barcode/templates/delete', 'BarcodeController@deleteTemp
 Router::post('/barcode/assign-item', 'BarcodeController@assignItemBarcode', $permAny(['barcode.generate', 'items.edit', 'settings.manage']));
 Router::post('/barcode/print', 'BarcodeController@printLabels', $permAny(['barcode.print', 'settings.manage']));
 Router::get('/barcode/print-test', 'BarcodeController@printTest', $permAny(['barcode.print', 'barcode.design', 'barcode.manage_config', 'settings.manage']));
+// Settings -> Financial Years (Indian FY Management, Provisional Opening, Reconciliation, Final Closing & Reopen)
+Router::get('/settings/financial-years', 'FinancialYearController@index', $permAny(['fy.view', 'fy.close', 'settings.manage']));
+Router::get('/settings/financial-years/switch/{id}', 'FinancialYearController@switchFy', $permAny(['fy.switch', 'fy.view', 'dashboard.view']));
+Router::post('/settings/financial-years/create', 'FinancialYearController@create', $permAny(['fy.create', 'settings.manage']));
+Router::get('/settings/financial-years/snapshot/{id}', 'FinancialYearController@snapshotDetails', $permAny(['fy.view', 'fy.reconcile', 'fy.close', 'settings.manage']));
+Router::post('/settings/financial-years/reconcile/{id}', 'FinancialYearController@reconcile', $permAny(['fy.reconcile', 'fy.close', 'settings.manage']));
+Router::get('/settings/financial-years/close/{id}', 'FinancialYearController@closeWizard', $permAny(['fy.close', 'settings.manage']));
+Router::post('/settings/financial-years/close/{id}', 'FinancialYearController@executeClose', $permAny(['fy.close', 'settings.manage']));
+Router::post('/settings/financial-years/reopen/{id}', 'FinancialYearController@reopen', $permAny(['fy.reopen', 'settings.manage']));
+Router::get('/settings/financial-years/audit', 'FinancialYearController@auditLog', $permAny(['fy.view_audit', 'fy.view', 'settings.manage']));
+
 Router::get('/settings/opening-stock', 'SettingsController@openingStock', $perm('items.adjust_stock'));
-Router::get('/settings/opening-stock/create', 'SettingsController@openingStockCreate', $perm('items.adjust_stock'));
-Router::post('/settings/opening-stock/store', 'SettingsController@saveOpeningStock', $perm('items.adjust_stock'));
-Router::post('/settings/opening-stock', 'SettingsController@saveOpeningStock', $perm('items.adjust_stock'));
+Router::get('/settings/opening-stock/create', 'SettingsController@openingStockCreate', $permWrite('items.adjust_stock'));
+Router::post('/settings/opening-stock/store', 'SettingsController@saveOpeningStock', $permWrite('items.adjust_stock'));
+Router::post('/settings/opening-stock', 'SettingsController@saveOpeningStock', $permWrite('items.adjust_stock'));
 Router::get('/settings/opening-stock/view/{id}', 'SettingsController@openingStockView', $perm('items.adjust_stock'));
-Router::get('/settings/opening-stock/edit/{id}', 'SettingsController@openingStockEdit', $perm('items.adjust_stock'));
-Router::post('/settings/opening-stock/update/{id}', 'SettingsController@openingStockUpdate', $perm('items.adjust_stock'));
-Router::post('/settings/opening-stock/delete/{id}', 'SettingsController@openingStockDelete', $perm('items.adjust_stock'));
-Router::get('/settings/opening-stock/delete/{id}', 'SettingsController@openingStockDelete', $perm('items.adjust_stock'));
+Router::get('/settings/opening-stock/edit/{id}', 'SettingsController@openingStockEdit', $permWrite('items.adjust_stock'));
+Router::post('/settings/opening-stock/update/{id}', 'SettingsController@openingStockUpdate', $permWrite('items.adjust_stock'));
+Router::post('/settings/opening-stock/delete/{id}', 'SettingsController@openingStockDelete', $permWrite('items.adjust_stock'));
+Router::get('/settings/opening-stock/delete/{id}', 'SettingsController@openingStockDelete', $permWrite('items.adjust_stock'));
 Router::get('/settings/company', 'SettingsController@company', $perm('settings.manage'));
 Router::post('/settings/company/update', 'SettingsController@updateCompany', $perm('settings.manage'));
 Router::post('/settings/company/gst-transition', 'SettingsController@recordGstTransition', $perm('settings.manage'));

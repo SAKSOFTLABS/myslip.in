@@ -131,6 +131,10 @@ class AccountingReportService
         $fys = $this->getFinancialYears($companyId);
         $selectedFy = null;
 
+        if ((!$fyId || $fyId <= 0) && \App\Core\Session::getFinancialYearId()) {
+            $fyId = (int)\App\Core\Session::getFinancialYearId();
+        }
+
         if ($fyId && $fyId > 0) {
             foreach ($fys as $fy) {
                 if ((int)$fy['id'] === $fyId) {
@@ -343,11 +347,16 @@ class AccountingReportService
             ? $this->getBankAccounts($companyId)
             : $this->getCashAccounts($companyId);
 
-        $fromDate = parseDateToDb($filters['from_date'] ?? null) ?: date('Y-m-01');
-        $toDate = parseDateToDb($filters['to_date'] ?? null) ?: date('Y-m-t');
-        if ($fromDate > $toDate) {
-            [$fromDate, $toDate] = [$toDate, $fromDate];
-        }
+        $period = $this->resolvePeriod(
+            $companyId,
+            isset($filters['financial_year_id']) ? (int)$filters['financial_year_id'] : null,
+            $filters['from_date'] ?? null,
+            $filters['to_date'] ?? null,
+            true
+        );
+        $activeFyId = (int)$period['financial_year_id'];
+        $fromDate = $period['from_date'];
+        $toDate = $period['to_date'];
 
         $selectedAccountId = (int)($filters['account_id'] ?? 0);
         $search = trim((string)($filters['search'] ?? ''));
@@ -409,19 +418,31 @@ class AccountingReportService
         }
         $inSql = implode(', ', $inPlaceholders);
 
-        // 1. Base Opening Balance from accounts master
+        // 1. Base Opening Balance: use Active FY Opening Snapshot if present, else master accounts.opening_balance
+        $snapOpenMap = $activeFyId > 0 ? FyOpeningSnapshotService::getAccountOpeningMap($companyId, $activeFyId) : null;
+        $hasSnap = ($snapOpenMap !== null);
         $baseOpening = 0.00;
         foreach ($targetAccounts as $acc) {
-            $ob = (float)$acc['opening_balance'];
-            $baseOpening += (($acc['balance_type'] ?? 'DR') === 'DR') ? $ob : -$ob;
+            $aid = (int)$acc['id'];
+            if ($hasSnap) {
+                $baseOpening += (float)($snapOpenMap[$aid] ?? 0.0);
+            } else {
+                $ob = (float)$acc['opening_balance'];
+                $baseOpening += (($acc['balance_type'] ?? 'DR') === 'DR') ? $ob : -$ob;
+            }
         }
 
-        // 2. Movements strictly BEFORE fromDate
+        // 2. Movements strictly BEFORE fromDate (isolated to active FY when snapshot/FY is active)
         $preParams = array_merge(['comp_id' => $companyId, 'st' => $fromDate], $inParams);
+        $preFySql = '';
+        if ($activeFyId > 0) {
+            $preFySql = " AND `financial_year_id` = :fy_id AND `voucher_type` != 'fy_closing'";
+            $preParams['fy_id'] = $activeFyId;
+        }
         $preRow = $this->db->fetchOne(
             "SELECT COALESCE(SUM(debit), 0) as pre_dr, COALESCE(SUM(credit), 0) as pre_cr
              FROM `ledger_entries`
-             WHERE `company_id` = :comp_id
+             WHERE `company_id` = :comp_id{$preFySql}
                AND `account_id` IN ({$inSql})
                AND `voucher_date` < :st
                AND `is_cancelled` = 0",
@@ -429,13 +450,18 @@ class AccountingReportService
         );
         $openingBalance = round($baseOpening + ((float)($preRow['pre_dr'] ?? 0) - (float)($preRow['pre_cr'] ?? 0)), 2);
 
-        // 3. Period transactions chronologically (necessary to compute exact running balance)
+        // 3. Period transactions chronologically (strictly isolated to active Financial Year)
         $periodParams = array_merge(['comp_id' => $companyId, 'st' => $fromDate, 'en' => $toDate], $inParams);
+        $perFySql = '';
+        if ($activeFyId > 0) {
+            $perFySql = " AND le.financial_year_id = :fy_id AND le.voucher_type != 'fy_closing'";
+            $periodParams['fy_id'] = $activeFyId;
+        }
         $allEntries = $this->db->fetchAll(
             "SELECT le.*, a.account_name
              FROM `ledger_entries` le
              JOIN `accounts` a ON le.account_id = a.id
-             WHERE le.company_id = :comp_id
+             WHERE le.company_id = :comp_id{$perFySql}
                AND le.account_id IN ({$inSql})
                AND le.voucher_date BETWEEN :st AND :en
                AND le.is_cancelled = 0
@@ -514,11 +540,16 @@ class AccountingReportService
     {
         AccountingEngine::syncPartialCreditLedgerEntries($companyId);
 
-        $fromDate = parseDateToDb($filters['from_date'] ?? null) ?: date('Y-m-01');
-        $toDate = parseDateToDb($filters['to_date'] ?? null) ?: date('Y-m-t');
-        if ($fromDate > $toDate) {
-            [$fromDate, $toDate] = [$toDate, $fromDate];
-        }
+        $period = $this->resolvePeriod(
+            $companyId,
+            isset($filters['financial_year_id']) ? (int)$filters['financial_year_id'] : null,
+            $filters['from_date'] ?? null,
+            $filters['to_date'] ?? null,
+            true
+        );
+        $activeFyId = (int)$period['financial_year_id'];
+        $fromDate = $period['from_date'];
+        $toDate = $period['to_date'];
 
         $voucherType = trim((string)($filters['voucher_type'] ?? 'all'));
         $accountId = (int)($filters['account_id'] ?? 0);
@@ -531,9 +562,16 @@ class AccountingReportService
         }
         $exportAll = !empty($filters['export_all']);
 
-        $allowedTypes = ['sale', 'purchase', 'sales_return', 'purchase_return', 'receipt', 'payment', 'journal', 'opening'];
+        $allowedTypes = ['sale', 'purchase', 'sales_return', 'purchase_return', 'receipt', 'payment', 'journal', 'opening', 'fy_closing'];
         $where = "le.company_id = :comp_id AND le.is_cancelled = 0 AND le.voucher_date BETWEEN :st AND :en";
         $params = ['comp_id' => $companyId, 'st' => $fromDate, 'en' => $toDate];
+        if ($activeFyId > 0) {
+            $where .= " AND le.financial_year_id = :fy_id";
+            $params['fy_id'] = $activeFyId;
+        }
+        if ($voucherType === 'all' || $voucherType === '') {
+            $where .= " AND le.voucher_type != 'fy_closing'";
+        }
 
         if ($voucherType !== '' && $voucherType !== 'all' && in_array($voucherType, $allowedTypes, true)) {
             $where .= " AND le.voucher_type = :vtype";
@@ -695,28 +733,49 @@ class AccountingReportService
         }
 
         // Opening balance before fromDate (signed: positive = DR, negative = CR)
-        $baseOpening = (($selectedAccount['balance_type'] ?? 'DR') === 'DR')
-            ? (float)$selectedAccount['opening_balance']
-            : -(float)$selectedAccount['opening_balance'];
+        // Anchored on active FY Opening Snapshot when present; nominal accounts always open at 0.00 in a new FY.
+        $activeFyId = (int)$period['financial_year_id'];
+        $snapOpenMap = $activeFyId > 0 ? FyOpeningSnapshotService::getAccountOpeningMap($companyId, $activeFyId) : null;
+        $isNominalAcc = in_array((string)($selectedAccount['category'] ?? ''), ['income', 'expenses'], true);
 
+        if ($snapOpenMap !== null) {
+            $baseOpening = $isNominalAcc ? 0.00 : (float)($snapOpenMap[$accountId] ?? 0.00);
+        } else {
+            $baseOpening = (($selectedAccount['balance_type'] ?? 'DR') === 'DR')
+                ? (float)$selectedAccount['opening_balance']
+                : -(float)$selectedAccount['opening_balance'];
+        }
+
+        $preParams = ['comp_id' => $companyId, 'acc_id' => $accountId, 'st' => $fromDate];
+        $fyFilterLe = '';
+        if ($activeFyId > 0) {
+            $fyFilterLe = " AND `financial_year_id` = :fy_id AND `voucher_type` != 'fy_closing'";
+            $preParams['fy_id'] = $activeFyId;
+        }
         $preRow = $this->db->fetchOne(
             "SELECT COALESCE(SUM(debit), 0) as pre_dr, COALESCE(SUM(credit), 0) as pre_cr
              FROM `ledger_entries`
-             WHERE `company_id` = :comp_id AND `account_id` = :acc_id AND `voucher_date` < :st AND `is_cancelled` = 0",
-            ['comp_id' => $companyId, 'acc_id' => $accountId, 'st' => $fromDate]
+             WHERE `company_id` = :comp_id{$fyFilterLe} AND `account_id` = :acc_id AND `voucher_date` < :st AND `is_cancelled` = 0",
+            $preParams
         );
         $openingBalance = round($baseOpening + ((float)($preRow['pre_dr'] ?? 0) - (float)($preRow['pre_cr'] ?? 0)), 2);
 
+        $perParams = ['comp_id' => $companyId, 'acc_id' => $accountId, 'st' => $fromDate, 'en' => $toDate];
+        $leFySql = '';
+        if ($activeFyId > 0) {
+            $leFySql = " AND le.financial_year_id = :fy_id AND le.voucher_type != 'fy_closing'";
+            $perParams['fy_id'] = $activeFyId;
+        }
         $allEntries = $this->db->fetchAll(
             "SELECT le.*, a.account_name
              FROM `ledger_entries` le
              JOIN `accounts` a ON le.account_id = a.id
-             WHERE le.company_id = :comp_id
+             WHERE le.company_id = :comp_id{$leFySql}
                AND le.account_id = :acc_id
                AND le.voucher_date BETWEEN :st AND :en
                AND le.is_cancelled = 0
              ORDER BY le.voucher_date ASC, le.id ASC",
-            ['comp_id' => $companyId, 'acc_id' => $accountId, 'st' => $fromDate, 'en' => $toDate]
+            $perParams
         );
 
         $allEntries = $this->attachContraParticulars($companyId, $allEntries, [$accountId]);
@@ -783,9 +842,15 @@ class AccountingReportService
     // 5. PROFIT & LOSS ACCOUNT (Trading & P&L Statement with Prior Period Compare)
     // =========================================================================
 
-    private function computeProfitAndLossCore(int $companyId, string $fromDate, string $toDate, bool $includeInventory = true): array
+    private function computeProfitAndLossCore(int $companyId, string $fromDate, string $toDate, bool $includeInventory = true, ?int $fyId = null): array
     {
-        // Query all Income & Expense accounts with their actual ledger movements in [fromDate, toDate]
+        // Query all Income & Expense accounts with their actual ledger movements in [fromDate, toDate] (excluding fy_closing)
+        $plParams = ['comp_id1' => $companyId, 'comp_id2' => $companyId, 'st' => $fromDate, 'en' => $toDate];
+        $fyCond = " AND le.voucher_type != 'fy_closing'";
+        if ($fyId && $fyId > 0) {
+            $fyCond .= " AND le.financial_year_id = :fy_id";
+            $plParams['fy_id'] = $fyId;
+        }
         $rows = $this->db->fetchAll(
             "SELECT a.id, a.account_name, a.group_id, ag.name as group_name, ag.category,
                     COALESCE(SUM(le.debit), 0) as total_debit,
@@ -796,13 +861,13 @@ class AccountingReportService
                 ON le.account_id = a.id
                AND le.company_id = :comp_id1
                AND le.voucher_date BETWEEN :st AND :en
-               AND le.is_cancelled = 0
+               AND le.is_cancelled = 0{$fyCond}
              WHERE a.company_id = :comp_id2
                AND a.is_deleted = 0
                AND ag.category IN ('income', 'expenses')
              GROUP BY a.id, a.account_name, a.group_id, ag.name, ag.category
              ORDER BY a.group_id ASC, a.account_name ASC",
-            ['comp_id1' => $companyId, 'comp_id2' => $companyId, 'st' => $fromDate, 'en' => $toDate]
+            $plParams
         );
 
         $directIncomes = [];      // Group 13 (Sales Accounts), Group 14 (Direct Income)
@@ -864,29 +929,40 @@ class AccountingReportService
             }
         }
 
-        // Periodic Inventory Stock Valuation (Opening Stock as of day before period start + opening entries on start date; Closing Stock as of period end)
+        // Periodic Inventory Stock Valuation (Snapshot-anchored for carried-forward FYs!)
         $openingStock = 0.00;
         $closingStock = 0.00;
         if ($includeInventory) {
-            $dayBefore = date('Y-m-d', strtotime($fromDate . ' -1 day'));
-            // Stock carried from before period + explicit opening stock recorded inside this period
-            $stockBeforePeriod = $this->getStockValuationAsOf($companyId, $dayBefore);
-            $openingEntriesInPeriod = round((float)$this->db->fetchValue(
-                "SELECT COALESCE(SUM(
-                    CASE WHEN sm.total_value > 0 THEN sm.total_value
-                         ELSE ROUND(sm.qty_in * COALESCE(NULLIF(sm.rate, 0), NULLIF(i.purchase_rate, 0), 0), 2)
-                    END
-                 ), 0)
-                 FROM `stock_movements` sm
-                 JOIN `items` i ON sm.item_id = i.id AND i.is_deleted = 0
-                 WHERE sm.company_id = :comp_id
-                   AND sm.transaction_type = 'opening'
-                   AND sm.is_cancelled = 0
-                   AND sm.transaction_date BETWEEN :st AND :en",
-                ['comp_id' => $companyId, 'st' => $fromDate, 'en' => $toDate]
-            ), 2);
-            $openingStock = round($stockBeforePeriod + $openingEntriesInPeriod, 2);
-            $closingStock = $this->getStockValuationAsOf($companyId, $toDate);
+            $snapId = ($fyId && $fyId > 0) ? StockEngine::getActiveOpeningSnapshotId($companyId, $fyId) : null;
+            if ($fyId && $fyId > 0 && $snapId !== null) {
+                $openingStock = round((float)$this->db->fetchValue(
+                    "SELECT COALESCE(SUM(`opening_value`), 0) FROM `fy_opening_stock_batches`
+                     WHERE `company_id` = :cid AND `snapshot_id` = :sid AND `opening_qty` > 0",
+                    ['cid' => $companyId, 'sid' => $snapId]
+                ), 2);
+                $closingStock = StockEngine::getTotalStockAssetValue($companyId, $fyId, $toDate);
+            } else {
+                $dayBefore = date('Y-m-d', strtotime($fromDate . ' -1 day'));
+                $stockBeforePeriod = $this->getStockValuationAsOf($companyId, $dayBefore);
+                $openingEntriesInPeriod = round((float)$this->db->fetchValue(
+                    "SELECT COALESCE(SUM(
+                        CASE WHEN sm.total_value > 0 THEN sm.total_value
+                             ELSE ROUND(sm.qty_in * COALESCE(NULLIF(sm.rate, 0), NULLIF(i.purchase_rate, 0), 0), 2)
+                        END
+                     ), 0)
+                     FROM `stock_movements` sm
+                     JOIN `items` i ON sm.item_id = i.id AND i.is_deleted = 0
+                     WHERE sm.company_id = :comp_id
+                       AND sm.transaction_type = 'opening'
+                       AND sm.is_cancelled = 0
+                       AND sm.transaction_date BETWEEN :st AND :en",
+                    ['comp_id' => $companyId, 'st' => $fromDate, 'en' => $toDate]
+                ), 2);
+                $openingStock = round($stockBeforePeriod + $openingEntriesInPeriod, 2);
+                $closingStock = ($fyId && $fyId > 0)
+                    ? StockEngine::getTotalStockAssetValue($companyId, $fyId, $toDate)
+                    : $this->getStockValuationAsOf($companyId, $toDate);
+            }
         }
 
         // Trading Account: Gross Profit = (Direct Income + Closing Stock) - (Opening Stock + Direct Expenses)
@@ -933,13 +1009,15 @@ class AccountingReportService
         $includeInventory = !isset($filters['include_inventory']) || (string)$filters['include_inventory'] !== '0';
         $comparePrev = !empty($filters['compare_prev']);
 
-        $current = $this->computeProfitAndLossCore($companyId, $fromDate, $toDate, $includeInventory);
+        $activeFyId = (int)$period['financial_year_id'];
+        $current = $this->computeProfitAndLossCore($companyId, $fromDate, $toDate, $includeInventory, $activeFyId > 0 ? $activeFyId : null);
 
         $prev = null;
         $prevFrom = date('Y-m-d', strtotime($fromDate . ' -1 year'));
         $prevTo = date('Y-m-d', strtotime($toDate . ' -1 year'));
         if ($comparePrev) {
-            $prev = $this->computeProfitAndLossCore($companyId, $prevFrom, $prevTo, $includeInventory);
+            $prevFyId = !empty($period['selected_fy']['previous_fy_id']) ? (int)$period['selected_fy']['previous_fy_id'] : null;
+            $prev = $this->computeProfitAndLossCore($companyId, $prevFrom, $prevTo, $includeInventory, $prevFyId);
         }
 
         return [
@@ -972,6 +1050,10 @@ class AccountingReportService
             true
         );
 
+        $activeFyId = (int)$period['financial_year_id'];
+        $snapOpenMap = $activeFyId > 0 ? FyOpeningSnapshotService::getAccountOpeningMap($companyId, $activeFyId) : null;
+        $hasSnap = ($snapOpenMap !== null);
+
         $fromDate = $period['from_date'];
         $toDate = $period['to_date'];
         $showZero = !empty($filters['show_zero']);
@@ -987,6 +1069,14 @@ class AccountingReportService
             'per_en' => $toDate,
             'comp_id_a' => $companyId,
         ];
+        $preFyFilter = " AND voucher_type != 'fy_closing'";
+        $perFyFilter = " AND voucher_type != 'fy_closing'";
+        if ($activeFyId > 0) {
+            $preFyFilter .= " AND financial_year_id = :fy_id_pre";
+            $perFyFilter .= " AND financial_year_id = :fy_id_per";
+            $params['fy_id_pre'] = $activeFyId;
+            $params['fy_id_per'] = $activeFyId;
+        }
         if ($groupFilter > 0) {
             $where .= " AND a.group_id = :gid";
             $params['gid'] = $groupFilter;
@@ -1009,13 +1099,13 @@ class AccountingReportService
                 LEFT JOIN (
                     SELECT account_id, SUM(debit) as pre_debit, SUM(credit) as pre_credit
                     FROM `ledger_entries`
-                    WHERE company_id = :comp_id_pre AND is_cancelled = 0 AND voucher_date < :pre_dt
+                    WHERE company_id = :comp_id_pre AND is_cancelled = 0 AND voucher_date < :pre_dt{$preFyFilter}
                     GROUP BY account_id
                 ) pre ON pre.account_id = a.id
                 LEFT JOIN (
                     SELECT account_id, SUM(debit) as period_debit, SUM(credit) as period_credit
                     FROM `ledger_entries`
-                    WHERE company_id = :comp_id_per AND is_cancelled = 0 AND voucher_date BETWEEN :per_st AND :per_en
+                    WHERE company_id = :comp_id_per AND is_cancelled = 0 AND voucher_date BETWEEN :per_st AND :per_en{$perFyFilter}
                     GROUP BY account_id
                 ) per ON per.account_id = a.id
                 WHERE {$where}
@@ -1035,9 +1125,15 @@ class AccountingReportService
         ];
 
         foreach ($rawAccounts as $a) {
-            $baseOpen = (($a['balance_type'] ?? 'DR') === 'DR')
-                ? (float)$a['opening_balance']
-                : -(float)$a['opening_balance'];
+            $aid = (int)$a['id'];
+            $isNom = in_array((string)$a['category'], ['income', 'expenses'], true);
+            if ($hasSnap) {
+                $baseOpen = $isNom ? 0.00 : (float)($snapOpenMap[$aid] ?? 0.00);
+            } else {
+                $baseOpen = (($a['balance_type'] ?? 'DR') === 'DR')
+                    ? (float)$a['opening_balance']
+                    : -(float)$a['opening_balance'];
+            }
             $openingNet = round($baseOpen + ((float)$a['pre_debit'] - (float)$a['pre_credit']), 2);
             $openingDr = $openingNet > 0 ? $openingNet : 0.00;
             $openingCr = $openingNet < 0 ? abs($openingNet) : 0.00;
@@ -1125,9 +1221,20 @@ class AccountingReportService
     // 7. BALANCE SHEET (Statement of Financial Position As-On Date)
     // =========================================================================
 
-    private function computeBalanceSheetCore(int $companyId, string $fyStart, string $asOnDate, bool $includeInventory = true): array
+    private function computeBalanceSheetCore(int $companyId, string $fyStart, string $asOnDate, bool $includeInventory = true, ?int $fyId = null): array
     {
-        // All accounts with cumulative balance up to asOnDate
+        $snapOpenMap = ($fyId && $fyId > 0) ? FyOpeningSnapshotService::getAccountOpeningMap($companyId, $fyId) : null;
+        $hasSnap = ($snapOpenMap !== null);
+
+        $bsParams = ['comp_id1' => $companyId, 'comp_id2' => $companyId, 'as_on' => $asOnDate];
+        $leScope = " AND le.voucher_type != 'fy_closing'";
+        if ($hasSnap && $fyId) {
+            // Snapshot-anchored mode: only sum movements inside this FY up to asOnDate (zero cross-year double counting!)
+            $leScope .= " AND le.financial_year_id = :fy_id";
+            $bsParams['fy_id'] = $fyId;
+        }
+
+        // All accounts with balance up to asOnDate
         $rows = $this->db->fetchAll(
             "SELECT a.id, a.account_name, a.group_id, ag.name as group_name, ag.category,
                     a.opening_balance, a.balance_type,
@@ -1139,12 +1246,12 @@ class AccountingReportService
                 ON le.account_id = a.id
                AND le.company_id = :comp_id1
                AND le.voucher_date <= :as_on
-               AND le.is_cancelled = 0
+               AND le.is_cancelled = 0{$leScope}
              WHERE a.company_id = :comp_id2
                AND a.is_deleted = 0
              GROUP BY a.id, a.account_name, a.group_id, ag.name, ag.category, a.opening_balance, a.balance_type
              ORDER BY ag.id ASC, a.account_name ASC",
-            ['comp_id1' => $companyId, 'comp_id2' => $companyId, 'as_on' => $asOnDate]
+            $bsParams
         );
 
         $assetGroups = [];
@@ -1152,41 +1259,47 @@ class AccountingReportService
         $totalAssets = 0.00;
         $totalLiabilitiesEquity = 0.00;
 
-        // Track income & expense balances cumulatively up to asOnDate (separated into prior periods vs current FY)
-        $currentFyIncomeMinusExpense = 0.00;
+        // Track prior periods retained profit ONLY in legacy (non-snapshot) mode;
+        // in snapshot-anchored mode, prior profits are already cleanly carried inside Retained Earnings / Capital opening balance!
         $priorPeriodsRetained = 0.00;
+        if (!$hasSnap) {
+            $priorPlRow = $this->db->fetchOne(
+                "SELECT COALESCE(SUM(CASE WHEN ag.category = 'income' THEN (le.credit - le.debit) ELSE 0 END), 0)
+                      - COALESCE(SUM(CASE WHEN ag.category = 'expenses' THEN (le.debit - le.credit) ELSE 0 END), 0) as net_prior
+                 FROM `ledger_entries` le
+                 JOIN `accounts` a ON le.account_id = a.id AND a.is_deleted = 0
+                 JOIN `account_groups` ag ON a.group_id = ag.id
+                 WHERE le.company_id = :comp_id
+                   AND le.is_cancelled = 0
+                   AND le.voucher_type != 'fy_closing'
+                   AND le.voucher_date < :fy_start
+                   AND ag.category IN ('income', 'expenses')",
+                ['comp_id' => $companyId, 'fy_start' => $fyStart]
+            );
+            $priorPeriodsRetained = round((float)($priorPlRow['net_prior'] ?? 0), 2);
 
-        // Query prior-period P&L (strictly before fyStart) and current-FY P&L (fyStart .. asOnDate)
-        $priorPlRow = $this->db->fetchOne(
-            "SELECT COALESCE(SUM(CASE WHEN ag.category = 'income' THEN (le.credit - le.debit) ELSE 0 END), 0)
-                  - COALESCE(SUM(CASE WHEN ag.category = 'expenses' THEN (le.debit - le.credit) ELSE 0 END), 0) as net_prior
-             FROM `ledger_entries` le
-             JOIN `accounts` a ON le.account_id = a.id AND a.is_deleted = 0
-             JOIN `account_groups` ag ON a.group_id = ag.id
-             WHERE le.company_id = :comp_id
-               AND le.is_cancelled = 0
-               AND le.voucher_date < :fy_start
-               AND ag.category IN ('income', 'expenses')",
-            ['comp_id' => $companyId, 'fy_start' => $fyStart]
-        );
-        $priorPeriodsRetained = round((float)($priorPlRow['net_prior'] ?? 0), 2);
-
-        // Also include any opening_balance set directly on income/expense accounts into retained earnings
-        foreach ($rows as $r) {
-            if ($r['category'] === 'income' || $r['category'] === 'expenses') {
-                $ob = (float)$r['opening_balance'];
-                if ($ob != 0.0) {
-                    $signedCr = (($r['balance_type'] ?? 'DR') === 'CR') ? $ob : -$ob;
-                    $priorPeriodsRetained = round($priorPeriodsRetained + $signedCr, 2);
+            foreach ($rows as $r) {
+                if ($r['category'] === 'income' || $r['category'] === 'expenses') {
+                    $ob = (float)$r['opening_balance'];
+                    if ($ob != 0.0) {
+                        $signedCr = (($r['balance_type'] ?? 'DR') === 'CR') ? $ob : -$ob;
+                        $priorPeriodsRetained = round($priorPeriodsRetained + $signedCr, 2);
+                    }
                 }
             }
         }
 
         // Current period P&L (aligned identically with Profit & Loss Account!)
-        $plCurrent = $this->computeProfitAndLossCore($companyId, $fyStart, $asOnDate, $includeInventory);
+        $plCurrent = $this->computeProfitAndLossCore($companyId, $fyStart, $asOnDate, $includeInventory, $fyId);
         $currentPeriodNetProfit = $plCurrent['net_profit'];
         $closingStockValue = $includeInventory ? $plCurrent['closing_stock'] : 0.00;
-        $openingStockReserve = $includeInventory ? $this->getUnpostedOpeningStockValue($companyId, $asOnDate) : 0.00;
+        // In snapshot-anchored FYs, opening stock is part of the carried-forward Inventory Opening Reserve equal to snapshot opening stock
+        $openingStockReserve = 0.00;
+        if ($includeInventory) {
+            $openingStockReserve = $hasSnap
+                ? $plCurrent['opening_stock']
+                : $this->getUnpostedOpeningStockValue($companyId, $asOnDate);
+        }
 
         foreach ($rows as $r) {
             $cat = (string)$r['category'];
@@ -1194,9 +1307,14 @@ class AccountingReportService
                 continue; // Handled via Retained Earnings & Current Period Profit/Loss
             }
 
-            $baseOpen = (($r['balance_type'] ?? 'DR') === 'DR')
-                ? (float)$r['opening_balance']
-                : -(float)$r['opening_balance'];
+            $aid = (int)$r['id'];
+            if ($hasSnap) {
+                $baseOpen = (float)($snapOpenMap[$aid] ?? 0.00);
+            } else {
+                $baseOpen = (($r['balance_type'] ?? 'DR') === 'DR')
+                    ? (float)$r['opening_balance']
+                    : -(float)$r['opening_balance'];
+            }
             // Signed DR balance: positive = DR, negative = CR
             $netDr = round($baseOpen + ((float)$r['total_debit'] - (float)$r['total_credit']), 2);
             if (abs($netDr) < 0.005) {
@@ -1353,13 +1471,15 @@ class AccountingReportService
         $includeInventory = !isset($filters['include_inventory']) || (string)$filters['include_inventory'] !== '0';
         $comparePrev = !empty($filters['compare_prev']);
 
-        $current = $this->computeBalanceSheetCore($companyId, $fyStart, $asOnDate, $includeInventory);
+        $activeFyId = (int)$period['financial_year_id'];
+        $current = $this->computeBalanceSheetCore($companyId, $fyStart, $asOnDate, $includeInventory, $activeFyId > 0 ? $activeFyId : null);
 
         $prev = null;
         $prevFyStart = date('Y-m-d', strtotime($fyStart . ' -1 year'));
         $prevAsOn = date('Y-m-d', strtotime($asOnDate . ' -1 year'));
         if ($comparePrev) {
-            $prev = $this->computeBalanceSheetCore($companyId, $prevFyStart, $prevAsOn, $includeInventory);
+            $prevFyId = !empty($period['selected_fy']['previous_fy_id']) ? (int)$period['selected_fy']['previous_fy_id'] : null;
+            $prev = $this->computeBalanceSheetCore($companyId, $prevFyStart, $prevAsOn, $includeInventory, $prevFyId);
         }
 
         return [

@@ -11,12 +11,18 @@ class Purchase extends Model
     public function getPurchaseList(array $filters = []): array
     {
         $companyId = $this->getCompanyId();
+        $fyId = isset($filters['financial_year_id']) ? (int)$filters['financial_year_id'] : (int)(\App\Core\Session::getFinancialYearId() ?? 0);
         $sql = "SELECT p.*, v.mobile as vendor_phone
                 FROM `purchases` p
                 LEFT JOIN `vendors` v ON p.vendor_id = v.id
                 WHERE p.company_id = :comp_id";
         
         $params = ['comp_id' => $companyId];
+
+        if ($fyId > 0 && empty($filters['all_financial_years'])) {
+            $sql .= " AND p.financial_year_id = :fy_id";
+            $params['fy_id'] = $fyId;
+        }
 
         if (!empty($filters['start_date'])) {
             $sql .= " AND p.purchase_date >= :start_date";

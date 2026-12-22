@@ -1,6 +1,12 @@
 <?php
 $companyName = \App\Core\Session::get('company_name', 'My Company');
+$companyId = (int)(\App\Core\Session::getCompanyId() ?? 0);
+$fyId = (int)(\App\Core\Session::getFinancialYearId() ?? 0);
 $fyName = \App\Core\Session::get('financial_year_name', '2026-2027');
+$fyStatus = \App\Core\Session::getFinancialYearStatus();
+$fyOpeningStatus = \App\Core\Session::getFinancialYearOpeningStatus();
+$fyIsClosed = \App\Core\Session::isFinancialYearClosed();
+$allowedFys = $companyId > 0 ? \App\Services\FinancialYearService::getAllowedFinancialYears($companyId) : [];
 $userName = \App\Core\Session::get('user_name', 'User');
 $userEmail = \App\Core\Session::get('user_email', '');
 $gstEnabled = \App\Core\Session::get('gst_enabled', true);
@@ -32,9 +38,72 @@ $gstEnabled = \App\Core\Session::get('gst_enabled', true);
                 </ul>
             </div>
 
-            <span class="badge bg-secondary-subtle text-secondary border d-none d-md-inline-block">
-                <i class="bi bi-calendar3 me-1"></i> FY: <?= e($fyName) ?>
-            </span>
+            <?php
+            $fyBtnClass = 'btn-outline-secondary';
+            $fyIcon = 'bi-calendar3';
+            if ($fyIsClosed) {
+                $fyBtnClass = 'btn-outline-dark bg-dark-subtle';
+                $fyIcon = 'bi-lock-fill text-dark';
+            } elseif ($fyStatus === 'reopened') {
+                $fyBtnClass = 'btn-outline-warning text-dark';
+                $fyIcon = 'bi-unlock-fill text-warning';
+            } elseif ($fyOpeningStatus === 'reconciliation_required') {
+                $fyBtnClass = 'btn-outline-warning text-dark';
+                $fyIcon = 'bi-exclamation-triangle-fill text-warning';
+            } elseif ($fyStatus === 'provisional_open') {
+                $fyBtnClass = 'btn-outline-info text-dark';
+                $fyIcon = 'bi-calendar2-check text-info';
+            }
+            ?>
+            <div class="dropdown d-none d-md-inline-block">
+                <button class="btn btn-sm <?= $fyBtnClass ?> dropdown-toggle fw-semibold d-flex align-items-center gap-1" type="button" data-bs-toggle="dropdown" title="Switch Financial Year">
+                    <i class="bi <?= $fyIcon ?>"></i>
+                    <span>FY: <?= e($fyName) ?></span>
+                    <?php if ($fyIsClosed): ?>
+                        <span class="badge bg-dark text-white ms-1" style="font-size: 0.65rem;">CLOSED</span>
+                    <?php elseif ($fyStatus === 'reopened'): ?>
+                        <span class="badge bg-warning text-dark ms-1" style="font-size: 0.65rem;">REOPENED</span>
+                    <?php elseif ($fyOpeningStatus === 'reconciliation_required'): ?>
+                        <span class="badge bg-warning text-dark ms-1" style="font-size: 0.65rem;">SYNC</span>
+                    <?php elseif ($fyStatus === 'provisional_open'): ?>
+                        <span class="badge bg-info text-dark ms-1" style="font-size: 0.65rem;">PROVISIONAL</span>
+                    <?php endif; ?>
+                </button>
+                <ul class="dropdown-menu shadow" style="min-width: 265px;">
+                    <li><h6 class="dropdown-header d-flex justify-content-between align-items-center"><span>Select Financial Year</span><span class="text-muted fw-normal">Apr – Mar</span></h6></li>
+                    <?php foreach ($allowedFys as $optFy):
+                        $optId = (int)$optFy['id'];
+                        $optActive = ($optId === $fyId);
+                        $optStatus = (string)($optFy['status'] ?? (!empty($optFy['is_closed']) ? 'closed' : 'active'));
+                        $optOpStatus = (string)($optFy['opening_status'] ?? 'initial');
+                        $optBadge = match (true) {
+                            $optStatus === 'closed' => '<span class="badge bg-secondary" style="font-size:0.65rem;">Closed</span>',
+                            $optStatus === 'reopened' => '<span class="badge bg-warning text-dark" style="font-size:0.65rem;">Reopened</span>',
+                            $optOpStatus === 'reconciliation_required' => '<span class="badge bg-warning text-dark" style="font-size:0.65rem;">Sync Needed</span>',
+                            $optStatus === 'provisional_open' => '<span class="badge bg-info text-dark" style="font-size:0.65rem;">Provisional</span>',
+                            default => '<span class="badge bg-success-subtle text-success border" style="font-size:0.65rem;">Open</span>',
+                        };
+                    ?>
+                    <li>
+                        <a class="dropdown-item d-flex align-items-center justify-content-between gap-2 <?= $optActive ? 'active fw-bold' : '' ?>" href="<?= url('/settings/financial-years/switch/' . $optId) ?>">
+                            <span>
+                                <i class="bi <?= $optActive ? 'bi-check-circle-fill me-1' : 'bi-calendar3 me-1 opacity-50' ?>"></i>
+                                FY <?= e($optFy['fy_name']) ?>
+                            </span>
+                            <?= $optBadge ?>
+                        </a>
+                    </li>
+                    <?php endforeach; ?>
+                    <?php if (can_any(['fy.view', 'fy.close', 'settings.manage'])): ?>
+                    <li><hr class="dropdown-divider"></li>
+                    <li>
+                        <a class="dropdown-item fw-semibold text-primary" href="<?= url('/settings/financial-years') ?>">
+                            <i class="bi bi-calendar2-range me-2"></i> Manage &amp; Close Financial Years
+                        </a>
+                    </li>
+                    <?php endif; ?>
+                </ul>
+            </div>
 
             <?php if ($gstEnabled): ?>
                 <span class="badge bg-success-subtle text-success border d-none d-sm-inline-block">

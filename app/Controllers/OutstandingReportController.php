@@ -45,9 +45,16 @@ class OutstandingReportController extends Controller
                     $toDate = date('Y-m-t', strtotime('last day of last month'));
                     break;
                 case 'current_fy':
-                    $fyStart = ($m >= 4) ? $y : ($y - 1);
-                    $fromDate = "{$fyStart}-04-01";
-                    $toDate = ($fyStart + 1) . "-03-31";
+                    $sessStart = Session::getFinancialYearStart();
+                    $sessEnd = Session::getFinancialYearEnd();
+                    if ($sessStart && $sessEnd) {
+                        $fromDate = $sessStart;
+                        $toDate = $sessEnd;
+                    } else {
+                        $fyStart = ($m >= 4) ? $y : ($y - 1);
+                        $fromDate = "{$fyStart}-04-01";
+                        $toDate = ($fyStart + 1) . "-03-31";
+                    }
                     break;
                 case 'all_time':
                     $fromDate = '';
@@ -59,8 +66,8 @@ class OutstandingReportController extends Controller
                     break;
             }
         } else {
-            $fromDate = parseDateToDb($rawFrom) ?: '';
-            $toDate = parseDateToDb($rawTo) ?: '';
+            $fromDate = parseDateToDb($rawFrom) ?: (Session::getFinancialYearStart() ?: '');
+            $toDate = parseDateToDb($rawTo) ?: (Session::getFinancialYearEnd() ?: '');
         }
 
         // Guard inverted range

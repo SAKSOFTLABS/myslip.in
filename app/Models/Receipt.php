@@ -43,6 +43,7 @@ class Receipt extends Model
     {
         $this->ensureSchema();
         $companyId = $this->getCompanyId();
+        $fyId = isset($filters['financial_year_id']) ? (int)$filters['financial_year_id'] : (int)(\App\Core\Session::getFinancialYearId() ?? 0);
         $sql = "SELECT r.*,
                        c.name as customer_name,
                        src.account_name as source_account_name,
@@ -55,6 +56,11 @@ class Receipt extends Model
                 WHERE r.company_id = :comp_id";
         
         $params = ['comp_id' => $companyId];
+
+        if ($fyId > 0 && empty($filters['all_financial_years'])) {
+            $sql .= " AND r.financial_year_id = :fy_id";
+            $params['fy_id'] = $fyId;
+        }
 
         if (!empty($filters['start_date'])) {
             $sql .= " AND r.receipt_date >= :start_date";

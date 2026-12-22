@@ -48,6 +48,54 @@
             <!-- Flash Messages -->
             <?php \App\Core\View::partial('alerts'); ?>
 
+            <!-- Financial Year Status Banners (Closed Read-Only / Reopened / Reconciliation Needed) -->
+            <?php
+            $bannerFyName = \App\Core\Session::get('financial_year_name', '');
+            $bannerFyClosed = \App\Core\Session::isFinancialYearClosed();
+            $bannerFyStatus = \App\Core\Session::getFinancialYearStatus();
+            $bannerFyOpStatus = \App\Core\Session::getFinancialYearOpeningStatus();
+            ?>
+            <?php if ($bannerFyClosed): ?>
+                <div class="alert alert-secondary border-dark d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3 py-2 shadow-sm" role="alert">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-lock-fill fs-5 text-dark"></i>
+                        <div>
+                            <strong>Historical Financial Year — FY <?= e($bannerFyName) ?> (Closed / Read-Only):</strong>
+                            <span>You can view, print, and export all records from this year, but creating or modifying transactions is locked.</span>
+                        </div>
+                    </div>
+                    <a href="<?= url('/settings/financial-years') ?>" class="btn btn-sm btn-dark fw-semibold">
+                        <i class="bi bi-calendar2-range me-1"></i> Financial Years
+                    </a>
+                </div>
+            <?php elseif ($bannerFyStatus === 'reopened'): ?>
+                <div class="alert alert-warning d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3 py-2 shadow-sm" role="alert">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-unlock-fill fs-5"></i>
+                        <div>
+                            <strong>FY <?= e($bannerFyName) ?> is Reopened for Audit Adjustments:</strong>
+                            <span>Any changes made here will require re-closing and reconciling the next Financial Year's opening balances.</span>
+                        </div>
+                    </div>
+                    <a href="<?= url('/settings/financial-years') ?>" class="btn btn-sm btn-warning fw-semibold">
+                        <i class="bi bi-check2-square me-1"></i> Re-Close &amp; Reconcile
+                    </a>
+                </div>
+            <?php elseif ($bannerFyOpStatus === 'reconciliation_required'): ?>
+                <div class="alert alert-warning border-warning d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3 py-2 shadow-sm" role="alert">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-arrow-repeat fs-5"></i>
+                        <div>
+                            <strong>Opening Balance Sync Recommended (FY <?= e($bannerFyName) ?>):</strong>
+                            <span>Transactions were modified in the previous Financial Year after provisional opening balances were generated.</span>
+                        </div>
+                    </div>
+                    <a href="<?= url('/settings/financial-years') ?>" class="btn btn-sm btn-warning fw-semibold">
+                        <i class="bi bi-arrow-repeat me-1"></i> Review &amp; Sync Openings
+                    </a>
+                </div>
+            <?php endif; ?>
+
             <!-- Subscription Expiry Warning Banner -->
             <?php if (\App\Core\Session::get('is_subscription_expired')): ?>
                 <div class="alert alert-danger d-flex align-items-center justify-content-between mb-4 shadow-sm" role="alert">

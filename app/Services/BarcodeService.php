@@ -1406,6 +1406,7 @@ class BarcodeService
 
     /**
      * Record a per-row purchase barcode mapping in `item_barcodes` so scanning it in Sales resolves the item & batch pricing.
+     * Returns the inserted `item_barcodes.id` (or null if skipped/unavailable).
      */
     public static function recordItemBarcode(
         Database $db,
@@ -1416,18 +1417,21 @@ class BarcodeService
         ?int $purchaseItemId = null,
         ?float $purchaseRate = null,
         ?float $sellingRate = null,
-        ?float $mrp = null
-    ): void {
+        ?float $mrp = null,
+        ?int $financialYearId = null,
+        ?float $initialQty = null
+    ): ?int {
         $bc = trim($barcode);
         if ($companyId <= 0 || $itemId <= 0 || $bc === '') {
-            return;
+            return null;
         }
         try {
             $db->execute(
-                "INSERT INTO `item_barcodes` (`company_id`, `item_id`, `barcode`, `purchase_id`, `purchase_item_id`, `purchase_rate`, `selling_rate`, `mrp`, `created_at`)
-                 VALUES (:cid, :iid, :bc, :pid, :piid, :prate, :srate, :mrp, NOW())",
+                "INSERT INTO `item_barcodes` (`company_id`, `financial_year_id`, `item_id`, `barcode`, `purchase_id`, `purchase_item_id`, `purchase_rate`, `selling_rate`, `mrp`, `initial_qty`, `created_at`)
+                 VALUES (:cid, :fy_id, :iid, :bc, :pid, :piid, :prate, :srate, :mrp, :iqty, NOW())",
                 [
                     'cid' => $companyId,
+                    'fy_id' => $financialYearId,
                     'iid' => $itemId,
                     'bc' => $bc,
                     'pid' => $purchaseId,
@@ -1435,10 +1439,54 @@ class BarcodeService
                     'prate' => $purchaseRate,
                     'srate' => $sellingRate,
                     'mrp' => $mrp,
+                    'iqty' => $initialQty,
                 ]
             );
+            return (int)$db->lastInsertId();
         } catch (\Throwable $e) {
-            error_log('BarcodeService::recordItemBarcode warning: ' . $e->getMessage());
+            // Backward-compatible fallback if FY columns not yet added
+            try {
+                $db->execute(
+                    "INSERT INTO `item_barcodes` (`company_id`, `item_id`, `barcode`, `purchase_id`, `purchase_item_id`, `purchase_rate`, `selling_rate`, `mrp`, `created_at`)
+                     VALUES (:cid, :iid, :bc, :pid, :piid, :prate, :srate, :mrp, NOW())",
+                    [
+                        'cid' => $companyId,
+                        'iid' => $itemId,
+                        'bc' => $bc,
+                        'pid' => $purchaseId,
+                        'piid' => $purchaseItemId,
+                        'prate' => $purchaseRate,
+                        'srate' => $sellingRate,
+                        'mrp' => $mrp,
+                    ]
+                );
+                return (int)$db->lastInsertId();
+            } catch (\Throwable $e2) {
+                error_log('BarcodeService::recordItemBarcode warning: ' . $e2->getMessage());
+                return null;
+            }
+        }
+    }
+
+    /**
+     * Resolve `item_barcodes.id` for a scanned/selected barcode on Sales or Returns (most recent batch).
+     */
+    public static function resolveItemBarcodeId(Database $db, int $companyId, int $itemId, ?string $barcode): ?int
+    {
+        $bc = trim((string)($barcode ?? ''));
+        if ($companyId <= 0 || $itemId <= 0 || $bc === '') {
+            return null;
+        }
+        try {
+            $id = $db->fetchValue(
+                "SELECT `id` FROM `item_barcodes`
+                 WHERE `company_id` = :cid AND `item_id` = :iid AND LOWER(TRIM(`barcode`)) = LOWER(:bc)
+                 ORDER BY `id` DESC LIMIT 1",
+                ['cid' => $companyId, 'iid' => $itemId, 'bc' => $bc]
+            );
+            return $id ? (int)$id : null;
+        } catch (\Throwable $e) {
+            return null;
         }
     }
 

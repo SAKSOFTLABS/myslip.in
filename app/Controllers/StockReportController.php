@@ -282,17 +282,32 @@ class StockReportController extends Controller
         $txType = trim($this->request->input('tx_type', 'all'));
         $search = trim($this->request->input('search', ''));
 
-        // 3. Calculate Opening Balance before $fromDate
+        // 3. Calculate Opening Balance (Snapshot-anchored + in-FY movements before $fromDate)
+        $fyId = (int)(Session::getFinancialYearId() ?? 0);
+        $snapId = $fyId > 0 ? StockEngine::getActiveOpeningSnapshotId($companyId, $fyId) : null;
         $openingBalance = 0.000;
-        if (!empty($fromDate)) {
+        if ($fyId > 0 && $snapId !== null) {
             $openingBalance = (float)$db->fetchValue(
+                "SELECT COALESCE(SUM(`opening_qty`), 0) FROM `fy_opening_stock_batches`
+                 WHERE `company_id` = :comp_id AND `snapshot_id` = :sid AND `item_id` = :item_id",
+                ['comp_id' => $companyId, 'sid' => $snapId, 'item_id' => $itemId]
+            );
+        }
+        if (!empty($fromDate)) {
+            $preParams = ['comp_id' => $companyId, 'item_id' => $itemId, 'from_date' => $fromDate];
+            $fyPreSql = '';
+            if ($fyId > 0) {
+                $fyPreSql = " AND `financial_year_id` = :fy_id";
+                $preParams['fy_id'] = $fyId;
+            }
+            $openingBalance += (float)$db->fetchValue(
                 "SELECT COALESCE(SUM(qty_in - qty_out), 0) 
                  FROM `stock_movements` 
-                 WHERE `company_id` = :comp_id 
+                 WHERE `company_id` = :comp_id{$fyPreSql}
                    AND `item_id` = :item_id 
                    AND `transaction_date` < :from_date 
                    AND `is_cancelled` = 0",
-                ['comp_id' => $companyId, 'item_id' => $itemId, 'from_date' => $fromDate]
+                $preParams
             );
         }
 
@@ -366,6 +381,10 @@ class StockReportController extends Controller
                   AND sm.is_cancelled = 0";
 
         $params = ['comp_id' => $companyId, 'item_id' => $itemId];
+        if ($fyId > 0) {
+            $sql .= " AND sm.financial_year_id = :fy_id";
+            $params['fy_id'] = $fyId;
+        }
 
         if (!empty($fromDate)) {
             $sql .= " AND sm.transaction_date >= :from_date";
@@ -548,6 +567,10 @@ class StockReportController extends Controller
                   AND sm.is_cancelled = 0";
 
         $params = ['comp_id' => $companyId, 'item_id' => $itemId];
+        if ($fyId > 0) {
+            $sql .= " AND sm.financial_year_id = :fy_id";
+            $params['fy_id'] = $fyId;
+        }
 
         if (!empty($fromDate)) {
             $sql .= " AND sm.transaction_date >= :from_date";
@@ -643,31 +666,53 @@ class StockReportController extends Controller
         ?int $page
     ): array {
         $db = Database::getInstance();
+        $fyId = (int)(Session::getFinancialYearId() ?? 0);
+        $snapId = $fyId > 0 ? StockEngine::getActiveOpeningSnapshotId($companyId, $fyId) : null;
         $params = ['comp_id_main' => $companyId];
 
-        // 1. Opening stock expression
-        if (!empty($fromDate)) {
+        // 1. Opening stock expression (Snapshot-anchored for carried-forward FYs!)
+        if ($fyId > 0 && $snapId !== null) {
+            $snapExpr = "(SELECT COALESCE(SUM(osb.opening_qty), 0) FROM `fy_opening_stock_batches` osb WHERE osb.item_id = i.id AND osb.company_id = :comp_id_osb AND osb.snapshot_id = :snap_id_osb)";
+            $params['comp_id_osb'] = $companyId;
+            $params['snap_id_osb'] = $snapId;
+            if (!empty($fromDate)) {
+                $openingExpr = "({$snapExpr} + (SELECT COALESCE(SUM(sm_pre.qty_in - sm_pre.qty_out), 0) FROM `stock_movements` sm_pre WHERE sm_pre.item_id = i.id AND sm_pre.company_id = :comp_id_open AND sm_pre.financial_year_id = :fy_open AND sm_pre.transaction_date < :from_date_open AND sm_pre.is_cancelled = 0))";
+                $params['comp_id_open'] = $companyId;
+                $params['fy_open'] = $fyId;
+                $params['from_date_open'] = $fromDate;
+            } else {
+                $openingExpr = $snapExpr;
+            }
+        } elseif (!empty($fromDate)) {
+            $fyOpenSql = $fyId > 0 ? " AND sm_pre.financial_year_id = :fy_open" : "";
+            if ($fyId > 0) $params['fy_open'] = $fyId;
             $openingExpr = "(SELECT COALESCE(SUM(sm_pre.qty_in - sm_pre.qty_out), 0) 
                              FROM `stock_movements` sm_pre 
                              WHERE sm_pre.item_id = i.id 
-                               AND sm_pre.company_id = :comp_id_open 
+                               AND sm_pre.company_id = :comp_id_open{$fyOpenSql}
                                AND sm_pre.transaction_date < :from_date_open 
                                AND sm_pre.is_cancelled = 0)";
             $params['comp_id_open'] = $companyId;
             $params['from_date_open'] = $fromDate;
         } else {
+            $fyOpenSql = $fyId > 0 ? " AND sm_pre.financial_year_id = :fy_open" : "";
+            if ($fyId > 0) $params['fy_open'] = $fyId;
             $openingExpr = "COALESCE((SELECT SUM(sm_pre.qty_in) 
                                       FROM `stock_movements` sm_pre 
                                       WHERE sm_pre.item_id = i.id 
-                                        AND sm_pre.company_id = :comp_id_open 
+                                        AND sm_pre.company_id = :comp_id_open{$fyOpenSql}
                                         AND sm_pre.transaction_type = 'opening' 
                                         AND sm_pre.is_cancelled = 0), i.opening_stock, 0)";
             $params['comp_id_open'] = $companyId;
         }
 
-        // 2. Stock In expression
+        // 2. Stock In expression (Strictly isolated to active Financial Year)
         $inWhere = "sm_in.item_id = i.id AND sm_in.company_id = :comp_id_in AND sm_in.is_cancelled = 0";
         $params['comp_id_in'] = $companyId;
+        if ($fyId > 0) {
+            $inWhere .= " AND sm_in.financial_year_id = :fy_in";
+            $params['fy_in'] = $fyId;
+        }
         if (!empty($fromDate) && !empty($toDate)) {
             $inWhere .= " AND sm_in.transaction_date >= :from_date_in AND sm_in.transaction_date <= :to_date_in";
             $params['from_date_in'] = $fromDate;
@@ -683,9 +728,13 @@ class StockReportController extends Controller
         }
         $stockInExpr = "(SELECT COALESCE(SUM(sm_in.qty_in), 0) FROM `stock_movements` sm_in WHERE {$inWhere})";
 
-        // 3. Stock Out expression
+        // 3. Stock Out expression (Strictly isolated to active Financial Year)
         $outWhere = "sm_out.item_id = i.id AND sm_out.company_id = :comp_id_out AND sm_out.is_cancelled = 0";
         $params['comp_id_out'] = $companyId;
+        if ($fyId > 0) {
+            $outWhere .= " AND sm_out.financial_year_id = :fy_out";
+            $params['fy_out'] = $fyId;
+        }
         if (!empty($fromDate) && !empty($toDate)) {
             $outWhere .= " AND sm_out.transaction_date >= :from_date_out AND sm_out.transaction_date <= :to_date_out";
             $params['from_date_out'] = $fromDate;

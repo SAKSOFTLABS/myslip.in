@@ -77,6 +77,12 @@ class BackupEngine
         'pre_order_sales_drafts',
         'pre_order_sales_draft_items',
         'pre_order_activities',
+        'fy_opening_snapshots',
+        'fy_opening_balances',
+        'fy_opening_outstandings',
+        'fy_opening_stock_batches',
+        'fy_reconciliation_adjustments',
+        'fy_audit_events',
     ];
 
     /**
@@ -137,6 +143,7 @@ class BackupEngine
             'item_id' => 'items',
         ],
         'item_barcodes' => [
+            'financial_year_id' => 'financial_years',
             'item_id' => 'items',
             'purchase_id' => 'purchases',
             'purchase_item_id' => 'purchase_items',
@@ -167,6 +174,7 @@ class BackupEngine
         ],
         'receipt_allocations' => [
             'receipt_id' => 'receipts',
+            'receipt_fy_id' => 'financial_years',
             'sale_id' => 'sales',
         ],
         'payments' => [
@@ -177,6 +185,7 @@ class BackupEngine
         ],
         'payment_allocations' => [
             'payment_id' => 'payments',
+            'payment_fy_id' => 'financial_years',
             'purchase_id' => 'purchases',
         ],
         'journals' => [
@@ -193,6 +202,7 @@ class BackupEngine
         'stock_movements' => [
             'financial_year_id' => 'financial_years',
             'item_id' => 'items',
+            'item_barcode_id' => 'item_barcodes',
         ],
         'pre_orders' => [
             'financial_year_id' => 'financial_years',
@@ -231,11 +241,45 @@ class BackupEngine
             'pre_order_id' => 'pre_orders',
             'booking_id' => 'pre_order_bookings',
         ],
+        'fy_opening_snapshots' => [
+            'financial_year_id' => 'financial_years',
+            'source_fy_id' => 'financial_years',
+        ],
+        'fy_opening_balances' => [
+            'financial_year_id' => 'financial_years',
+            'snapshot_id' => 'fy_opening_snapshots',
+            'account_id' => 'accounts',
+        ],
+        'fy_opening_outstandings' => [
+            'financial_year_id' => 'financial_years',
+            'snapshot_id' => 'fy_opening_snapshots',
+            'account_id' => 'accounts',
+            'origin_fy_id' => 'financial_years',
+        ],
+        'fy_opening_stock_batches' => [
+            'financial_year_id' => 'financial_years',
+            'snapshot_id' => 'fy_opening_snapshots',
+            'item_id' => 'items',
+            'item_barcode_id' => 'item_barcodes',
+            'origin_fy_id' => 'financial_years',
+            'purchase_id' => 'purchases',
+            'purchase_item_id' => 'purchase_items',
+        ],
+        'fy_reconciliation_adjustments' => [
+            'source_fy_id' => 'financial_years',
+            'target_fy_id' => 'financial_years',
+            'from_snapshot_id' => 'fy_opening_snapshots',
+            'to_snapshot_id' => 'fy_opening_snapshots',
+        ],
+        'fy_audit_events' => [
+            'financial_year_id' => 'financial_years',
+        ],
     ];
 
     private const USER_ACTOR_COLUMNS = [
         'created_by', 'updated_by', 'cancelled_by', 'received_by',
         'allocated_by', 'finalised_by', 'reversed_by', 'actor_id', 'granted_by',
+        'closed_by', 'reopened_by', 'actor_user_id',
     ];
 
     private static array $tableColumnsCache = [];

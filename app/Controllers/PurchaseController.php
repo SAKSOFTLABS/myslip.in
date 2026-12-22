@@ -125,6 +125,13 @@ class PurchaseController extends Controller
         $vendorId = (int)$this->request->input('vendor_id');
         $supplierInvoiceNo = trim($this->request->input('supplier_invoice_number', ''));
         $purchaseDate = parseDateToDb($this->request->input('purchase_date')) ?: date('Y-m-d');
+        try {
+            \App\Services\FinancialYearService::assertWritable((int)$companyId, (int)$fyId, $purchaseDate, 'create a purchase bill');
+        } catch (\Throwable $fyErr) {
+            $this->flash('danger', $fyErr->getMessage());
+            $this->redirect('/purchases/create');
+            return;
+        }
         $dueDate = parseDateToDb($this->request->input('due_date'));
         $paymentMode = strtolower(trim((string)$this->request->input('payment_mode', 'credit')));
         $notes = trim($this->request->input('notes', ''));
@@ -380,8 +387,9 @@ class PurchaseController extends Controller
                     $stmtItem->execute(array_merge(['company_id' => $companyId, 'purchase_id' => $purchaseId], $insertData));
                     $purchaseItemId = $db->lastInsertId();
 
+                    $recordedItemBarcodeId = null;
                     if ($autoRowBarcode && !empty($rowBarcode)) {
-                        BarcodeService::recordItemBarcode(
+                        $recordedItemBarcodeId = BarcodeService::recordItemBarcode(
                             $db,
                             (int)$companyId,
                             (int)$pItem['item_id'],
@@ -390,11 +398,13 @@ class PurchaseController extends Controller
                             (int)$purchaseItemId,
                             (float)$pItem['rate'],
                             $rowSellingRate > 0 ? $rowSellingRate : null,
-                            $rowMrp > 0 ? $rowMrp : null
+                            $rowMrp > 0 ? $rowMrp : null,
+                            (int)$fyId,
+                            (float)$pItem['quantity']
                         );
                     }
 
-                    // Record Inward Stock Movement
+                    // Record Inward Stock Movement (with purchase-batch barcode linkage)
                     // Regular GST: net unit cost excludes recoverable Input GST ITC
                     // Composition GST: non-creditable supplier GST is part of landed inventory cost!
                     $movementCostBase = $isCompositionPurchase ? (float)$pItem['total_amount'] : (float)$pItem['taxable_amount'];
@@ -413,7 +423,9 @@ class PurchaseController extends Controller
                         0.000,
                         $effectiveUnitCost,
                         $movementCostBase,
-                        "Purchase Bill {$purchaseNumber}"
+                        "Purchase Bill {$purchaseNumber}",
+                        $recordedItemBarcodeId,
+                        !empty($rowBarcode) ? (string)$rowBarcode : null
                     );
 
                     // Auto-sync item purchase_rate if not already set in item master
@@ -560,6 +572,13 @@ class PurchaseController extends Controller
             $this->flash('warning', 'Purchase is already cancelled.');
             $this->redirect('/purchases/view/' . $id);
         }
+        try {
+            \App\Services\FinancialYearService::assertWritable((int)$companyId, (int)$purchase['financial_year_id'], null, 'cancel this purchase bill');
+        } catch (\Throwable $fyErr) {
+            $this->flash('danger', $fyErr->getMessage());
+            $this->redirect('/purchases/view/' . $id);
+            return;
+        }
 
         $db = Database::getInstance();
         SettlementEngine::ensureSchema();
@@ -670,6 +689,14 @@ class PurchaseController extends Controller
         $vendorId = (int)$this->request->input('vendor_id');
         $supplierInvoiceNo = trim($this->request->input('supplier_invoice_number', ''));
         $purchaseDate = parseDateToDb($this->request->input('purchase_date')) ?: date('Y-m-d');
+        $purchaseFyId = (int)($purchase['financial_year_id'] ?: $fyId);
+        try {
+            \App\Services\FinancialYearService::assertWritable((int)$companyId, $purchaseFyId, $purchaseDate, 'update this purchase bill');
+        } catch (\Throwable $fyErr) {
+            $this->flash('danger', $fyErr->getMessage());
+            $this->redirect('/purchases/edit/' . $id);
+            return;
+        }
         $dueDate = parseDateToDb($this->request->input('due_date'));
         $paymentMode = strtolower(trim((string)$this->request->input('payment_mode', 'credit')));
         $notes = trim($this->request->input('notes', ''));
@@ -964,8 +991,9 @@ class PurchaseController extends Controller
                     $stmtItem->execute(array_merge(['company_id' => $companyId, 'purchase_id' => $id], $insertData));
                     $purchaseItemId = $db->lastInsertId();
 
+                    $recordedItemBarcodeId = null;
                     if (($autoRowBarcode || !empty($rowBarcode)) && !empty($rowBarcode)) {
-                        BarcodeService::recordItemBarcode(
+                        $recordedItemBarcodeId = BarcodeService::recordItemBarcode(
                             $db,
                             (int)$companyId,
                             (int)$pItem['item_id'],
@@ -974,7 +1002,9 @@ class PurchaseController extends Controller
                             (int)$purchaseItemId,
                             (float)$pItem['rate'],
                             $rowSellingRate > 0 ? $rowSellingRate : null,
-                            $rowMrp > 0 ? $rowMrp : null
+                            $rowMrp > 0 ? $rowMrp : null,
+                            (int)$purchaseFyId,
+                            (float)$pItem['quantity']
                         );
                     }
 
@@ -994,7 +1024,9 @@ class PurchaseController extends Controller
                         0.000,
                         $effectiveUnitCost,
                         $movementCostBase,
-                        "Purchase Bill {$purchaseNumber} (Updated)"
+                        "Purchase Bill {$purchaseNumber} (Updated)",
+                        $recordedItemBarcodeId,
+                        !empty($rowBarcode) ? (string)$rowBarcode : null
                     );
 
                     // Auto-sync item purchase_rate if not already set in item master
@@ -1109,6 +1141,14 @@ class PurchaseController extends Controller
         }
         if (!\App\Services\PermissionService::canAccessRecord(isset($purchase['created_by']) ? (int)$purchase['created_by'] : null)) {
             \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to modify this purchase bill.');
+        }
+
+        try {
+            \App\Services\FinancialYearService::assertWritable((int)$companyId, (int)$purchase['financial_year_id'], null, 'delete this purchase bill');
+        } catch (\Throwable $fyErr) {
+            $this->flash('danger', $fyErr->getMessage());
+            $this->redirect('/purchases');
+            return;
         }
 
         $db = Database::getInstance();

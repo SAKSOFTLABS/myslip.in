@@ -14,12 +14,18 @@ class OpeningStockEntry extends Model
     public function getEntryList(array $filters = []): array
     {
         $companyId = $this->getCompanyId();
+        $fyId = isset($filters['financial_year_id']) ? (int)$filters['financial_year_id'] : (int)(\App\Core\Session::getFinancialYearId() ?? 0);
         $sql = "SELECT ose.*, u.full_name as user_name 
                 FROM `opening_stock_entries` ose 
                 LEFT JOIN `users` u ON ose.created_by = u.id 
                 WHERE ose.company_id = :comp_id";
         
         $params = ['comp_id' => $companyId];
+
+        if ($fyId > 0 && empty($filters['all_financial_years'])) {
+            $sql .= " AND ose.financial_year_id = :fy_id";
+            $params['fy_id'] = $fyId;
+        }
 
         if (!empty($filters['start_date'])) {
             $sql .= " AND ose.entry_date >= :start_date";
@@ -51,6 +57,7 @@ class OpeningStockEntry extends Model
     public function getSummaryStats(array $filters = []): array
     {
         $companyId = $this->getCompanyId();
+        $fyId = isset($filters['financial_year_id']) ? (int)$filters['financial_year_id'] : (int)(\App\Core\Session::getFinancialYearId() ?? 0);
         $sql = "SELECT COUNT(*) as total_entries, 
                        COALESCE(SUM(total_qty), 0) as total_qty_sum, 
                        COALESCE(SUM(total_value), 0) as total_value_sum 
@@ -58,6 +65,11 @@ class OpeningStockEntry extends Model
                 WHERE ose.company_id = :comp_id";
         
         $params = ['comp_id' => $companyId];
+
+        if ($fyId > 0 && empty($filters['all_financial_years'])) {
+            $sql .= " AND ose.financial_year_id = :fy_id";
+            $params['fy_id'] = $fyId;
+        }
 
         if (!empty($filters['start_date'])) {
             $sql .= " AND ose.entry_date >= :start_date";

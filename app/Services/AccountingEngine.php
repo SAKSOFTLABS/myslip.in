@@ -42,6 +42,11 @@ class AccountingEngine
         $totalDebit = round($totalDebit, 2);
         $totalCredit = round($totalCredit, 2);
 
+        // Strict Financial Year Write Lock & Date Boundary Check (skipped for system fy_closing entries)
+        if ($voucherType !== 'fy_closing' && $financialYearId > 0) {
+            FinancialYearService::assertWritable($companyId, $financialYearId, $voucherDate, "post {$voucherType} {$voucherNumber}");
+        }
+
         // Strict double-entry balance check (allow max 0.02 delta for floating roundoff tolerance)
         if (abs($totalDebit - $totalCredit) > 0.02) {
             throw new Exception("Double-entry accounting error: Total Debit (₹{$totalDebit}) must equal Total Credit (₹{$totalCredit}) for Voucher {$voucherNumber}");
@@ -76,6 +81,10 @@ class AccountingEngine
                 'narration' => $line['narration'] ?? "Posted for {$voucherNumber}"
             ]);
         }
+        // Notify successor Financial Year if this posting touches a prior FY (triggers provisional sync flag)
+        if ($voucherType !== 'fy_closing' && $financialYearId > 0) {
+            FinancialYearService::markSuccessorReconciliationRequired($companyId, $financialYearId, $voucherType, $voucherId);
+        }
     }
 
     /**
@@ -84,6 +93,16 @@ class AccountingEngine
     public static function cancelVoucher(int $companyId, string $voucherType, int $voucherId): void
     {
         $db = Database::getInstance();
+        $existingFyId = (int)$db->fetchValue(
+            "SELECT `financial_year_id` FROM `ledger_entries`
+             WHERE `company_id` = :cid AND `voucher_type` = :vt AND `voucher_id` = :vid AND `is_cancelled` = 0
+             LIMIT 1",
+            ['cid' => $companyId, 'vt' => $voucherType, 'vid' => $voucherId]
+        );
+        if ($voucherType !== 'fy_closing' && $existingFyId > 0) {
+            FinancialYearService::assertWritable($companyId, $existingFyId, null, "cancel or modify {$voucherType}");
+        }
+
         $db->execute(
             "UPDATE `ledger_entries` 
              SET `is_cancelled` = 1 
@@ -96,6 +115,10 @@ class AccountingEngine
                 'vouch_id' => $voucherId
             ]
         );
+
+        if ($voucherType !== 'fy_closing' && $existingFyId > 0) {
+            FinancialYearService::markSuccessorReconciliationRequired($companyId, $existingFyId, $voucherType, $voucherId);
+        }
     }
 
     /**
@@ -259,14 +282,14 @@ class AccountingEngine
 
         $db = Database::getInstance();
 
-        // 1. Active credit/cheque purchases with paid_amount > 0 missing a Cash/Bank ledger line
+        // 1. Active credit/cheque purchases with bill-time initial_paid_amount > 0 (excluding Payment voucher allocations!) missing a Cash/Bank ledger line
         $missingPurchases = $db->fetchAll(
-            "SELECT p.id, p.financial_year_id, p.purchase_number, p.purchase_date, p.vendor_id, p.vendor_name, p.payment_mode, p.grand_total, p.paid_amount
+            "SELECT p.id, p.financial_year_id, p.purchase_number, p.purchase_date, p.vendor_id, p.vendor_name, p.payment_mode, p.grand_total,
+                    GREATEST(0.00, ROUND(COALESCE(p.initial_paid_amount, p.paid_amount - COALESCE((SELECT SUM(pa.allocated_amount) FROM `payment_allocations` pa WHERE pa.purchase_id = p.id AND pa.company_id = p.company_id), 0)), 2)) AS bill_paid
              FROM `purchases` p
              WHERE p.company_id = :comp_id1
                AND p.status = 'active'
                AND p.payment_mode IN ('credit', 'cheque')
-               AND p.paid_amount > 0
                AND NOT EXISTS (
                    SELECT 1
                    FROM `ledger_entries` le
@@ -276,12 +299,13 @@ class AccountingEngine
                      AND le.voucher_id = p.id
                      AND le.is_cancelled = 0
                      AND (a.is_cash = 1 OR a.is_bank = 1 OR a.group_id IN (1, 2))
-               )",
+               )
+             HAVING bill_paid > 0.005",
             ['comp_id1' => $companyId, 'comp_id2' => $companyId]
         );
 
         foreach ($missingPurchases as $p) {
-            $paid = min((float)$p['grand_total'], round((float)$p['paid_amount'], 2));
+            $paid = min((float)$p['grand_total'], round((float)$p['bill_paid'], 2));
             if ($paid <= 0) {
                 continue;
             }
@@ -307,14 +331,14 @@ class AccountingEngine
             );
         }
 
-        // 2. Active credit/cheque sales with paid_amount > 0 missing a Cash/Bank ledger line
+        // 2. Active credit/cheque sales with bill-time initial_paid_amount > 0 (excluding Receipt voucher allocations!) missing a Cash/Bank ledger line
         $missingSales = $db->fetchAll(
-            "SELECT s.id, s.financial_year_id, s.invoice_number, s.invoice_date, s.customer_id, s.customer_name, s.payment_mode, s.grand_total, s.paid_amount
+            "SELECT s.id, s.financial_year_id, s.invoice_number, s.invoice_date, s.customer_id, s.customer_name, s.payment_mode, s.grand_total,
+                    GREATEST(0.00, ROUND(COALESCE(s.initial_paid_amount, s.paid_amount - COALESCE((SELECT SUM(ra.allocated_amount) FROM `receipt_allocations` ra WHERE ra.sale_id = s.id AND ra.company_id = s.company_id), 0)), 2)) AS bill_paid
              FROM `sales` s
              WHERE s.company_id = :comp_id1
                AND s.status = 'active'
                AND s.payment_mode IN ('credit', 'cheque')
-               AND s.paid_amount > 0
                AND NOT EXISTS (
                    SELECT 1
                    FROM `ledger_entries` le
@@ -324,12 +348,13 @@ class AccountingEngine
                      AND le.voucher_id = s.id
                      AND le.is_cancelled = 0
                      AND (a.is_cash = 1 OR a.is_bank = 1 OR a.group_id IN (1, 2))
-               )",
+               )
+             HAVING bill_paid > 0.005",
             ['comp_id1' => $companyId, 'comp_id2' => $companyId]
         );
 
         foreach ($missingSales as $s) {
-            $paid = min((float)$s['grand_total'], round((float)$s['paid_amount'], 2));
+            $paid = min((float)$s['grand_total'], round((float)$s['bill_paid'], 2));
             if ($paid <= 0) {
                 continue;
             }

@@ -1193,20 +1193,36 @@ class SettlementEngine
     }
 
     /**
-     * Authoritative company-wide Outstanding Amount Payable (reconciles 100% with Outstanding Report & Supplier Ledgers).
+     * Authoritative company-wide Outstanding Amount Payable (FY-aware when `$fyId` is provided).
      */
-    public static function getCompanyPayableTotal(int $companyId): float
+    public static function getCompanyPayableTotal(int $companyId, ?int $fyId = null): float
     {
-        $res = self::getPartyOutstandingSummary($companyId, 'payable', ['ignore_rbac' => true]);
+        $filters = ['ignore_rbac' => true];
+        if ($fyId && $fyId > 0) {
+            $fy = FinancialYearService::getById($companyId, $fyId);
+            if ($fy) {
+                $filters['from_date'] = $fy['start_date'];
+                $filters['to_date'] = $fy['end_date'];
+            }
+        }
+        $res = self::getPartyOutstandingSummary($companyId, 'payable', $filters);
         return round((float)($res['summary']['total_outstanding'] ?? 0.0), 2);
     }
 
     /**
-     * Authoritative company-wide Outstanding Amount Receivable (reconciles 100% with Outstanding Report & Customer Ledgers).
+     * Authoritative company-wide Outstanding Amount Receivable (FY-aware when `$fyId` is provided).
      */
-    public static function getCompanyReceivableTotal(int $companyId): float
+    public static function getCompanyReceivableTotal(int $companyId, ?int $fyId = null): float
     {
-        $res = self::getPartyOutstandingSummary($companyId, 'receivable', ['ignore_rbac' => true]);
+        $filters = ['ignore_rbac' => true];
+        if ($fyId && $fyId > 0) {
+            $fy = FinancialYearService::getById($companyId, $fyId);
+            if ($fy) {
+                $filters['from_date'] = $fy['start_date'];
+                $filters['to_date'] = $fy['end_date'];
+            }
+        }
+        $res = self::getPartyOutstandingSummary($companyId, 'receivable', $filters);
         return round((float)($res['summary']['total_outstanding'] ?? 0.0), 2);
     }
 }

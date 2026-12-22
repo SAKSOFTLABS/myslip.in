@@ -49,6 +49,7 @@ class ReturnController extends Controller
     public function salesIndex(): void
     {
         $companyId = Session::getCompanyId();
+        $fyId = (int)(Session::getFinancialYearId() ?? 0);
         $db = Database::getInstance();
 
         $search = trim((string)$this->request->input('search', ''));
@@ -60,6 +61,10 @@ class ReturnController extends Controller
                 LEFT JOIN `customers` c ON sr.customer_id = c.id
                 WHERE sr.company_id = :comp_id";
         $params = ['comp_id' => $companyId];
+        if ($fyId > 0) {
+            $sql .= " AND sr.financial_year_id = :fy_id";
+            $params['fy_id'] = $fyId;
+        }
 
         if ($search !== '') {
             $like = "%{$search}%";
@@ -95,6 +100,7 @@ class ReturnController extends Controller
     public function purchasesIndex(): void
     {
         $companyId = Session::getCompanyId();
+        $fyId = (int)(Session::getFinancialYearId() ?? 0);
         $db = Database::getInstance();
 
         $search = trim((string)$this->request->input('search', ''));
@@ -106,6 +112,10 @@ class ReturnController extends Controller
                 LEFT JOIN `vendors` v ON pr.vendor_id = v.id
                 WHERE pr.company_id = :comp_id";
         $params = ['comp_id' => $companyId];
+        if ($fyId > 0) {
+            $sql .= " AND pr.financial_year_id = :fy_id";
+            $params['fy_id'] = $fyId;
+        }
 
         if ($search !== '') {
             $like = "%{$search}%";

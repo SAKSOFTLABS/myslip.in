@@ -11,12 +11,18 @@ class Sale extends Model
     public function getSalesList(array $filters = []): array
     {
         $companyId = $this->getCompanyId();
+        $fyId = isset($filters['financial_year_id']) ? (int)$filters['financial_year_id'] : (int)(\App\Core\Session::getFinancialYearId() ?? 0);
         $sql = "SELECT s.*, c.mobile as customer_phone
                 FROM `sales` s
                 LEFT JOIN `customers` c ON s.customer_id = c.id
                 WHERE s.company_id = :comp_id";
         
         $params = ['comp_id' => $companyId];
+
+        if ($fyId > 0 && empty($filters['all_financial_years'])) {
+            $sql .= " AND s.financial_year_id = :fy_id";
+            $params['fy_id'] = $fyId;
+        }
 
         if (!empty($filters['start_date'])) {
             $sql .= " AND s.invoice_date >= :start_date";

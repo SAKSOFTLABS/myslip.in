@@ -136,11 +136,17 @@ class CompanyController extends Controller
 
             $companyId = $db->lastInsertId();
 
-            // 2. Insert Default Financial Year (Current FY: 2026-2027)
+            // 2. Insert Default Financial Year (Dynamically resolved Indian FY: April 1 - March 31)
+            $defaultFy = \App\Services\FinancialYearService::resolveIndianFyForDate(date('Y-m-d'));
             $db->execute(
-                "INSERT INTO `financial_years` (`company_id`, `fy_name`, `start_date`, `end_date`, `is_current`) 
-                 VALUES (:comp_id, '2026-2027', '2026-04-01', '2027-03-31', 1)",
-                ['comp_id' => $companyId]
+                "INSERT INTO `financial_years` (`company_id`, `fy_name`, `start_date`, `end_date`, `is_current`, `is_closed`) 
+                 VALUES (:comp_id, :fy_name, :st, :en, 1, 0)",
+                [
+                    'comp_id' => $companyId,
+                    'fy_name' => $defaultFy['fy_name'],
+                    'st' => $defaultFy['start_date'],
+                    'en' => $defaultFy['end_date'],
+                ]
             );
             $fyId = $db->lastInsertId();
 

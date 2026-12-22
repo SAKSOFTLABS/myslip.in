@@ -129,6 +129,13 @@ class SalesController extends Controller
 
         $customerId = (int)$this->request->input('customer_id');
         $invoiceDate = parseDateToDb($this->request->input('invoice_date')) ?: date('Y-m-d');
+        try {
+            \App\Services\FinancialYearService::assertWritable((int)$companyId, (int)$fyId, $invoiceDate, 'create a sales invoice');
+        } catch (\Throwable $fyErr) {
+            $this->flash('danger', $fyErr->getMessage());
+            $this->redirect('/sales/create');
+            return;
+        }
         $dueDate = parseDateToDb($this->request->input('due_date'));
         $paymentMode = $this->request->input('payment_mode', 'credit');
         $salesType = $this->request->input('sales_type', 'tax_invoice');
@@ -385,7 +392,11 @@ class SalesController extends Controller
                     $stmtItem->execute(array_merge(['company_id' => $companyId, 'sale_id' => $saleId], $pItem));
                     $saleItemId = $db->lastInsertId();
 
-                    // Record Outward Stock Movement
+                    // Record Outward Stock Movement (preserving purchase-batch barcode linkage)
+                    $saleRowBc = trim((string)($pItem['barcode'] ?? ''));
+                    $saleItemBarcodeId = $saleRowBc !== ''
+                        ? \App\Services\BarcodeService::resolveItemBarcodeId($db, (int)$companyId, (int)$pItem['item_id'], $saleRowBc)
+                        : null;
                     StockEngine::recordMovement(
                         $companyId,
                         $fyId,
@@ -398,7 +409,9 @@ class SalesController extends Controller
                         $pItem['quantity'],
                         $pItem['rate'],
                         $pItem['taxable_amount'],
-                        "Sale Invoice {$invoiceNumber}"
+                        "Sale Invoice {$invoiceNumber}",
+                        $saleItemBarcodeId,
+                        $saleRowBc !== '' ? $saleRowBc : null
                     );
                 }
 
@@ -548,6 +561,13 @@ class SalesController extends Controller
             $this->flash('warning', 'Invoice is already cancelled.');
             $this->redirect('/sales/view/' . $id);
         }
+        try {
+            \App\Services\FinancialYearService::assertWritable((int)$companyId, (int)$sale['financial_year_id'], null, 'cancel this sales invoice');
+        } catch (\Throwable $fyErr) {
+            $this->flash('danger', $fyErr->getMessage());
+            $this->redirect('/sales/view/' . $id);
+            return;
+        }
 
         $db = Database::getInstance();
         $db->transaction(function(Database $db) use ($companyId, $userId, $id, $sale, $reason) {
@@ -665,6 +685,14 @@ class SalesController extends Controller
 
         $customerId = (int)$this->request->input('customer_id');
         $invoiceDate = parseDateToDb($this->request->input('invoice_date')) ?: date('Y-m-d');
+        $saleFyId = (int)($sale['financial_year_id'] ?: $fyId);
+        try {
+            \App\Services\FinancialYearService::assertWritable((int)$companyId, $saleFyId, $invoiceDate, 'update this sales invoice');
+        } catch (\Throwable $fyErr) {
+            $this->flash('danger', $fyErr->getMessage());
+            $this->redirect('/sales/edit/' . $id);
+            return;
+        }
         $dueDate = parseDateToDb($this->request->input('due_date'));
         $paymentMode = $this->request->input('payment_mode', 'credit');
         $salesType = $this->request->input('sales_type', 'tax_invoice');
@@ -969,6 +997,10 @@ class SalesController extends Controller
                     $stmtItem->execute(array_merge(['company_id' => $companyId, 'sale_id' => $id], $pItem));
                     $saleItemId = $db->lastInsertId();
 
+                    $saleRowBc = trim((string)($pItem['barcode'] ?? ''));
+                    $saleItemBarcodeId = $saleRowBc !== ''
+                        ? \App\Services\BarcodeService::resolveItemBarcodeId($db, (int)$companyId, (int)$pItem['item_id'], $saleRowBc)
+                        : null;
                     StockEngine::recordMovement(
                         $companyId,
                         $fyId,
@@ -981,7 +1013,9 @@ class SalesController extends Controller
                         $pItem['quantity'],
                         $pItem['rate'],
                         $pItem['taxable_amount'],
-                        "Sale Invoice {$invoiceNumber} (Updated)"
+                        "Sale Invoice {$invoiceNumber} (Updated)",
+                        $saleItemBarcodeId,
+                        $saleRowBc !== '' ? $saleRowBc : null
                     );
                 }
 
@@ -1065,6 +1099,14 @@ class SalesController extends Controller
         if (!\App\Services\PermissionService::canAccessRecord(isset($sale['created_by']) ? (int)$sale['created_by'] : null)
             || (!empty($sale['customer_id']) && !\App\Services\PermissionService::canAccessCustomer((int)$sale['customer_id']))) {
             \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to delete this invoice.');
+        }
+
+        try {
+            \App\Services\FinancialYearService::assertWritable((int)$companyId, (int)$sale['financial_year_id'], null, 'delete this sales invoice');
+        } catch (\Throwable $fyErr) {
+            $this->flash('danger', $fyErr->getMessage());
+            $this->redirect('/sales');
+            return;
         }
 
         $db = Database::getInstance();

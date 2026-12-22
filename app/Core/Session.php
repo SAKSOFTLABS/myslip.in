@@ -147,8 +147,7 @@ class Session
         $_SESSION['company_state_code'] = $company['state_code'];
 
         if ($financialYear) {
-            $_SESSION['financial_year_id'] = (int)$financialYear['id'];
-            $_SESSION['financial_year_name'] = $financialYear['fy_name'];
+            self::setFinancialYear($financialYear);
         }
 
         if ($roleId !== null) {
@@ -189,9 +188,46 @@ class Session
         return isset($_SESSION['company_id']) ? (int)$_SESSION['company_id'] : null;
     }
 
+    public static function setFinancialYear(array $financialYear): void
+    {
+        $_SESSION['financial_year_id'] = (int)$financialYear['id'];
+        $_SESSION['financial_year_name'] = (string)($financialYear['fy_name'] ?? '');
+        $_SESSION['financial_year_start'] = (string)($financialYear['start_date'] ?? '');
+        $_SESSION['financial_year_end'] = (string)($financialYear['end_date'] ?? '');
+        $status = (string)($financialYear['status'] ?? (!empty($financialYear['is_closed']) ? 'closed' : 'active'));
+        $_SESSION['financial_year_status'] = $status;
+        $_SESSION['financial_year_opening_status'] = (string)($financialYear['opening_status'] ?? 'initial');
+        $_SESSION['financial_year_is_closed'] = ($status === 'closed' || $status === 'closing_in_progress' || (!empty($financialYear['is_closed']) && $status !== 'reopened'));
+    }
+
     public static function getFinancialYearId(): ?int
     {
         return isset($_SESSION['financial_year_id']) ? (int)$_SESSION['financial_year_id'] : null;
+    }
+
+    public static function getFinancialYearStart(): ?string
+    {
+        return !empty($_SESSION['financial_year_start']) ? (string)$_SESSION['financial_year_start'] : null;
+    }
+
+    public static function getFinancialYearEnd(): ?string
+    {
+        return !empty($_SESSION['financial_year_end']) ? (string)$_SESSION['financial_year_end'] : null;
+    }
+
+    public static function getFinancialYearStatus(): string
+    {
+        return (string)($_SESSION['financial_year_status'] ?? 'active');
+    }
+
+    public static function getFinancialYearOpeningStatus(): string
+    {
+        return (string)($_SESSION['financial_year_opening_status'] ?? 'initial');
+    }
+
+    public static function isFinancialYearClosed(): bool
+    {
+        return !empty($_SESSION['financial_year_is_closed']);
     }
 
     public static function isSuperAdmin(): bool

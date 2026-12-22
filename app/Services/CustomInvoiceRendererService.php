@@ -113,9 +113,9 @@ class CustomInvoiceRendererService
         if ($fyLabel === '' && !empty($invoice['financial_year_id'])) {
             try {
                 $db = Database::getInstance();
-                $fyRow = $db->fetchOne("SELECT `name` FROM `financial_years` WHERE `id` = :id LIMIT 1", ['id' => (int)$invoice['financial_year_id']]);
-                if ($fyRow && !empty($fyRow['name'])) {
-                    $fyLabel = (string)$fyRow['name'];
+                $fyRow = $db->fetchOne("SELECT `fy_name` FROM `financial_years` WHERE `id` = :id LIMIT 1", ['id' => (int)$invoice['financial_year_id']]);
+                if ($fyRow && !empty($fyRow['fy_name'])) {
+                    $fyLabel = (string)$fyRow['fy_name'];
                 }
             } catch (\Throwable $e) {}
         }

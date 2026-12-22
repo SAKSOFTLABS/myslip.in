@@ -6,6 +6,8 @@ use App\Core\Response;
 use App\Core\Session;
 use App\Core\Database;
 use App\Services\PermissionService;
+use App\Services\FinancialYearMigrationService;
+use App\Services\FinancialYearService;
 
 class TenantMiddleware
 {
@@ -111,14 +113,31 @@ class TenantMiddleware
                 return;
             }
         } else {
-            // Ensure current financial year complies with user's FY access restrictions
-            $currentFyId = Session::getFinancialYearId();
-            if ($currentFyId && !$isSuperAdmin && !PermissionService::canAccessFinancialYear($currentFyId, (int)$userId, (int)$company['id'])) {
-                $allowedFy = self::resolveAllowedFinancialYear($db, (int)$company['id'], (int)$userId, false);
-                if ($allowedFy) {
-                    Session::set('financial_year_id', (int)$allowedFy['id']);
-                    Session::set('financial_year_name', $allowedFy['fy_name']);
+            // Ensure FY schema is ready once per request
+            FinancialYearMigrationService::ensureSchemaAndPermissions();
+
+            // Automatic April 1 Provisional Rollover check (once per day per company in session)
+            $rolloverCheckKey = '_fy_rollover_checked_' . (int)$company['id'];
+            $todayYmd = date('Y-m-d');
+            if (Session::get($rolloverCheckKey) !== $todayYmd) {
+                $rolledFy = FinancialYearService::autoRolloverIfDue((int)$company['id'], (int)$userId);
+                Session::set($rolloverCheckKey, $todayYmd);
+                if ($rolledFy) {
+                    if ($isSuperAdmin || PermissionService::canAccessFinancialYear((int)$rolledFy['id'], (int)$userId, (int)$company['id'])) {
+                        Session::setFinancialYear($rolledFy);
+                    }
+                    Session::flash('info', "New Financial Year {$rolledFy['fy_name']} started automatically with Provisional Opening Balances. Previous Financial Year remains open for finalization.");
                 }
+            }
+
+            // Refresh live FY metadata from DB (so LAN / multi-tab close, reopen, or reconciliation reflects immediately)
+            $currentFyId = Session::getFinancialYearId();
+            $liveFy = $currentFyId ? FinancialYearService::getById((int)$company['id'], $currentFyId) : null;
+            if (!$liveFy || (!$isSuperAdmin && !PermissionService::canAccessFinancialYear((int)$liveFy['id'], (int)$userId, (int)$company['id']))) {
+                $liveFy = self::resolveAllowedFinancialYear($db, (int)$company['id'], (int)$userId, $isSuperAdmin);
+            }
+            if ($liveFy) {
+                Session::setFinancialYear($liveFy);
             }
         }
 
