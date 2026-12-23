@@ -21,6 +21,7 @@ Router::post('/forgot-password', 'AuthController@forgotPassword');
 Router::get('/reset-password', 'AuthController@showResetPassword');
 Router::post('/reset-password', 'AuthController@resetPassword');
 Router::get('/invoices/view/{id}', 'InvoicePrintController@publicView');
+Router::get('/pre-orders/invoice/{id}', 'PreOrderController@publicBookingInvoice');
 Router::get('/downloads', 'LandingController@downloads');
 Router::get('/download', 'LandingController@downloadApp');
 Router::get('/download/app', 'LandingController@downloadApp');
@@ -132,6 +133,7 @@ Router::post('/pre-orders/{id}/bookings/store', 'PreOrderController@addBooking',
 Router::post('/pre-orders/bookings/update/{id}', 'PreOrderController@updateBooking', $permWrite('pre_order.add_booking'));
 Router::post('/pre-orders/bookings/cancel/{id}', 'PreOrderController@cancelBooking', $permWrite('pre_order.cancel_booking'));
 Router::get('/pre-orders/bookings/{id}', 'PreOrderController@bookingShow', $perm('pre_order.view'));
+Router::get('/pre-orders/bookings/{id}/invoice', 'PreOrderController@bookingInvoice', $perm('pre_order.view'));
 Router::post('/pre-orders/bookings/{id}/payments', 'PreOrderController@recordPayment', $permWrite('pre_order.record_payment'));
 Router::post('/pre-orders/payments/reverse/{id}', 'PreOrderController@reversePayment', $permWrite('pre_order.record_payment'));
 Router::post('/pre-orders/{id}/allocate', 'PreOrderController@allocateStock', $permWrite('pre_order.allocate_stock'));

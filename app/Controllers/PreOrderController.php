@@ -35,6 +35,21 @@ class PreOrderController extends Controller
         return $companyId;
     }
 
+    private function getCompanyStateInfo(int $companyId): array
+    {
+        $db = Database::getInstance();
+        $row = $db->fetchOne(
+            "SELECT `state`, `state_code` FROM `companies` WHERE `id` = :cid LIMIT 1",
+            ['cid' => $companyId]
+        );
+        $state = trim((string)($row['state'] ?? Session::get('company_state', 'Maharashtra')));
+        $stateCode = trim((string)($row['state_code'] ?? Session::get('company_state_code', '27')));
+        if ($state === '' && isset(INDIAN_STATES[$stateCode])) {
+            $state = INDIAN_STATES[$stateCode];
+        }
+        return ['state' => $state, 'state_code' => $stateCode];
+    }
+
     private function getCashBankAccounts(int $companyId): array
     {
         $db = Database::getInstance();
@@ -101,6 +116,7 @@ class PreOrderController extends Controller
         $items = (new Item())->getItemsWithDetails();
         $customers = (new Customer())->getCustomersWithOutstanding();
         $depositAccounts = $this->getCashBankAccounts($companyId);
+        $compState = $this->getCompanyStateInfo($companyId);
 
         $this->view('transactions.pre_orders.form', [
             'pageTitle' => 'Create Pre-Order',
@@ -110,6 +126,8 @@ class PreOrderController extends Controller
             'customers' => $customers,
             'depositAccounts' => $depositAccounts,
             'states' => INDIAN_STATES,
+            'companyState' => $compState['state'],
+            'companyStateCode' => $compState['state_code'],
         ]);
     }
 
@@ -136,6 +154,11 @@ class PreOrderController extends Controller
                 'bookings' => $this->request->input('bookings', []),
             ]);
             $this->flash('success', "Pre-Order [{$created['voucher_number']}] created successfully.");
+            $initialBookings = $created['bookings'] ?? [];
+            if (count($initialBookings) === 1 && !empty($initialBookings[0]['id'])) {
+                $this->redirect('/pre-orders/bookings/' . (int)$initialBookings[0]['id'] . '/invoice?just_created=1');
+                return;
+            }
             $this->redirect('/pre-orders/view/' . (int)$created['id']);
         } catch (\Throwable $e) {
             $this->flash('danger', $e->getMessage());
@@ -161,6 +184,20 @@ class PreOrderController extends Controller
         $customers = (new Customer())->getCustomersWithOutstanding();
         $depositAccounts = $this->getCashBankAccounts($companyId);
         $openAddCustomer = !empty($this->request->input('add_customer'));
+        $compState = $this->getCompanyStateInfo($companyId);
+        $db = Database::getInstance();
+        $company = $db->fetchOne("SELECT * FROM `companies` WHERE `id` = :cid LIMIT 1", ['cid' => $companyId]) ?: [];
+
+        $bookingWhatsAppUrls = [];
+        foreach (($preOrder['bookings'] ?? []) as $bk) {
+            $mergedBk = array_merge($bk, [
+                'voucher_number' => $preOrder['voucher_number'] ?? '',
+                'item_name' => $preOrder['item_name'] ?? '',
+                'unit_name' => $preOrder['unit_name'] ?? 'PCS',
+                'delivery_date' => $preOrder['delivery_date'] ?? null,
+            ]);
+            $bookingWhatsAppUrls[(int)$bk['id']] = $this->buildBookingWhatsAppDirectUrl($mergedBk, $company);
+        }
 
         $this->view('transactions.pre_orders.show', [
             'pageTitle' => 'Pre-Order ' . $preOrder['voucher_number'],
@@ -169,6 +206,9 @@ class PreOrderController extends Controller
             'depositAccounts' => $depositAccounts,
             'openAddCustomer' => $openAddCustomer,
             'states' => INDIAN_STATES,
+            'companyState' => $compState['state'],
+            'companyStateCode' => $compState['state_code'],
+            'bookingWhatsAppUrls' => $bookingWhatsAppUrls,
         ]);
     }
 
@@ -190,6 +230,7 @@ class PreOrderController extends Controller
         $items = (new Item())->getItemsWithDetails();
         $customers = (new Customer())->getCustomersWithOutstanding();
         $depositAccounts = $this->getCashBankAccounts($companyId);
+        $compState = $this->getCompanyStateInfo($companyId);
 
         $this->view('transactions.pre_orders.form', [
             'pageTitle' => 'Edit Pre-Order ' . $preOrder['voucher_number'],
@@ -199,6 +240,8 @@ class PreOrderController extends Controller
             'customers' => $customers,
             'depositAccounts' => $depositAccounts,
             'states' => INDIAN_STATES,
+            'companyState' => $compState['state'],
+            'companyStateCode' => $compState['state_code'],
         ]);
     }
 
@@ -259,17 +302,21 @@ class PreOrderController extends Controller
         $userId = (int)(Session::getUserId() ?? 0);
 
         try {
-            PreOrderService::addBooking($companyId, $fyId, $id, $userId, [
+            $createdBooking = PreOrderService::addBooking($companyId, $fyId, $id, $userId, [
                 'customer_id' => $this->request->input('customer_id'),
                 'quantity' => $this->request->input('quantity'),
                 'rate' => $this->request->input('rate'),
                 'booking_date' => $this->request->input('booking_date'),
                 'paid_amount' => $this->request->input('paid_amount', 0),
-                'payment_mode' => $this->request->input('payment_mode', 'cash'),
+                'payment_mode' => $this->request->input('payment_mode', 'credit'),
                 'deposit_account_id' => $this->request->input('deposit_account_id'),
                 'payment_reference' => $this->request->input('payment_reference'),
                 'remarks' => $this->request->input('remarks'),
             ]);
+            if (!empty($createdBooking['id'])) {
+                $this->redirect('/pre-orders/bookings/' . (int)$createdBooking['id'] . '/invoice?just_created=1');
+                return;
+            }
             $this->flash('success', 'Customer booking added successfully.');
         } catch (\Throwable $e) {
             $this->flash('danger', $e->getMessage());
@@ -339,12 +386,184 @@ class PreOrderController extends Controller
         }
 
         $depositAccounts = $this->getCashBankAccounts($companyId);
+        $db = Database::getInstance();
+        $company = $db->fetchOne("SELECT * FROM `companies` WHERE `id` = :cid LIMIT 1", ['cid' => $companyId]) ?: [];
+        $bookingWhatsAppUrl = $this->buildBookingWhatsAppDirectUrl($booking, $company);
 
         $this->view('transactions.pre_orders.booking_show', [
             'pageTitle' => 'Booking — ' . $booking['customer_name'] . ' (' . $booking['voucher_number'] . ')',
             'booking' => $booking,
             'depositAccounts' => $depositAccounts,
+            'bookingWhatsAppUrl' => $bookingWhatsAppUrl,
         ]);
+    }
+
+    /**
+     * Build deterministic public verification token for a Pre-Order Booking Invoice.
+     */
+    private function buildPreOrderInvoiceToken(array $booking): string
+    {
+        return substr(hash('sha256', (string)$booking['id'] . '|' . (string)($booking['voucher_number'] ?? '') . '|' . (string)($booking['created_at'] ?? 'myslip-po')), 0, 16);
+    }
+
+    private function buildPreOrderInvoiceNumber(array $booking): string
+    {
+        $vno = trim((string)($booking['voucher_number'] ?? 'PO'));
+        return 'PO-' . $vno . '-' . str_pad((string)((int)($booking['id'] ?? 0)), 3, '0', STR_PAD_LEFT);
+    }
+
+    private function buildPreOrderWhatsAppMessage(array $booking, array $company, string $publicUrl): string
+    {
+        $companyName = trim((string)($company['company_name'] ?? 'MYSLIP'));
+        $customerName = trim((string)($booking['customer_name'] ?? 'Customer'));
+        $poInvNo = $this->buildPreOrderInvoiceNumber($booking);
+        $itemName = trim((string)($booking['item_name'] ?? 'Item'));
+        $unit = trim((string)($booking['unit_name'] ?? 'PCS'));
+        $qty = (float)($booking['quantity'] ?? 0);
+        $qtyStr = floor($qty) == $qty ? number_format($qty, 0) : rtrim(rtrim(number_format($qty, 3), '0'), '.');
+        $totalAmt = round((float)($booking['total_amount'] ?? 0), 2);
+        $paidAmt = round((float)($booking['paid_amount'] ?? 0), 2);
+        $balAmt = max(0.0, round((float)($booking['balance_amount'] ?? ($totalAmt - $paidAmt)), 2));
+        $bDate = formatDate($booking['booking_date'] ?? date('Y-m-d'));
+        $delDate = !empty($booking['delivery_date']) ? formatDate($booking['delivery_date']) : '';
+        $statusText = ($balAmt <= 0.009) ? 'Paid' : (($paidAmt > 0.009) ? 'Partially Paid (Credit Balance)' : 'Pending (Credit)');
+
+        $msg = "Hello {$customerName},\n\n";
+        $msg .= "Thank you for your Pre-Order booking with *{$companyName}*!\n";
+        $msg .= "Here are your Pre-Order Invoice details:\n\n";
+        $msg .= "• *Pre-Order Invoice:* {$poInvNo}\n";
+        $msg .= "• *Booking Date:* {$bDate}\n";
+        if ($delDate !== '') {
+            $msg .= "• *Expected Delivery:* {$delDate}\n";
+        }
+        $msg .= "• *Item:* {$itemName} ({$qtyStr} {$unit})\n";
+        $msg .= "• *Total Amount:* " . formatCurrency($totalAmt) . "\n";
+        $msg .= "• *Paid Amount:* " . formatCurrency($paidAmt) . "\n";
+        if ($balAmt > 0.009) {
+            $msg .= "• *Balance Payable:* " . formatCurrency($balAmt) . "\n";
+        }
+        $msg .= "• *Payment Status:* {$statusText}\n";
+
+        if ($balAmt > 0.009 && !empty($company['upi_id'])) {
+            $msg .= "\n*Pay Pending Balance via UPI:* {$company['upi_id']} (Dynamic QR included on invoice)\n";
+        }
+        if ($publicUrl !== '') {
+            $msg .= "\n*View / Download Pre-Order Invoice:*\n{$publicUrl}\n";
+        }
+        $msg .= "\nBest regards,\n*{$companyName}*";
+        return $msg;
+    }
+
+    private function buildBookingWhatsAppDirectUrl(array $booking, array $company): string
+    {
+        $token = $this->buildPreOrderInvoiceToken($booking);
+        $publicUrl = full_url('/pre-orders/invoice/' . (int)$booking['id'] . '?token=' . $token);
+        $msg = $this->buildPreOrderWhatsAppMessage($booking, $company, $publicUrl);
+        $digits = preg_replace('/\D+/', '', (string)($booking['customer_mobile'] ?? ''));
+        if (strlen($digits) === 10) {
+            $phone = '91' . $digits;
+        } elseif (strlen($digits) === 11 && str_starts_with($digits, '0')) {
+            $phone = '91' . substr($digits, 1);
+        } else {
+            $phone = $digits;
+        }
+        if ($phone !== '' && strlen($phone) >= 10) {
+            return 'https://wa.me/' . $phone . '?text=' . rawurlencode($msg);
+        }
+        return url('/pre-orders/bookings/' . (int)$booking['id'] . '/invoice');
+    }
+
+    private function renderPreOrderInvoiceView(array $booking, int $companyId, bool $isPublic): void
+    {
+        $db = Database::getInstance();
+        $company = $db->fetchOne("SELECT * FROM `companies` WHERE `id` = :cid LIMIT 1", ['cid' => $companyId]) ?: [];
+        $settings = $db->fetchOne("SELECT * FROM `invoice_settings` WHERE `company_id` = :cid LIMIT 1", ['cid' => $companyId]) ?: [];
+
+        $poInvoiceNo = $this->buildPreOrderInvoiceNumber($booking);
+        $token = $this->buildPreOrderInvoiceToken($booking);
+        $publicUrl = full_url('/pre-orders/invoice/' . (int)$booking['id'] . '?token=' . $token);
+        $whatsappMessage = $this->buildPreOrderWhatsAppMessage($booking, $company, $publicUrl);
+
+        // Synthetic `$sale` payload so `layouts/print.php` (Print, PDF Download, WhatsApp Share) works natively
+        $saleCompat = [
+            'id' => (int)$booking['id'],
+            'invoice_number' => $poInvoiceNo,
+            'invoice_date' => $booking['booking_date'] ?? date('Y-m-d'),
+            'customer_name' => $booking['customer_name'] ?? 'Customer',
+            'customer_mobile' => $booking['customer_mobile'] ?? '',
+            'grand_total' => (float)($booking['total_amount'] ?? 0),
+            'paid_amount' => (float)($booking['paid_amount'] ?? 0),
+            'balance_amount' => (float)($booking['balance_amount'] ?? 0),
+        ];
+
+        $justCreatedBanner = (!$isPublic && !empty($this->request->input('just_created')))
+            ? 'Customer Booking Saved — Ready to Print or Share'
+            : '';
+
+        $this->view('transactions.pre_orders.invoice', [
+            'pageTitle' => 'Pre-Order Invoice ' . $poInvoiceNo,
+            'booking' => $booking,
+            'company' => $company,
+            'settings' => $settings,
+            'sale' => $saleCompat,
+            'format' => 'a4',
+            'isPublicView' => $isPublic,
+            'customerMobile' => (string)($booking['customer_mobile'] ?? ''),
+            'publicInvoiceUrl' => $publicUrl,
+            'whatsappMessage' => $whatsappMessage,
+            'documentLabel' => 'Pre-Order Invoice',
+            'backUrl' => url('/pre-orders/view/' . (int)$booking['pre_order_id']),
+            'backLabel' => 'Back to Pre-Order',
+            'justCreatedBanner' => $justCreatedBanner,
+        ], 'print');
+    }
+
+    /**
+     * GET /pre-orders/bookings/{id}/invoice — Authenticated Pre-Order Customer Invoice (Print / PDF / WhatsApp + Dynamic UPI QR)
+     */
+    public function bookingInvoice(int $id): void
+    {
+        $companyId = $this->guardModuleEnabled();
+        if (!$companyId) return;
+
+        $booking = PreOrderService::getBookingDetails($companyId, $id);
+        if (!$booking) {
+            $this->flash('danger', 'Pre-Order customer booking not found.');
+            $this->redirect('/pre-orders');
+            return;
+        }
+
+        $this->renderPreOrderInvoiceView($booking, $companyId, false);
+    }
+
+    /**
+     * GET /pre-orders/invoice/{id}?token=... — Public Token-Verified Pre-Order Invoice (for Customer WhatsApp Link)
+     */
+    public function publicBookingInvoice(int $id): void
+    {
+        $providedToken = trim((string)$this->request->input('token', ''));
+        $companyId = PreOrderService::getBookingCompanyId($id);
+        if ($companyId <= 0 || $providedToken === '') {
+            http_response_code(404);
+            echo 'Pre-Order Invoice not found or invalid link.';
+            return;
+        }
+
+        $booking = PreOrderService::getBookingDetails($companyId, $id);
+        if (!$booking) {
+            http_response_code(404);
+            echo 'Pre-Order Invoice not found.';
+            return;
+        }
+
+        $expectedToken = $this->buildPreOrderInvoiceToken($booking);
+        if (!hash_equals($expectedToken, $providedToken)) {
+            http_response_code(403);
+            echo 'Invalid or expired Pre-Order Invoice link.';
+            return;
+        }
+
+        $this->renderPreOrderInvoiceView($booking, $companyId, true);
     }
 
     /**

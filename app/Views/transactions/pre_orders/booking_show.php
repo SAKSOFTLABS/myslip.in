@@ -39,6 +39,13 @@ foreach (($b['allocations'] ?? []) as $al) {
     </div>
     <div class="d-flex flex-wrap gap-2">
         <a href="<?= url('/pre-orders/view/' . (int)$b['pre_order_id']) ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i> Back to Pre-Order</a>
+        <a href="<?= url('/pre-orders/bookings/' . (int)$b['id'] . '/invoice') ?>" class="btn btn-dark btn-sm">
+            <i class="bi bi-printer me-1"></i> Pre-Order Invoice
+        </a>
+        <?php $waBookUrl = $bookingWhatsAppUrl ?? url('/pre-orders/bookings/' . (int)$b['id'] . '/invoice'); ?>
+        <a href="<?= e($waBookUrl) ?>" <?= str_starts_with($waBookUrl, 'https://wa.me/') ? 'target="_blank" rel="noopener"' : '' ?> class="btn btn-success btn-sm">
+            <i class="bi bi-whatsapp me-1"></i> Share WhatsApp
+        </a>
         <?php if ($canRecordPayment && !$isCancelled && (float)$b['balance_amount'] > 0.009): ?>
             <button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#bookingPayModal">
                 <i class="bi bi-cash-coin me-1"></i> Record Advance Payment
@@ -320,7 +327,7 @@ foreach (($b['allocations'] ?? []) as $al) {
                         </div>
                         <div class="col-6">
                             <label class="form-label small fw-semibold">Payment Date <span class="text-danger">*</span></label>
-                            <input type="text" name="payment_date" class="form-control form-control-sm myslip-date" value="<?= date('d-m-Y') ?>" required>
+                            <input type="date" name="payment_date" class="form-control form-control-sm" value="<?= date('Y-m-d') ?>" required>
                         </div>
                     </div>
                     <div class="row g-2 mb-2">
@@ -334,18 +341,9 @@ foreach (($b['allocations'] ?? []) as $al) {
                             </select>
                         </div>
                         <div class="col-6">
-                            <label class="form-label small fw-semibold">Deposit Account</label>
-                            <select name="deposit_account_id" class="form-select form-select-sm">
-                                <option value="">Auto (by Mode)</option>
-                                <?php foreach (($depositAccounts ?? []) as $acc): ?>
-                                    <option value="<?= (int)$acc['id'] ?>"><?= e($acc['account_name']) ?></option>
-                                <?php endforeach; ?>
-                            </select>
+                            <label class="form-label small fw-semibold">Reference / UTR / Cheque No.</label>
+                            <input type="text" name="reference_no" class="form-control form-control-sm">
                         </div>
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label small fw-semibold">Reference / UTR / Cheque No.</label>
-                        <input type="text" name="reference_no" class="form-control form-control-sm">
                     </div>
                     <div class="mb-1">
                         <label class="form-label small fw-semibold">Remarks</label>

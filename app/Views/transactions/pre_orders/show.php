@@ -177,23 +177,37 @@ $canGenDraft = \App\Services\PermissionService::can(null, 'pre_order.generate_dr
     <div class="card border-success shadow-sm">
         <div class="card-header bg-success-subtle text-success-emphasis d-flex justify-content-between align-items-center py-2">
             <span class="fw-bold"><i class="bi bi-person-plus-fill me-1"></i> Add Customer Booking (Remaining Capacity: <?= $fmtQty($remainingQty) ?> <?= e($po['unit_name']) ?>)</span>
-            <button type="button" class="btn btn-xs btn-outline-success py-0 px-2" data-bs-toggle="modal" data-bs-target="#showQuickCustomerModal">
-                <i class="bi bi-plus-lg"></i> Quick New Customer
+            <button type="button" class="btn btn-xs btn-outline-success py-0 px-2 fw-semibold" id="btnShowHeaderQuickCustomer">
+                <i class="bi bi-plus-circle-fill me-1"></i> Quick New Customer
             </button>
         </div>
         <div class="card-body">
-            <form action="<?= url('/pre-orders/' . (int)$po['id'] . '/bookings/store') ?>" method="POST" class="row g-2 align-items-end">
+            <form id="addCustomerBookingForm" action="<?= url('/pre-orders/' . (int)$po['id'] . '/bookings/store') ?>" method="POST" class="row g-2 align-items-end">
                 <?= csrf_field() ?>
-                <div class="col-md-3">
+                <div class="col-md-4">
                     <label class="form-label small fw-semibold">Customer <span class="text-danger">*</span></label>
-                    <select name="customer_id" id="addBookingCustomerSelect" class="form-select form-select-sm" required>
-                        <option value="">-- Select Customer --</option>
-                        <?php foreach (($customers ?? []) as $c): ?>
-                            <option value="<?= (int)$c['id'] ?>"><?= e($c['name']) ?><?= !empty($c['mobile']) ? ' (' . e($c['mobile']) . ')' : '' ?></option>
-                        <?php endforeach; ?>
-                    </select>
+                    <div class="type-select-wrapper position-relative">
+                        <input type="hidden" name="customer_id" id="addBookingCustomerSelect" value="" required>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-light text-muted"><i class="bi bi-search"></i></span>
+                            <input type="text"
+                                   id="addBookingCustomerSearch"
+                                   class="form-control form-control-sm type-select-input"
+                                   placeholder="Type customer name, phone, or GSTIN..."
+                                   autocomplete="off"
+                                   data-enter-skip="true"
+                                   required>
+                            <button type="button" class="btn btn-outline-secondary btn-clear-selection d-none" id="btnClearShowCustomer" title="Clear customer">
+                                <i class="bi bi-x-lg"></i>
+                            </button>
+                            <button type="button" class="btn btn-primary fw-bold px-2" id="btnInlineShowQuickCustomer" title="Quick Add Customer">
+                                <i class="bi bi-plus-lg"></i>
+                            </button>
+                        </div>
+                        <div class="type-select-dropdown shadow-lg rounded-2 border d-none" id="addBookingCustomerDropdown"></div>
+                    </div>
                 </div>
-                <div class="col-md-1">
+                <div class="col-md-2">
                     <label class="form-label small fw-semibold">Qty <span class="text-danger">*</span></label>
                     <input type="number" step="0.001" min="0.001" max="<?= e((string)$remainingQty) ?>" name="quantity" id="addBookQty" class="form-control form-control-sm" value="1" required>
                 </div>
@@ -202,31 +216,25 @@ $canGenDraft = \App\Services\PermissionService::can(null, 'pre_order.generate_dr
                     <input type="number" step="0.01" min="0" name="rate" id="addBookRate" class="form-control form-control-sm" value="<?= e(number_format((float)$po['default_rate'], 2, '.', '')) ?>" required>
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label small fw-semibold">Advance Paid (₹)</label>
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label small fw-semibold mb-0">Advance Paid (₹)</label>
+                        <span class="text-muted" id="addBookTotalHint" style="font-size:0.72rem;">Total: <?= formatCurrency($po['default_rate']) ?></span>
+                    </div>
                     <input type="number" step="0.01" min="0" name="paid_amount" id="addBookPaid" class="form-control form-control-sm" value="0.00">
-                    <div class="form-text mt-0" id="addBookTotalHint" style="font-size:0.72rem;">Total: <?= formatCurrency($po['default_rate']) ?></div>
                 </div>
                 <div class="col-md-2">
                     <label class="form-label small fw-semibold">Payment Mode</label>
-                    <select name="payment_mode" class="form-select form-select-sm">
-                        <option value="cash">Cash</option>
-                        <option value="upi">UPI</option>
-                        <option value="bank">Bank Transfer</option>
-                        <option value="cheque">Cheque</option>
-                    </select>
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label small fw-semibold">Deposit Account</label>
-                    <select name="deposit_account_id" class="form-select form-select-sm">
-                        <option value="">Auto (by Mode)</option>
-                        <?php foreach (($depositAccounts ?? []) as $acc): ?>
-                            <option value="<?= (int)$acc['id'] ?>"><?= e($acc['account_name']) ?></option>
-                        <?php endforeach; ?>
+                    <select name="payment_mode" id="addBookPaymentMode" class="form-select form-select-sm">
+                        <option value="credit" selected>Credit (Pending)</option>
+                        <option value="cash">Cash (Paid)</option>
+                        <option value="upi">UPI (Paid)</option>
+                        <option value="bank">Bank Transfer (Paid)</option>
+                        <option value="cheque">Cheque (Paid)</option>
                     </select>
                 </div>
                 <div class="col-md-3">
                     <label class="form-label small fw-semibold">Booking Date</label>
-                    <input type="text" name="booking_date" class="form-control form-control-sm myslip-date" value="<?= date('d-m-Y') ?>">
+                    <input type="date" name="booking_date" class="form-control form-control-sm" value="<?= date('Y-m-d') ?>">
                 </div>
                 <div class="col-md-3">
                     <label class="form-label small fw-semibold">Payment Ref / UTR</label>
@@ -291,17 +299,17 @@ $canGenDraft = \App\Services\PermissionService::can(null, 'pre_order.generate_dr
                                         <?= formatDate($b['booking_date']) ?>
                                     </div>
                                 </td>
-                                <td class="text-end fw-bold"><?= $fmtQty($b['quantity']) ?></td>
-                                <td class="text-end"><?= formatCurrency($b['rate']) ?></td>
-                                <td class="text-end fw-semibold"><?= formatCurrency($b['total_amount']) ?></td>
-                                <td class="text-center"><?= $payBadge((string)($b['payment_status'] ?? 'unpaid')) ?></td>
-                                <td class="text-end text-success fw-semibold"><?= formatCurrency($b['paid_amount']) ?></td>
-                                <td class="text-end <?= (float)$b['balance_amount'] > 0 ? 'text-danger fw-semibold' : 'text-muted' ?>"><?= formatCurrency($b['balance_amount']) ?></td>
+                                <td class="text-end fw-bold text-nowrap"><?= $fmtQty($b['quantity']) ?></td>
+                                <td class="text-end text-nowrap"><?= formatCurrency($b['rate']) ?></td>
+                                <td class="text-end fw-semibold text-nowrap"><?= formatCurrency($b['total_amount']) ?></td>
+                                <td class="text-center text-nowrap"><?= $payBadge((string)($b['payment_status'] ?? 'unpaid')) ?></td>
+                                <td class="text-end text-success fw-semibold text-nowrap"><?= formatCurrency($b['paid_amount']) ?></td>
+                                <td class="text-end text-nowrap <?= (float)$b['balance_amount'] > 0 ? 'text-danger fw-semibold' : 'text-muted' ?>"><?= formatCurrency($b['balance_amount']) ?></td>
                                 <td class="text-center">
                                     <?php if (!empty($b['last_payment_mode'])): ?>
                                         <span class="badge bg-light text-dark border text-uppercase"><?= e($b['last_payment_mode']) ?></span>
                                     <?php else: ?>
-                                        <span class="text-muted small">—</span>
+                                        <span class="badge bg-warning-subtle text-warning-emphasis border text-uppercase">CREDIT</span>
                                     <?php endif; ?>
                                 </td>
                                 <td class="text-center"><?= $statusBadge((string)($b['booking_status'] ?? 'open')) ?></td>
@@ -313,6 +321,13 @@ $canGenDraft = \App\Services\PermissionService::can(null, 'pre_order.generate_dr
                                 </td>
                                 <td class="text-center text-nowrap">
                                     <div class="btn-group btn-group-sm">
+                                        <a href="<?= url('/pre-orders/bookings/' . (int)$b['id'] . '/invoice') ?>" class="btn btn-outline-dark" title="Pre-Order Invoice (Print / PDF / QR)">
+                                            <i class="bi bi-printer"></i>
+                                        </a>
+                                        <?php $waUrl = $bookingWhatsAppUrls[(int)$b['id']] ?? url('/pre-orders/bookings/' . (int)$b['id'] . '/invoice'); ?>
+                                        <a href="<?= e($waUrl) ?>" <?= str_starts_with($waUrl, 'https://wa.me/') ? 'target="_blank" rel="noopener"' : '' ?> class="btn btn-outline-success" title="<?= !empty($b['customer_mobile']) ? 'Share Pre-Order Invoice on WhatsApp (' . e($b['customer_mobile']) . ')' : 'Open Pre-Order Invoice to Share on WhatsApp' ?>">
+                                            <i class="bi bi-whatsapp"></i>
+                                        </a>
                                         <a href="<?= url('/pre-orders/bookings/' . (int)$b['id']) ?>" class="btn btn-outline-primary" title="Booking Details & Timeline">
                                             <i class="bi bi-eye"></i>
                                         </a>
@@ -502,7 +517,7 @@ $canGenDraft = \App\Services\PermissionService::can(null, 'pre_order.generate_dr
                         </div>
                         <div class="col-6">
                             <label class="form-label small fw-semibold">Payment Date <span class="text-danger">*</span></label>
-                            <input type="text" name="payment_date" class="form-control form-control-sm myslip-date" value="<?= date('d-m-Y') ?>" required>
+                            <input type="date" name="payment_date" class="form-control form-control-sm" value="<?= date('Y-m-d') ?>" required>
                         </div>
                     </div>
                     <div class="row g-2 mb-2">
@@ -516,18 +531,9 @@ $canGenDraft = \App\Services\PermissionService::can(null, 'pre_order.generate_dr
                             </select>
                         </div>
                         <div class="col-6">
-                            <label class="form-label small fw-semibold">Deposit Account</label>
-                            <select name="deposit_account_id" class="form-select form-select-sm">
-                                <option value="">Auto (by Mode)</option>
-                                <?php foreach (($depositAccounts ?? []) as $acc): ?>
-                                    <option value="<?= (int)$acc['id'] ?>"><?= e($acc['account_name']) ?></option>
-                                <?php endforeach; ?>
-                            </select>
+                            <label class="form-label small fw-semibold">Reference / UTR / Cheque No.</label>
+                            <input type="text" name="reference_no" class="form-control form-control-sm">
                         </div>
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label small fw-semibold">Reference / UTR / Cheque No.</label>
-                        <input type="text" name="reference_no" class="form-control form-control-sm">
                     </div>
                     <div class="mb-1">
                         <label class="form-label small fw-semibold">Remarks</label>
@@ -579,54 +585,79 @@ $canGenDraft = \App\Services\PermissionService::can(null, 'pre_order.generate_dr
     </div>
 </div>
 
-<!-- Quick Add Customer Modal -->
-<div class="modal fade" id="showQuickCustomerModal" tabindex="-1" aria-hidden="true">
+<!-- Quick Add Customer Modal (Exact match to Sales Entry Quick Customer Add) -->
+<?php
+$showCompState = trim((string)($companyState ?? \App\Core\Session::get('company_state', 'Maharashtra')));
+$showCompStateCode = trim((string)($companyStateCode ?? \App\Core\Session::get('company_state_code', '27')));
+if ($showCompState === '' && isset(INDIAN_STATES[$showCompStateCode])) {
+    $showCompState = INDIAN_STATES[$showCompStateCode];
+}
+$showCustomersJson = [];
+foreach (($customers ?? []) as $c) {
+    $showCustomersJson[] = [
+        'id' => (int)$c['id'],
+        'name' => (string)$c['name'],
+        'mobile' => (string)($c['mobile'] ?? ''),
+        'state' => (string)($c['state'] ?? ''),
+        'state_code' => (string)($c['state_code'] ?? ''),
+        'gstin' => (string)($c['gstin'] ?? ''),
+        'invoice_outstanding' => (float)($c['invoice_outstanding'] ?? 0),
+    ];
+}
+?>
+<div class="modal fade" id="showQuickCustomerModal" tabindex="-1" aria-labelledby="showQuickCustomerModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content">
-            <div class="modal-header bg-primary text-white py-2">
-                <h6 class="modal-title fw-bold mb-0"><i class="bi bi-person-plus me-1"></i> Quick Add Customer</h6>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        <div class="modal-content shadow-lg border-0">
+            <div class="modal-header bg-primary text-white py-3">
+                <h5 class="modal-title fw-bold" id="showQuickCustomerModalLabel">
+                    <i class="bi bi-person-plus-fill me-2"></i> Add New Customer
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <form id="showQuickCustomerForm">
                 <?= csrf_field() ?>
-                <div class="modal-body">
+                <input type="hidden" name="company_id" value="<?= e(\App\Core\Session::getCompanyId()) ?>">
+                <div class="modal-body p-3">
                     <div id="showQcAlert" class="alert alert-danger d-none py-2 small"></div>
-                    <div class="mb-2">
-                        <label class="form-label small fw-semibold">Customer Name <span class="text-danger">*</span></label>
-                        <input type="text" name="name" class="form-control form-control-sm" required>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold small">Customer / Business Name <span class="text-danger">*</span></label>
+                        <input type="text" name="name" id="showQcName" class="form-control form-control-sm" placeholder="e.g. Acme Corp / Rahul Sharma" required>
                     </div>
-                    <div class="row g-2 mb-2">
-                        <div class="col-6">
-                            <label class="form-label small fw-semibold">Mobile</label>
-                            <input type="tel" name="mobile" class="form-control form-control-sm" maxlength="15">
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small">Mobile Number</label>
+                            <input type="tel" name="mobile" id="showQcMobile" class="form-control form-control-sm" placeholder="10-digit mobile" maxlength="10">
                         </div>
-                        <div class="col-6">
-                            <label class="form-label small fw-semibold">GSTIN</label>
-                            <input type="text" name="gstin" class="form-control form-control-sm text-uppercase" maxlength="15">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small">GSTIN (Optional)</label>
+                            <input type="text" name="gstin" id="showQcGstin" class="form-control form-control-sm text-uppercase" placeholder="27ABCDE1234F1Z5" maxlength="15">
                         </div>
                     </div>
-                    <div class="row g-2 mb-2">
-                        <div class="col-6">
-                            <label class="form-label small fw-semibold">State <span class="text-danger">*</span></label>
-                            <select name="state" class="form-select form-select-sm" required>
-                                <?php foreach (($states ?? []) as $stCode => $stName): ?>
-                                    <option value="<?= e($stName) ?>"><?= e($stCode . ' - ' . $stName) ?></option>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small">State <span class="text-danger">*</span></label>
+                            <select name="state" id="showQcState" class="form-select form-select-sm" required>
+                                <?php foreach (($states ?? INDIAN_STATES) as $stCode => $stName): ?>
+                                    <?php $isDefState = (strcasecmp($stName, $showCompState) === 0 || ($showCompState === '' && (string)$stCode === (string)$showCompStateCode)); ?>
+                                    <option value="<?= e($stName) ?>" data-code="<?= e((string)$stCode) ?>" <?= $isDefState ? 'selected' : '' ?>><?= e($stName) ?> (<?= e((string)$stCode) ?>)</option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
-                        <div class="col-6">
-                            <label class="form-label small fw-semibold">Email</label>
-                            <input type="email" name="email" class="form-control form-control-sm">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small">Email (Optional)</label>
+                            <input type="email" name="email" id="showQcEmail" class="form-control form-control-sm" placeholder="customer@example.com">
                         </div>
                     </div>
-                    <div class="mb-1">
-                        <label class="form-label small fw-semibold">Address</label>
-                        <input type="text" name="address" class="form-control form-control-sm">
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold small">Billing Address / City (Optional)</label>
+                        <input type="text" name="address" id="showQcAddress" class="form-control form-control-sm" placeholder="Street / Area / City">
                     </div>
                 </div>
-                <div class="modal-footer py-2">
-                    <button type="button" class="btn btn-sm btn-light border" data-bs-dismiss="modal">Close</button>
-                    <button type="submit" id="showQcBtn" class="btn btn-sm btn-primary fw-semibold">Save & Select</button>
+                <div class="modal-footer bg-light py-2">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" id="showQcBtn" class="btn btn-sm btn-primary fw-bold px-3">
+                        <i class="bi bi-check2-circle me-1"></i> Create Customer
+                    </button>
                 </div>
             </form>
         </div>
@@ -635,16 +666,44 @@ $canGenDraft = \App\Services\PermissionService::can(null, 'pre_order.generate_dr
 
 <script>
 (function() {
+    const SHOW_COMPANY_STATE = <?= json_encode($showCompState) ?>;
+    const SHOW_COMPANY_STATE_CODE = <?= json_encode($showCompStateCode) ?>;
+    window.PO_SHOW_CUSTOMERS = <?= json_encode($showCustomersJson) ?>;
+
+    function escapeHtml(s) {
+        return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+    function normalizeText(s) {
+        return String(s || '').trim().toLowerCase();
+    }
+
     const qtyEl = document.getElementById('addBookQty');
     const rateEl = document.getElementById('addBookRate');
+    const paidEl = document.getElementById('addBookPaid');
+    const modeEl = document.getElementById('addBookPaymentMode');
     const hintEl = document.getElementById('addBookTotalHint');
-    function updateHint() {
-        if (!qtyEl || !rateEl || !hintEl) return;
+    function syncBookingPaymentMode(modeChanged = false) {
+        if (!qtyEl || !rateEl) return;
         const tot = (parseFloat(qtyEl.value) || 0) * (parseFloat(rateEl.value) || 0);
-        hintEl.textContent = 'Total: ₹' + tot.toFixed(2);
+        if (hintEl) hintEl.textContent = 'Total: ₹' + tot.toFixed(2);
+        if (!paidEl || !modeEl) return;
+        const mode = String(modeEl.value || 'credit').toLowerCase();
+        if (mode === 'credit') {
+            paidEl.readOnly = false;
+            paidEl.classList.remove('bg-light', 'fw-semibold', 'text-success');
+            if (modeChanged) {
+                paidEl.value = '0.00';
+            }
+        } else {
+            paidEl.value = tot.toFixed(2);
+            paidEl.readOnly = true;
+            paidEl.classList.add('bg-light', 'fw-semibold', 'text-success');
+        }
     }
-    if (qtyEl) qtyEl.addEventListener('input', updateHint);
-    if (rateEl) rateEl.addEventListener('input', updateHint);
+    if (qtyEl) qtyEl.addEventListener('input', () => syncBookingPaymentMode(false));
+    if (rateEl) rateEl.addEventListener('input', () => syncBookingPaymentMode(false));
+    if (modeEl) modeEl.addEventListener('change', () => syncBookingPaymentMode(true));
+    syncBookingPaymentMode(false);
 
     // Record Payment Modal wiring
     document.querySelectorAll('.btn-open-pay-modal').forEach(btn => {
@@ -675,45 +734,367 @@ $canGenDraft = \App\Services\PermissionService::can(null, 'pre_order.generate_dr
         });
     });
 
-    // Quick Add Customer AJAX wiring
+    // =========================================================================
+    // Type, Search & Select Customer Picker in Add Customer Booking Panel
+    // =========================================================================
+    const custHidden = document.getElementById('addBookingCustomerSelect');
+    const custSearch = document.getElementById('addBookingCustomerSearch');
+    const custDropdown = document.getElementById('addBookingCustomerDropdown');
+    const custClearBtn = document.getElementById('btnClearShowCustomer');
+    const bookingForm = document.getElementById('addCustomerBookingForm');
+    const qcModalEl = document.getElementById('showQuickCustomerModal');
     const qcForm = document.getElementById('showQuickCustomerForm');
+    const qcStateEl = document.getElementById('showQcState');
+
+    let custHighlightIdx = -1;
+    let custFiltered = [];
+
+    function ensureShowCompanyStateSelected() {
+        if (!qcStateEl) return;
+        let matched = false;
+        for (const opt of qcStateEl.options) {
+            if (SHOW_COMPANY_STATE && opt.value.toLowerCase() === SHOW_COMPANY_STATE.toLowerCase()) {
+                opt.selected = true;
+                matched = true;
+                break;
+            }
+        }
+        if (!matched && SHOW_COMPANY_STATE_CODE) {
+            for (const opt of qcStateEl.options) {
+                if (String(opt.dataset.code || '') === String(SHOW_COMPANY_STATE_CODE)) {
+                    opt.selected = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    function openShowQuickCustomerModal(prefillName = '') {
+        if (!qcModalEl) return false;
+        if (qcModalEl.classList.contains('show') || qcModalEl.dataset.quickOpening === '1') return false;
+        if (custDropdown) custDropdown.classList.add('d-none');
+        const trimmed = String(prefillName || '').trim();
+        qcModalEl.dataset.quickOpening = '1';
+        qcModalEl.dataset.pendingPrefill = trimmed;
+        const alertEl = document.getElementById('showQcAlert');
+        if (alertEl) { alertEl.classList.add('d-none'); alertEl.textContent = ''; }
+        if (qcForm) qcForm.reset();
+        ensureShowCompanyStateSelected();
+        const nameIn = document.getElementById('showQcName');
+        if (nameIn) nameIn.value = trimmed;
+        if (window.bootstrap && window.bootstrap.Modal) {
+            window.bootstrap.Modal.getOrCreateInstance(qcModalEl).show();
+            return true;
+        }
+        qcModalEl.dataset.quickOpening = '';
+        return false;
+    }
+
+    function selectShowCustomer(c, moveFocus = true) {
+        if (!c || !custHidden || !custSearch) return;
+        custHidden.value = String(c.id);
+        custSearch.value = c.name + (c.mobile ? ' (' + c.mobile + ')' : '');
+        if (custClearBtn) custClearBtn.classList.remove('d-none');
+        if (custDropdown) custDropdown.classList.add('d-none');
+        custHighlightIdx = -1;
+        if (moveFocus && qtyEl) {
+            qtyEl.focus();
+            try { qtyEl.select(); } catch (err) {}
+        }
+    }
+
+    function filterShowCustomers(rawQuery) {
+        const q = normalizeText(rawQuery);
+        if (!q) return window.PO_SHOW_CUSTOMERS.slice(0, 25);
+        return window.PO_SHOW_CUSTOMERS.filter(c =>
+            (c.name && c.name.toLowerCase().includes(q)) ||
+            (c.mobile && String(c.mobile).toLowerCase().includes(q)) ||
+            (c.gstin && c.gstin.toLowerCase().includes(q))
+        ).slice(0, 25);
+    }
+
+    function findExactShowCustomer(rawQuery) {
+        const q = normalizeText(rawQuery);
+        if (!q) return null;
+        return window.PO_SHOW_CUSTOMERS.find(c => normalizeText(c.name) === q) || null;
+    }
+
+    function renderShowCustomerDropdown(rawQuery) {
+        if (!custDropdown) return;
+        const trimmed = String(rawQuery || '').trim();
+        const hasExact = trimmed ? !!findExactShowCustomer(trimmed) : false;
+        custFiltered = filterShowCustomers(rawQuery);
+
+        if (!custFiltered.length) {
+            if (trimmed) {
+                custDropdown.innerHTML = `
+                    <div class="p-3 text-center text-muted small">
+                        <div class="mb-2"><i class="bi bi-search me-1"></i> No matching customer found for <strong>"${escapeHtml(trimmed)}"</strong></div>
+                        <button type="button" class="btn btn-sm btn-outline-primary fw-semibold show-create-cust-opt">
+                            <i class="bi bi-plus-circle-fill me-1"></i> Add "${escapeHtml(trimmed)}" as New Customer <kbd class="ms-1 bg-primary text-white">Enter</kbd>
+                        </button>
+                    </div>
+                `;
+                custDropdown.querySelector('.show-create-cust-opt')?.addEventListener('mousedown', function(e) {
+                    e.preventDefault();
+                    openShowQuickCustomerModal(trimmed);
+                });
+            } else {
+                custDropdown.innerHTML = `<div class="p-3 text-center text-muted small"><i class="bi bi-search me-1"></i> No customers found. Click <strong>+</strong> to add one.</div>`;
+            }
+            custDropdown.classList.remove('d-none');
+            return;
+        }
+
+        if (custHighlightIdx >= custFiltered.length) custHighlightIdx = 0;
+        let html = '';
+        custFiltered.forEach((c, idx) => {
+            const due = parseFloat(c.invoice_outstanding || 0);
+            html += `
+                <div class="type-select-option ${idx === custHighlightIdx ? 'active' : ''}" data-idx="${idx}">
+                    <div class="d-flex justify-content-between align-items-center gap-2">
+                        <div>
+                            <div class="fw-bold text-dark">${escapeHtml(c.name)}</div>
+                            <div class="text-muted small">
+                                ${c.mobile ? '<i class="bi bi-phone me-1"></i>' + escapeHtml(c.mobile) : 'No Phone'}
+                                ${c.state ? ' &bull; ' + escapeHtml(c.state) : ''}
+                                ${c.gstin ? ' &bull; GST: ' + escapeHtml(c.gstin) : ''}
+                            </div>
+                        </div>
+                        <div class="text-end text-nowrap">
+                            <span class="badge ${due > 0 ? 'bg-danger-subtle text-danger' : 'bg-success-subtle text-success'}">
+                                Due: ₹${due.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+        if (trimmed && !hasExact) {
+            html += `
+                <div class="p-2 border-top bg-light text-center">
+                    <button type="button" class="btn btn-xs btn-outline-primary fw-semibold show-create-cust-opt py-1 px-2 small">
+                        <i class="bi bi-plus-circle-fill me-1"></i> Add "${escapeHtml(trimmed)}" as New Customer
+                    </button>
+                </div>
+            `;
+        }
+        custDropdown.innerHTML = html;
+        custDropdown.classList.remove('d-none');
+
+        custDropdown.querySelectorAll('.type-select-option').forEach(opt => {
+            opt.addEventListener('mousedown', function(e) {
+                e.preventDefault();
+                const idx = parseInt(this.dataset.idx, 10);
+                if (custFiltered[idx]) selectShowCustomer(custFiltered[idx], true);
+            });
+        });
+        custDropdown.querySelector('.show-create-cust-opt')?.addEventListener('mousedown', function(e) {
+            e.preventDefault();
+            openShowQuickCustomerModal(trimmed);
+        });
+    }
+
+    if (custSearch) {
+        custSearch.addEventListener('focus', function() {
+            custHighlightIdx = -1;
+            renderShowCustomerDropdown(custHidden && custHidden.value ? '' : this.value);
+        });
+        custSearch.addEventListener('input', function() {
+            if (custHidden) custHidden.value = '';
+            if (custClearBtn) custClearBtn.classList.add('d-none');
+            custHighlightIdx = 0;
+            renderShowCustomerDropdown(this.value);
+        });
+        custSearch.addEventListener('keydown', function(e) {
+            const isOpen = custDropdown && !custDropdown.classList.contains('d-none');
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (!isOpen) {
+                    custHighlightIdx = 0;
+                    renderShowCustomerDropdown(this.value);
+                } else if (custFiltered.length) {
+                    custHighlightIdx = (custHighlightIdx + 1) % custFiltered.length;
+                    renderShowCustomerDropdown(this.value);
+                    custDropdown.querySelector('.type-select-option.active')?.scrollIntoView({ block: 'nearest' });
+                }
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (isOpen && custFiltered.length) {
+                    custHighlightIdx = (custHighlightIdx - 1 + custFiltered.length) % custFiltered.length;
+                    renderShowCustomerDropdown(this.value);
+                    custDropdown.querySelector('.type-select-option.active')?.scrollIntoView({ block: 'nearest' });
+                }
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const typed = this.value.trim();
+                if (isOpen && custHighlightIdx >= 0 && custFiltered[custHighlightIdx]) {
+                    selectShowCustomer(custFiltered[custHighlightIdx], true);
+                    return;
+                }
+                if (custHidden && custHidden.value) {
+                    if (custDropdown) custDropdown.classList.add('d-none');
+                    if (qtyEl) { qtyEl.focus(); try { qtyEl.select(); } catch (err) {} }
+                    return;
+                }
+                const exact = findExactShowCustomer(typed);
+                if (exact) {
+                    selectShowCustomer(exact, true);
+                    return;
+                }
+                if (typed !== '') {
+                    openShowQuickCustomerModal(typed);
+                }
+            } else if (e.key === 'Escape') {
+                if (isOpen) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    custDropdown.classList.add('d-none');
+                    custHighlightIdx = -1;
+                }
+            }
+        });
+        custSearch.addEventListener('blur', function() {
+            setTimeout(() => {
+                if (custDropdown) custDropdown.classList.add('d-none');
+            }, 150);
+        });
+    }
+
+    if (custClearBtn) {
+        custClearBtn.addEventListener('click', function() {
+            if (custHidden) custHidden.value = '';
+            if (custSearch) { custSearch.value = ''; custSearch.focus(); }
+            custClearBtn.classList.add('d-none');
+        });
+    }
+
+    document.getElementById('btnShowHeaderQuickCustomer')?.addEventListener('click', () => {
+        const prefill = (custHidden && !custHidden.value && custSearch) ? custSearch.value.trim() : '';
+        openShowQuickCustomerModal(prefill);
+    });
+    document.getElementById('btnInlineShowQuickCustomer')?.addEventListener('click', () => {
+        const prefill = (custHidden && !custHidden.value && custSearch) ? custSearch.value.trim() : '';
+        openShowQuickCustomerModal(prefill);
+    });
+
+    if (bookingForm) {
+        bookingForm.addEventListener('submit', function(e) {
+            if (!custHidden || !custHidden.value) {
+                e.preventDefault();
+                alert('Please type and select a customer from the suggestions (or press Enter to Quick Add).');
+                if (custSearch) custSearch.focus();
+            }
+        });
+    }
+
+    // Auto-focus name & preserve company state on Quick Customer Modal events
+    if (qcModalEl) {
+        qcModalEl.addEventListener('shown.bs.modal', function() {
+            this.dataset.quickOpening = '';
+            ensureShowCompanyStateSelected();
+            const nameIn = document.getElementById('showQcName');
+            if (nameIn) {
+                const prefill = (this.dataset.pendingPrefill || '').trim();
+                if (prefill) nameIn.value = prefill;
+                nameIn.focus();
+                if (nameIn.value) {
+                    const len = nameIn.value.length;
+                    try { nameIn.setSelectionRange(len, len); } catch (err) {}
+                }
+            }
+        });
+        qcModalEl.addEventListener('hidden.bs.modal', function() {
+            const created = this.dataset.justCreated === '1';
+            this.dataset.quickOpening = '';
+            this.dataset.pendingPrefill = '';
+            this.dataset.justCreated = '';
+            if (qcForm) qcForm.reset();
+            ensureShowCompanyStateSelected();
+            const alertEl = document.getElementById('showQcAlert');
+            if (alertEl) { alertEl.classList.add('d-none'); alertEl.textContent = ''; }
+            if (!created && custSearch && (!custHidden || !custHidden.value)) {
+                custSearch.focus();
+            }
+        });
+    }
+
+    // Auto-select state if user enters valid 2-digit GSTIN prefix
+    const showGstinEl = document.getElementById('showQcGstin');
+    if (showGstinEl && qcStateEl) {
+        showGstinEl.addEventListener('input', function() {
+            const val = this.value.trim();
+            if (val.length >= 2 && /^\d{2}/.test(val)) {
+                const code = val.substring(0, 2);
+                for (const opt of qcStateEl.options) {
+                    if (String(opt.dataset.code || '') === code) {
+                        opt.selected = true;
+                        break;
+                    }
+                }
+            }
+        });
+    }
+
+    // Quick Add Customer AJAX wiring
     if (qcForm) {
         qcForm.addEventListener('submit', async function(e) {
             e.preventDefault();
             const alertEl = document.getElementById('showQcAlert');
             const btn = document.getElementById('showQcBtn');
+            const origHtml = btn.innerHTML;
             alertEl.classList.add('d-none');
             btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Creating...';
             try {
                 const resp = await fetch('<?= url('/customers/quick-store') ?>', {
                     method: 'POST',
                     body: new FormData(this),
                     headers: { 'X-Requested-With': 'XMLHttpRequest' }
                 });
-                const res = await resp.json();
+                const text = await resp.text();
+                let res;
+                try {
+                    res = JSON.parse(text);
+                } catch (jsonErr) {
+                    alertEl.textContent = 'Server response error: ' + (text.substring(0, 100) || 'Unknown response');
+                    alertEl.classList.remove('d-none');
+                    return;
+                }
                 if (!res.success || !res.data) {
                     alertEl.textContent = res.error || res.message || 'Could not create customer.';
                     alertEl.classList.remove('d-none');
                     return;
                 }
-                const sel = document.getElementById('addBookingCustomerSelect');
-                if (sel) {
-                    const opt = document.createElement('option');
-                    opt.value = res.data.id;
-                    opt.textContent = res.data.name + (res.data.mobile ? ' (' + res.data.mobile + ')' : '');
-                    opt.selected = true;
-                    sel.insertBefore(opt, sel.options[1] || null);
-                }
+                const c = {
+                    id: parseInt(res.data.id, 10),
+                    name: String(res.data.name || ''),
+                    mobile: String(res.data.mobile || ''),
+                    state: String(res.data.state || SHOW_COMPANY_STATE || ''),
+                    state_code: String(res.data.state_code || SHOW_COMPANY_STATE_CODE || ''),
+                    gstin: String(res.data.gstin || ''),
+                    invoice_outstanding: parseFloat(res.data.invoice_outstanding || 0) || 0,
+                };
+                window.PO_SHOW_CUSTOMERS.unshift(c);
+                selectShowCustomer(c, true);
+                qcModalEl.dataset.justCreated = '1';
                 this.reset();
-                const m = bootstrap.Modal.getInstance(document.getElementById('showQuickCustomerModal'));
+                ensureShowCompanyStateSelected();
+                const m = bootstrap.Modal.getInstance(qcModalEl);
                 if (m) m.hide();
+                if (typeof showToast === 'function') {
+                    showToast(`Customer "${c.name}" created and selected!`, 'success');
+                }
             } catch (err) {
                 alertEl.textContent = 'Error: ' + err.message;
                 alertEl.classList.remove('d-none');
             } finally {
                 btn.disabled = false;
+                btn.innerHTML = origHtml;
             }
         });
     }
+
+    ensureShowCompanyStateSelected();
 })();
 </script>

@@ -132,13 +132,13 @@ $balanceAfterAdvance = max(0.0, round($grandTotal - $advanceApplied, 2));
                     <div class="row g-3">
                         <div class="col-md-4">
                             <label class="form-label small fw-semibold">Invoice Date</label>
-                            <input type="text" name="invoice_date" class="form-control form-control-sm myslip-date"
-                                   value="<?= e(formatDate($d['draft_date'] ?? date('Y-m-d'))) ?>" <?= $isOpen ? 'required' : 'disabled' ?>>
+                            <input type="date" name="invoice_date" class="form-control form-control-sm"
+                                   value="<?= e(parseDateToDb($d['draft_date'] ?? '') ?: date('Y-m-d')) ?>" <?= $isOpen ? 'required' : 'disabled' ?>>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small fw-semibold">Due Date</label>
-                            <input type="text" name="due_date" class="form-control form-control-sm myslip-date"
-                                   value="<?= e(date('d-m-Y', strtotime('+15 days'))) ?>" <?= $isOpen ? '' : 'disabled' ?>>
+                            <input type="date" name="due_date" class="form-control form-control-sm"
+                                   value="<?= e(date('Y-m-d', strtotime('+15 days'))) ?>" <?= $isOpen ? '' : 'disabled' ?>>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small fw-semibold">Balance Payment Mode</label>

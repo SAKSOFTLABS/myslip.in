@@ -532,22 +532,38 @@ class PreOrderService
             $userId
         );
 
-        // Optional initial advance payment
-        $initialPaid = round(max(0.0, (float)($input['paid_amount'] ?? 0)), 2);
-        if ($initialPaid > 0) {
-            $payMode = strtolower(trim((string)($input['payment_mode'] ?? 'cash')));
-            if (!array_key_exists($payMode, self::PAYMENT_MODES)) {
-                $payMode = 'cash';
+        // Payment mode rule:
+        //   - Cash, UPI, Bank Transfer, Cheque => Paid in full immediately
+        //   - Credit => Pending (0 paid by default, or optional partial advance if explicitly entered)
+        $payMode = strtolower(trim((string)($input['payment_mode'] ?? 'credit')));
+        $rawPaid = round(max(0.0, (float)($input['paid_amount'] ?? 0)), 2);
+        $depositAccId = !empty($input['deposit_account_id']) ? (int)$input['deposit_account_id'] : null;
+
+        if (array_key_exists($payMode, self::PAYMENT_MODES)) {
+            $initialPaid = $totalAmount;
+            if ($initialPaid > 0) {
+                self::recordPaymentInternal($db, $companyId, $fyId, $bookingId, $userId, [
+                    'amount' => $initialPaid,
+                    'payment_mode' => $payMode,
+                    'payment_date' => $bookingDate,
+                    'deposit_account_id' => $depositAccId,
+                    'reference_no' => trim((string)($input['payment_reference'] ?? '')),
+                    'remarks' => trim((string)($input['payment_remarks'] ?? 'Pre-Order Booking Payment')),
+                ]);
             }
-            $depositAccId = !empty($input['deposit_account_id']) ? (int)$input['deposit_account_id'] : null;
-            self::recordPaymentInternal($db, $companyId, $fyId, $bookingId, $userId, [
-                'amount' => $initialPaid,
-                'payment_mode' => $payMode,
-                'payment_date' => $bookingDate,
-                'deposit_account_id' => $depositAccId,
-                'reference_no' => trim((string)($input['payment_reference'] ?? '')),
-                'remarks' => trim((string)($input['payment_remarks'] ?? 'Initial Pre-Order Advance')),
-            ]);
+        } else {
+            // Credit (Pending): unpaid unless an explicit partial advance (> 0) was entered
+            $initialPaid = min($totalAmount, $rawPaid);
+            if ($initialPaid > 0) {
+                self::recordPaymentInternal($db, $companyId, $fyId, $bookingId, $userId, [
+                    'amount' => $initialPaid,
+                    'payment_mode' => 'cash',
+                    'payment_date' => $bookingDate,
+                    'deposit_account_id' => $depositAccId,
+                    'reference_no' => trim((string)($input['payment_reference'] ?? '')),
+                    'remarks' => trim((string)($input['payment_remarks'] ?? 'Initial Pre-Order Advance (Credit Booking)')),
+                ]);
+            }
         }
 
         return $bookingId;
@@ -2140,16 +2156,27 @@ class PreOrderService
         return $po;
     }
 
+    public static function getBookingCompanyId(int $bookingId): int
+    {
+        if ($bookingId <= 0) return 0;
+        self::ensureSchemaAndPermissions();
+        $db = Database::getInstance();
+        return (int)$db->fetchValue("SELECT `company_id` FROM `pre_order_bookings` WHERE `id` = :id LIMIT 1", ['id' => $bookingId]);
+    }
+
     public static function getBookingDetails(int $companyId, int $bookingId): ?array
     {
         self::ensureSchemaAndPermissions();
         $db = Database::getInstance();
         $b = $db->fetchOne(
             "SELECT b.*, po.voucher_number, po.pre_order_date, po.delivery_date, po.item_id, po.item_code, po.item_name, po.unit_name, po.max_quantity,
-                    c.email AS customer_email, c.gstin AS customer_gstin, c.billing_address AS customer_address
+                    c.email AS customer_email, c.gstin AS customer_gstin, c.billing_address AS customer_address,
+                    c.state AS customer_state, c.state_code AS customer_state_code,
+                    i.hsn_sac AS item_hsn_sac, i.gst_rate AS item_gst_rate
              FROM `pre_order_bookings` b
              JOIN `pre_orders` po ON po.id = b.pre_order_id
              LEFT JOIN `customers` c ON c.id = b.customer_id
+             LEFT JOIN `items` i ON i.id = po.item_id
              WHERE b.id = :id AND b.company_id = :cid LIMIT 1",
             ['id' => $bookingId, 'cid' => $companyId]
         );

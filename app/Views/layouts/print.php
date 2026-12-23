@@ -184,17 +184,25 @@
 
 <div class="no-print bg-dark text-white p-3 d-flex justify-content-between align-items-center gap-2 border-bottom border-secondary" style="width: 100%; min-width: 1024px; box-sizing: border-box;">
     <div class="d-flex align-items-center gap-2">
+        <?php
+        $toolbarDocLabel = $documentLabel ?? 'Invoice';
+        $toolbarBackUrl = $backUrl ?? url('/sales');
+        $toolbarBackLabel = $backLabel ?? 'Back to Invoices';
+        ?>
         <?php if (!empty($isPublicView)): ?>
             <span class="fw-bold fs-6 text-white d-inline-flex align-items-center">
-                <i class="bi bi-receipt-cutoff text-warning me-2"></i> <?= e($company['company_name'] ?? 'MYSLIP') ?> — Invoice #<?= e($sale['invoice_number'] ?? '') ?>
+                <i class="bi bi-receipt-cutoff text-warning me-2"></i> <?= e($company['company_name'] ?? 'MYSLIP') ?> — <?= e($toolbarDocLabel) ?> #<?= e($sale['invoice_number'] ?? '') ?>
             </span>
         <?php else: ?>
-            <a href="<?= url('/sales') ?>" class="btn btn-sm btn-outline-light me-1">
-                <i class="bi bi-arrow-left me-1"></i> Back to Invoices
+            <a href="<?= e($toolbarBackUrl) ?>" class="btn btn-sm btn-outline-light me-1">
+                <i class="bi bi-arrow-left me-1"></i> <?= e($toolbarBackLabel) ?>
             </a>
             <span class="fw-semibold text-light small">
-                Invoice #<?= e($sale['invoice_number'] ?? '') ?>
+                <?= e($toolbarDocLabel) ?> #<?= e($sale['invoice_number'] ?? '') ?>
             </span>
+            <?php if (!empty($justCreatedBanner)): ?>
+                <span class="badge bg-success ms-2"><i class="bi bi-check-circle me-1"></i><?= e($justCreatedBanner) ?></span>
+            <?php endif; ?>
         <?php endif; ?>
     </div>
     <div class="d-flex align-items-center gap-2">

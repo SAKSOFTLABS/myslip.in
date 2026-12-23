@@ -73,11 +73,11 @@ $fmtQty = static function ($q): string {
             <input type="hidden" name="type" value="<?= e($type) ?>">
             <div class="col-md-3">
                 <label class="form-label small text-muted mb-1">Start Date</label>
-                <input type="text" name="start_date" class="form-control form-control-sm myslip-date" placeholder="DD-MM-YYYY" value="<?= e($rawFilters['start_date'] ?? '') ?>">
+                <input type="date" name="start_date" class="form-control form-control-sm" value="<?= e(parseDateToDb($rawFilters['start_date'] ?? '') ?: '') ?>">
             </div>
             <div class="col-md-3">
                 <label class="form-label small text-muted mb-1">End Date</label>
-                <input type="text" name="end_date" class="form-control form-control-sm myslip-date" placeholder="DD-MM-YYYY" value="<?= e($rawFilters['end_date'] ?? '') ?>">
+                <input type="date" name="end_date" class="form-control form-control-sm" value="<?= e(parseDateToDb($rawFilters['end_date'] ?? '') ?: '') ?>">
             </div>
             <div class="col-md-3">
                 <label class="form-label small text-muted mb-1">Item Filter</label>

@@ -158,8 +158,8 @@ $canReports = \App\Services\PermissionService::can(null, 'pre_order.view_reports
             <div class="col-md-2">
                 <label class="form-label small text-muted mb-1">Date Range</label>
                 <div class="input-group input-group-sm">
-                    <input type="text" name="start_date" class="form-control myslip-date" placeholder="DD-MM-YYYY" value="<?= e($rawFilters['start_date'] ?? '') ?>">
-                    <input type="text" name="end_date" class="form-control myslip-date" placeholder="DD-MM-YYYY" value="<?= e($rawFilters['end_date'] ?? '') ?>">
+                    <input type="date" name="start_date" class="form-control form-control-sm" value="<?= e(parseDateToDb($rawFilters['start_date'] ?? '') ?: '') ?>">
+                    <input type="date" name="end_date" class="form-control form-control-sm" value="<?= e(parseDateToDb($rawFilters['end_date'] ?? '') ?: '') ?>">
                 </div>
             </div>
             <div class="col-md-2 d-flex gap-1">
