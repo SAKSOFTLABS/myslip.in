@@ -55,6 +55,9 @@ $companyName = \App\Core\Session::get('company_name', 'MYSLIP');
             <a href="<?= url('/dashboard') ?>" class="btn btn-primary btn-sm px-3">
                 <i class="bi bi-speedometer2 me-1"></i> Return to Dashboard
             </a>
+            <a href="<?= url('/logout') ?>" class="btn btn-outline-danger btn-sm px-3">
+                <i class="bi bi-box-arrow-right me-1"></i> Sign Out
+            </a>
         </div>
         <div class="mt-4 pt-3 border-top text-muted" style="font-size: 0.78rem;">
             If you believe you need access to this feature, please contact your Company Administrator.

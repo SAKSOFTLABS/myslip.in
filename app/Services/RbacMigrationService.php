@@ -163,6 +163,13 @@ class RbacMigrationService
         $roleCount = self::seedDefaultRoles($db);
         $log[] = "Default system roles synced: {$roleCount} role templates.";
 
+        // 8. Bump permission_version so any existing logged-in sessions immediately reload newly seeded permissions
+        try {
+            $db->execute("UPDATE `company_users` SET `permission_version` = COALESCE(`permission_version`, 1) + 1");
+        } catch (\Throwable $e) {
+            // Non-fatal if company_users is empty
+        }
+
         return $log;
     }
 

@@ -21,6 +21,9 @@ class PermissionService
     /** @var array<string, array> Per-request in-memory cache keyed by "{userId}:{companyId}" */
     private static array $contextCache = [];
 
+    /** @var array<string, bool> Tracks contexts already force-refreshed once in this request */
+    private static array $refreshedCacheKeys = [];
+
     /**
      * Resolve user ID from int|array|null (defaults to current session user)
      */
@@ -108,16 +111,24 @@ class PermissionService
         }
 
         $permVersion = (int)($membership['permission_version'] ?? 1);
+        $currentAppVer = function_exists('app_version') ? (string)app_version() : 'cloud';
 
-        // Reuse session cache if valid and matching permission_version
+        // Reuse session cache only if user, company, permission_version, and app_version match,
+        // and never trust a stale admin cache missing core `dashboard.view`.
         if (!$forceRefresh && $isCurrentSessionUser && !empty($_SESSION['_rbac_cache'])) {
             $sc = $_SESSION['_rbac_cache'];
+            $cachedCtx = $sc['context'] ?? [];
+            $isStaleAdminCache = (!empty($cachedCtx['is_company_admin']) || !empty($cachedCtx['is_primary_admin']))
+                && empty($cachedCtx['permissions']['dashboard.view']);
             if (
+                !$isStaleAdminCache &&
+                ($sc['cache_schema'] ?? 0) === 2 &&
+                ($sc['app_version'] ?? '') === $currentAppVer &&
                 ($sc['user_id'] ?? 0) === $userId &&
                 ($sc['company_id'] ?? 0) === $compId &&
                 ($sc['permission_version'] ?? -1) === $permVersion
             ) {
-                return self::$contextCache[$cacheKey] = $sc['context'];
+                return self::$contextCache[$cacheKey] = $cachedCtx;
             }
         }
 
@@ -247,10 +258,15 @@ class PermissionService
             'permission_version' => $permVersion,
         ];
 
+        if ($forceRefresh) {
+            self::$refreshedCacheKeys[$cacheKey] = true;
+        }
         self::$contextCache[$cacheKey] = $ctx;
 
         if ($isCurrentSessionUser) {
             $_SESSION['_rbac_cache'] = [
+                'cache_schema' => 2,
+                'app_version' => $currentAppVer,
                 'user_id' => $userId,
                 'company_id' => $compId,
                 'permission_version' => $permVersion,
@@ -293,19 +309,21 @@ class PermissionService
             return true;
         }
 
-        // Auto-refresh stale session RBAC cache when checking newly added barcode.* or pre_order.* permissions for Company Admins
-        if (str_starts_with($permission, 'barcode.') && !empty($ctx['is_company_admin'])) {
-            BarcodeService::ensureSchemaAndPermissions();
-            $freshCtx = self::getContext($user, $companyId, true);
-            if (!empty($freshCtx['permissions'][$permission])) {
-                return true;
+        // Auto-refresh stale session RBAC cache once when a Company Admin / Primary Admin misses a permission
+        if (!empty($ctx['is_company_admin']) || !empty($ctx['is_primary_admin'])) {
+            $userIdForKey = self::resolveUserId($user);
+            $compIdForKey = self::resolveCompanyId($companyId);
+            $cKey = ($userIdForKey ?? 0) . ':' . ($compIdForKey ?? 0);
+            if (str_starts_with($permission, 'barcode.')) {
+                BarcodeService::ensureSchemaAndPermissions();
+            } elseif (str_starts_with($permission, 'pre_order.')) {
+                PreOrderService::ensureSchemaAndPermissions();
             }
-        }
-        if (str_starts_with($permission, 'pre_order.') && !empty($ctx['is_company_admin'])) {
-            PreOrderService::ensureSchemaAndPermissions();
-            $freshCtx = self::getContext($user, $companyId, true);
-            if (!empty($freshCtx['permissions'][$permission])) {
-                return true;
+            if (empty(self::$refreshedCacheKeys[$cKey])) {
+                $freshCtx = self::getContext($user, $companyId, true);
+                if (!empty($freshCtx['permissions'][$permission])) {
+                    return true;
+                }
             }
         }
 

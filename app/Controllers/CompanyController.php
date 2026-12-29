@@ -194,6 +194,7 @@ class CompanyController extends Controller
             $company = $db->fetchOne("SELECT * FROM `companies` WHERE id = :id", ['id' => $companyId]);
             $fy = $db->fetchOne("SELECT * FROM `financial_years` WHERE id = :id", ['id' => $fyId]);
             Session::setTenant($company, $fy, 1);
+            \App\Services\PermissionService::clearCache((int)$userId, (int)$companyId);
 
             AuditLog::log('Company Created', 'Company', $companyId);
         });
