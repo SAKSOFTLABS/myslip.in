@@ -5,16 +5,16 @@
     "display_version":  "V1.12.6",
     "released_at":  "2026-12-29",
     "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.12.6.zip",
-    "patch_sha256":  "58DD34BC10B48EE2D9727CA956D8385D3C088C1BABA92277370E530A4F1D944A",
+    "patch_sha256":  "9AAC7DF78583C5DD6499EB1C343ED5CF00D6F1E5D1F39D77E144699B14E7C51D",
     "patch_size_bytes":  3529603,
     "download_url":  "https://myslip.in/updates/myslip-app-patch-1.12.6.zip",
-    "sha256":  "58DD34BC10B48EE2D9727CA956D8385D3C088C1BABA92277370E530A4F1D944A",
+    "sha256":  "9AAC7DF78583C5DD6499EB1C343ED5CF00D6F1E5D1F39D77E144699B14E7C51D",
     "size_bytes":  3529603,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Automatically invalidate stale RBAC session cache on app updates \u0026 RBAC migrations (fixes persistent 403 dashboard.view without requiring logout)",
-                          "Clear cached permissions immediately on new company creation",
-                          "Add Sign Out button to HTTP 403 Permission Required screen"
+                          "Automatically invalidate stale RBAC session cache on app updates \u0026 RBAC migrations (fixes persistent 403 dashboard.view)",
+                          "Grant standard Windows Users Modify permissions on C:\\ProgramData\\MYSLIP and auto-heal EPERM during in-place updates",
+                          "Remove all remaining hardcoded xampp paths from bundled php.ini and add Sign Out button to HTTP 403 page"
                       ]
 }
