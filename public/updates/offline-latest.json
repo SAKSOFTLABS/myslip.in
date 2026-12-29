@@ -1,21 +1,19 @@
 {
     "app":  "MYSLIP Studio",
     "update_type":  "patch",
-    "version":  "1.12.3",
-    "display_version":  "V1.12.3",
-    "released_at":  "2026-12-23",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.12.3.zip",
-    "patch_sha256":  "373C9A5B160EAE0AF60563380D1A75B681E4F97FF9E678A3FD0287658D305F8F",
-    "patch_size_bytes":  3528018,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.12.3.zip",
-    "sha256":  "373C9A5B160EAE0AF60563380D1A75B681E4F97FF9E678A3FD0287658D305F8F",
-    "size_bytes":  3528018,
+    "version":  "1.12.4",
+    "display_version":  "V1.12.4",
+    "released_at":  "2026-12-29",
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.12.4.zip",
+    "patch_sha256":  "AB70D3EABBA6D0A470E255EEB6A8EFAB9E0FAEBC28310D7BE1C33190160EE14B",
+    "patch_size_bytes":  3528699,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.12.4.zip",
+    "sha256":  "AB70D3EABBA6D0A470E255EEB6A8EFAB9E0FAEBC28310D7BE1C33190160EE14B",
+    "size_bytes":  3528699,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Financial Year Closing, Provisional Opening, Reconciliation \u0026 Safe Delete FY",
-                          "Multiple Payment Mode Settlement Window (Split Payment) in Sales \u0026 Purchase",
-                          "Pre-Order Type-Search Item \u0026 Customer, Sales-style Quick Customer with auto Company State \u0026 Date Pickers",
-                          "Credit (Pending) vs Paid Pre-Order modes + Automatic Pre-Order Invoice with WhatsApp Share \u0026 Dynamic UPI QR Code"
+                          "Fix Bulk Import Items temporary upload folder permission error in MYSLIP Studio Offline Edition",
+                          "Ensure portable backup export always uses writable ProgramData backup directory"
                       ]
 }

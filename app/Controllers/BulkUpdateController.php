@@ -16,10 +16,52 @@ class BulkUpdateController extends Controller
 {
     private function getTempDir(): string
     {
-        $dir = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'tmp_imports';
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0775, true);
+        $candidates = [];
+
+        // 1. Prefer Offline/Deployment writable data_dir (e.g. C:\ProgramData\MYSLIP\tmp_imports)
+        //    so Program Files read-only installations never fail on write.
+        if (class_exists('\App\Core\DeploymentContainer')) {
+            try {
+                $dataDir = trim((string)\App\Core\DeploymentContainer::config('paths.data_dir', ''));
+                if ($dataDir !== '') {
+                    $candidates[] = rtrim($dataDir, "\\/") . DIRECTORY_SEPARATOR . 'tmp_imports';
+                }
+            } catch (\Throwable $e) {
+                // ignore and continue to fallbacks
+            }
         }
+        $envDataDir = trim((string)env('MYSLIP_DATA_DIR', ''));
+        if ($envDataDir !== '') {
+            $candidates[] = rtrim($envDataDir, "\\/") . DIRECTORY_SEPARATOR . 'tmp_imports';
+        }
+
+        // 2. Cloud / standard project storage directory
+        $candidates[] = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'tmp_imports';
+
+        // 3. Guaranteed writable OS temp directory fallback
+        $candidates[] = rtrim(sys_get_temp_dir(), "\\/") . DIRECTORY_SEPARATOR . 'myslip_tmp_imports';
+
+        $dir = '';
+        foreach (array_unique($candidates) as $candidate) {
+            if (!is_dir($candidate)) {
+                @mkdir($candidate, 0775, true);
+            }
+            if (!is_dir($candidate)) {
+                continue;
+            }
+            // Verify real write capability (Windows ACLs on Program Files can fool is_writable())
+            $probe = $candidate . DIRECTORY_SEPARATOR . '.write_test_' . getmypid();
+            if (@file_put_contents($probe, '1') !== false) {
+                @unlink($probe);
+                $dir = $candidate;
+                break;
+            }
+        }
+
+        if ($dir === '') {
+            throw new RuntimeException('No writable temporary directory available for item import.');
+        }
+
         // Opportunistically clean temp import batches older than 2 hours
         $cutoff = time() - 7200;
         foreach (glob($dir . DIRECTORY_SEPARATOR . 'imp_*.json') ?: [] as $f) {

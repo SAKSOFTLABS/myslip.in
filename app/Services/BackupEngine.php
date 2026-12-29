@@ -325,26 +325,40 @@ class BackupEngine
 
     private static function resolveBackupDir(): string
     {
+        $candidates = [];
         if (class_exists('\App\Core\DeploymentContainer')) {
             try {
-                $dir = (string)\App\Core\DeploymentContainer::config('paths.backups_dir', '');
-                if ($dir !== '') {
-                    if (!is_dir($dir)) {
-                        @mkdir($dir, 0750, true);
-                    }
-                    if (is_dir($dir) && is_writable($dir)) {
-                        return rtrim($dir, "\\/");
+                foreach (['paths.backups', 'paths.backups_dir'] as $cfgKey) {
+                    $dir = trim((string)\App\Core\DeploymentContainer::config($cfgKey, ''));
+                    if ($dir !== '') {
+                        $candidates[] = rtrim($dir, "\\/");
                     }
                 }
             } catch (\Throwable $e) {
                 // fallback below
             }
         }
-        $dir = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'backups';
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0775, true);
+        $envDataDir = trim((string)(function_exists('env') ? env('MYSLIP_DATA_DIR', '') : (getenv('MYSLIP_DATA_DIR') ?: '')));
+        if ($envDataDir !== '') {
+            $candidates[] = rtrim($envDataDir, "\\/") . DIRECTORY_SEPARATOR . 'backups';
         }
-        return $dir;
+        $candidates[] = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'backups';
+        $candidates[] = rtrim(sys_get_temp_dir(), "\\/") . DIRECTORY_SEPARATOR . 'myslip_backups';
+
+        foreach (array_unique($candidates) as $candidate) {
+            if (!is_dir($candidate)) {
+                @mkdir($candidate, 0750, true);
+            }
+            if (!is_dir($candidate)) {
+                continue;
+            }
+            $probe = $candidate . DIRECTORY_SEPARATOR . '.write_test_' . getmypid();
+            if (@file_put_contents($probe, '1') !== false) {
+                @unlink($probe);
+                return $candidate;
+            }
+        }
+        return rtrim(sys_get_temp_dir(), "\\/");
     }
 
     private static function ensureModuleSchemasBeforeRestore(): void
