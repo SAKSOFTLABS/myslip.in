@@ -10,6 +10,8 @@ use App\Models\Item;
 use App\Models\Purchase;
 use App\Services\ExportEngine;
 use App\Services\SettlementEngine;
+use App\Services\BarcodePictureService;
+use App\Services\GlobalSettingsService;
 
 /**
  * PurchaseReportController
@@ -1046,11 +1048,16 @@ class PurchaseReportController extends Controller
 
         $vendors = (new Vendor())->all(['status' => 'active'], 'name ASC');
         $returnQuery = trim($this->request->input('return_query', ''));
+        $lineIds = array_map(static fn($r) => (int)($r['line_id'] ?? 0), $transactions);
+        $unitPicStats = BarcodePictureService::getStatsByPurchaseItemIds((int)$companyId, $lineIds);
+        $itemPictureEnabled = GlobalSettingsService::isItemPictureAgainstBarcodeEnabled((int)$companyId);
 
         $this->view('reports.purchases.item_history', [
             'pageTitle' => 'Purchase History: ' . $item['name'],
             'item' => $item,
             'transactions' => $transactions,
+            'unitPicStats' => $unitPicStats,
+            'itemPictureEnabled' => $itemPictureEnabled,
             'vendors' => $vendors,
             'returnQueryString' => $returnQuery,
             'gstEnabled' => Session::get('gst_enabled', false),
@@ -1060,6 +1067,67 @@ class PurchaseReportController extends Controller
                 'vendor_id' => $vendorId,
                 'purchase_number' => $purchaseNumber
             ]
+        ]);
+    }
+
+    /**
+     * Purchase Item-wise Report -> Purchase Bill Drill-Down:
+     * Displays individual purchased physical units / barcodes belonging to an item inside a Purchase Bill
+     * with a "View Picture" hyperlink for each barcode that has a captured photograph.
+     */
+    public function itemBillUnits(int $purchaseId, int $itemId): void
+    {
+        $companyId = (int)(Session::getCompanyId() ?? 0);
+        $db = Database::getInstance();
+
+        $purchase = $db->fetchOne(
+            "SELECT p.*, v.vendor_code, v.mobile AS vendor_mobile
+             FROM `purchases` p
+             LEFT JOIN `vendors` v ON v.id = p.vendor_id
+             WHERE p.id = :pid AND p.company_id = :cid
+             LIMIT 1",
+            ['pid' => $purchaseId, 'cid' => $companyId]
+        );
+        if (!$purchase) {
+            $this->flash('danger', 'Purchase bill not found.');
+            $this->redirect('/reports/purchases/item-wise');
+            return;
+        }
+
+        $item = $db->fetchOne(
+            "SELECT i.*, COALESCE(ig.name, 'General') AS group_name, COALESCE(u.short_name, 'PCS') AS unit_name
+             FROM `items` i
+             LEFT JOIN `item_groups` ig ON i.group_id = ig.id
+             LEFT JOIN `units` u ON i.unit_id = u.id
+             WHERE i.id = :iid AND i.company_id = :cid
+             LIMIT 1",
+            ['iid' => $itemId, 'cid' => $companyId]
+        );
+        if (!$item) {
+            $this->flash('danger', 'Item not found.');
+            $this->redirect('/reports/purchases/item-wise');
+            return;
+        }
+
+        $purchaseLines = $db->fetchAll(
+            "SELECT * FROM `purchase_items`
+             WHERE `company_id` = :cid AND `purchase_id` = :pid AND `item_id` = :iid
+             ORDER BY `id` ASC",
+            ['cid' => $companyId, 'pid' => $purchaseId, 'iid' => $itemId]
+        );
+
+        $units = BarcodePictureService::getUnitBarcodesWithPictures($companyId, $purchaseId, $itemId);
+        $returnQuery = trim((string)$this->request->input('return_query', ''));
+
+        $this->view('reports.purchases.item_bill_units', [
+            'pageTitle' => $item['name'] . ' — Bill ' . $purchase['purchase_number'],
+            'purchase' => $purchase,
+            'item' => $item,
+            'purchaseLines' => $purchaseLines,
+            'units' => $units,
+            'isOfflineEdition' => BarcodePictureService::isOfflineEdition(),
+            'returnQueryString' => $returnQuery,
+            'gstEnabled' => Session::get('gst_enabled', false),
         ]);
     }
 

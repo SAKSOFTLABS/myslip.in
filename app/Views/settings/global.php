@@ -19,6 +19,9 @@ $bcEnt = $barcodeEntitlement ?? \App\Services\BarcodeLicenseService::getEntitlem
 $bcIsOffline = !empty($bcEnt['is_offline']);
 $bcEntitled = !empty($bcEnt['entitled']);
 $bcReq = $barcodeRequestData ?? null;
+$itemPicEnabled = !empty($currentSettings[\App\Services\GlobalSettingsService::KEY_ENABLE_ITEM_PICTURE_AGAINST_BARCODE]);
+$itemPicCfg = $itemPictureStorageConfig ?? \App\Services\BarcodePictureService::getStorageConfig((int)(\App\Core\Session::getCompanyId() ?? 0));
+$itemPicIsOffline = !empty($itemPicCfg['is_offline']);
 $canManageBarcode = can_any(['barcode.manage_config', 'settings.manage']);
 $canDesignBarcode = can_any(['barcode.design', 'barcode.manage_config', 'settings.manage']);
 ?>
@@ -257,6 +260,115 @@ $canDesignBarcode = can_any(['barcode.design', 'barcode.manage_config', 'setting
                     <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal" id="btnCancelSalePriceConfig">Cancel</button>
                     <button type="submit" class="btn btn-sm btn-primary fw-bold px-4" id="btnSaveSalePriceConfig" data-enter-save="true">
                         <i class="bi bi-check2-circle me-1"></i> Save
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Item Picture Against Barcode — Storage Configuration Modal -->
+<div class="modal fade" id="itemPictureStorageModal" tabindex="-1" aria-labelledby="itemPictureStorageModalLabel" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header bg-primary text-white py-3">
+                <h5 class="modal-title fw-bold fs-6" id="itemPictureStorageModalLabel">
+                    <i class="bi bi-camera-fill me-2"></i> Item Picture Storage Configuration
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="itemPictureStorageForm">
+                <?= csrf_field() ?>
+                <div class="modal-body p-3">
+                    <div id="itemPicConfigAlert" class="alert alert-danger d-none py-2 small mb-3"></div>
+                    <div class="alert alert-info py-2 small mb-3">
+                        <i class="bi bi-info-circle-fill me-1"></i>
+                        <strong>Barcode-wise Item Pictures:</strong> Each physical unit purchased gets its own unique barcode and individual photograph. Image files remain strictly in local storage (never uploaded to the cloud server in Cloud Edition).
+                    </div>
+
+                    <?php if ($itemPicIsOffline): ?>
+                        <div class="mb-3">
+                            <span class="badge bg-success-subtle text-success border border-success-subtle mb-2">
+                                <i class="bi bi-hdd-fill me-1"></i> Offline / LAN Local Server Storage
+                            </span>
+                            <label class="form-label fw-semibold small mb-1" for="itemPicOfflineDir">Local Storage Directory Path</label>
+                            <input type="text"
+                                   class="form-control form-control-sm font-monospace"
+                                   id="itemPicOfflineDir"
+                                   name="offline_storage_dir"
+                                   placeholder="<?= e($itemPicCfg['default_offline_dir'] ?? 'C:\ProgramData\MYSLIP\barcode_pictures') ?>"
+                                   value="<?= e($itemPicCfg['offline_storage_dir'] ?? '') ?>">
+                            <div class="form-text small">
+                                Leave blank to use the default persistent folder: <code class="text-dark"><?= e($itemPicCfg['default_offline_dir'] ?? '') ?></code>.<br>
+                                Authorized LAN workstations automatically view saved pictures securely through the local MYSLIP server without exposing OS file paths.
+                            </div>
+                        </div>
+                    <?php else: ?>
+                        <div class="mb-3">
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle mb-2">
+                                <i class="bi bi-laptop me-1"></i> Cloud Edition — Local Browser / Device Storage
+                            </span>
+                            <p class="small text-muted mb-2">
+                                Select how photographs are saved locally on this device (only metadata &amp; barcode links are stored in the database):
+                            </p>
+                            <div class="d-grid gap-2">
+                                <label class="border rounded-3 p-3 d-flex align-items-start gap-3 item-pic-mode-opt" for="cloudPicModeOpfs" style="cursor: pointer;">
+                                    <input class="form-check-input mt-1"
+                                           type="radio"
+                                           name="cloud_storage_mode"
+                                           id="cloudPicModeOpfs"
+                                           value="browser_opfs"
+                                           <?= ($itemPicCfg['cloud_storage_mode'] ?? 'browser_opfs') !== 'browser_fsa' ? 'checked' : '' ?>>
+                                    <div>
+                                        <div class="fw-bold text-dark">1. Browser Origin Private File System (OPFS) <span class="badge bg-success-subtle text-success ms-1">Recommended</span></div>
+                                        <div class="small text-muted">Automatically persists photos in this browser's dedicated local file storage (with IndexedDB fallback). Works across restarts with zero folder prompts.</div>
+                                    </div>
+                                </label>
+
+                                <label class="border rounded-3 p-3 d-flex align-items-start gap-3 item-pic-mode-opt" for="cloudPicModeFsa" style="cursor: pointer;">
+                                    <input class="form-check-input mt-1"
+                                           type="radio"
+                                           name="cloud_storage_mode"
+                                           id="cloudPicModeFsa"
+                                           value="browser_fsa"
+                                           <?= ($itemPicCfg['cloud_storage_mode'] ?? '') === 'browser_fsa' ? 'checked' : '' ?>>
+                                    <div class="flex-grow-1">
+                                        <div class="fw-bold text-dark">2. Local Computer Folder (File System Access API)</div>
+                                        <div class="small text-muted mb-2">Save actual JPG/PNG/WebP files into a folder you choose on your computer (supported on Chrome / Edge / Brave).</div>
+                                        <div class="d-flex flex-wrap align-items-center gap-2">
+                                            <button type="button" class="btn btn-xs btn-outline-primary fw-semibold" id="btnPickCloudPicFolder">
+                                                <i class="bi bi-folder2-open me-1"></i> Select Local Folder
+                                            </button>
+                                            <span id="cloudPicFolderStatus" class="small text-muted">
+                                                <?= !empty($itemPicCfg['cloud_folder_label']) ? ('Selected: ' . e($itemPicCfg['cloud_folder_label'])) : 'No folder selected yet' ?>
+                                            </span>
+                                        </div>
+                                        <input type="hidden" name="cloud_folder_label" id="itemPicCloudFolderLabel" value="<?= e($itemPicCfg['cloud_folder_label'] ?? '') ?>">
+                                    </div>
+                                </label>
+                            </div>
+                            <div class="alert alert-warning py-2 small mt-2 mb-0">
+                                <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                                <strong>Multi-Computer Note:</strong> Because Cloud Edition keeps photos strictly on the local device/browser where they were captured, opening the same Cloud account from a different computer will show the barcode link and device note rather than the image unless a shared local folder is reconnected.
+                            </div>
+                        </div>
+                    <?php endif; ?>
+
+                    <div class="row g-3 pt-2 border-top">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small mb-1" for="itemPicMaxSizeMb">Max Image Size (MB)</label>
+                            <input type="number" class="form-control form-control-sm" id="itemPicMaxSizeMb" name="max_file_size_mb" min="1" max="15" value="<?= (int)($itemPicCfg['max_file_size_mb'] ?? 8) ?>">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small mb-1" for="itemPicJpegQuality">Camera Capture Quality (%)</label>
+                            <input type="number" class="form-control form-control-sm" id="itemPicJpegQuality" name="jpeg_quality" min="60" max="95" value="<?= (int)($itemPicCfg['jpeg_quality'] ?? 85) ?>">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-sm btn-primary fw-bold px-4" id="btnSaveItemPicConfig" data-enter-save="true">
+                        <i class="bi bi-check2-circle me-1"></i> Save Configuration
                     </button>
                 </div>
             </form>
@@ -1321,5 +1433,138 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     })();
+
+    // Item Picture Against Barcode — Storage Configuration Modal
+    (function() {
+        const toggleEl = document.getElementById('globalSetting_enable_item_picture_against_barcode');
+        const modalEl = document.getElementById('itemPictureStorageModal');
+        const formEl = document.getElementById('itemPictureStorageForm');
+        const alertEl = document.getElementById('itemPicConfigAlert');
+        const saveBtn = document.getElementById('btnSaveItemPicConfig');
+        const pickFolderBtn = document.getElementById('btnPickCloudPicFolder');
+        const folderStatusEl = document.getElementById('cloudPicFolderStatus');
+        const folderLabelInput = document.getElementById('itemPicCloudFolderLabel');
+        if (!toggleEl || !modalEl || !formEl) return;
+
+        let savedEnabled = <?= $itemPicEnabled ? 'true' : 'false' ?>;
+        let openedViaToggle = false;
+        let savedOk = false;
+
+        function highlightPicMode() {
+            modalEl.querySelectorAll('.item-pic-mode-opt').forEach(function(lbl) {
+                const r = lbl.querySelector('input[type="radio"]');
+                const chk = !!(r && r.checked);
+                lbl.classList.toggle('border-primary', chk);
+                lbl.classList.toggle('bg-primary-subtle', chk);
+            });
+        }
+        modalEl.querySelectorAll('input[name="cloud_storage_mode"]').forEach(r => r.addEventListener('change', highlightPicMode));
+        highlightPicMode();
+
+        toggleEl.addEventListener('change', function() {
+            if (this.checked) {
+                openedViaToggle = true;
+                savedOk = false;
+                if (window.bootstrap && window.bootstrap.Modal) {
+                    window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                }
+            }
+        });
+
+        document.getElementById('btnConfigure_enable_item_picture_against_barcode')?.addEventListener('click', function() {
+            openedViaToggle = false;
+            savedOk = false;
+        });
+
+        modalEl.addEventListener('shown.bs.modal', async function() {
+            if (alertEl) { alertEl.classList.add('d-none'); alertEl.textContent = ''; }
+            highlightPicMode();
+            if (window.MyslipBarcodePictureStorage && folderStatusEl) {
+                try {
+                    const info = await window.MyslipBarcodePictureStorage.getFolderHandleStatus();
+                    if (info && info.hasHandle) {
+                        folderStatusEl.innerHTML = `<span class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>${info.folderName}</span> (${info.permission})`;
+                        if (folderLabelInput) folderLabelInput.value = info.folderName;
+                    }
+                } catch (_) {}
+            }
+        });
+
+        modalEl.addEventListener('hidden.bs.modal', function() {
+            if (openedViaToggle && !savedOk && !savedEnabled) {
+                toggleEl.checked = false;
+            }
+            openedViaToggle = false;
+            savedOk = false;
+        });
+
+        if (pickFolderBtn) {
+            pickFolderBtn.addEventListener('click', async function() {
+                if (alertEl) { alertEl.classList.add('d-none'); alertEl.textContent = ''; }
+                if (!window.MyslipBarcodePictureStorage) {
+                    if (alertEl) { alertEl.textContent = 'Local storage helper not loaded. Please refresh the page.'; alertEl.classList.remove('d-none'); }
+                    return;
+                }
+                try {
+                    const res = await window.MyslipBarcodePictureStorage.pickLocalFolder();
+                    const fsaRadio = document.getElementById('cloudPicModeFsa');
+                    if (fsaRadio) fsaRadio.checked = true;
+                    highlightPicMode();
+                    if (folderLabelInput) folderLabelInput.value = res.folderName || '';
+                    if (folderStatusEl) {
+                        folderStatusEl.innerHTML = `<span class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>${res.folderName}</span> (Read/Write Granted)`;
+                    }
+                } catch (err) {
+                    if (err && err.name === 'AbortError') return;
+                    if (alertEl) {
+                        alertEl.textContent = (err && err.message) ? err.message : 'Unable to select local folder in this browser. Use OPFS mode instead.';
+                        alertEl.classList.remove('d-none');
+                    }
+                }
+            });
+        }
+
+        formEl.addEventListener('submit', async function(e) {
+            e.preventDefault();
+            if (formEl.dataset.submitting === '1') return;
+            if (alertEl) { alertEl.classList.add('d-none'); alertEl.textContent = ''; }
+
+            formEl.dataset.submitting = '1';
+            const origHtml = saveBtn.innerHTML;
+            saveBtn.disabled = true;
+            saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Saving...';
+
+            try {
+                const fd = new FormData(formEl);
+                fd.set('enabled', (openedViaToggle || toggleEl.checked) ? '1' : '0');
+                const resp = await fetch('<?= url('/settings/global/item-picture-storage') ?>', {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+                    body: fd
+                });
+                const res = await resp.json();
+                if (!resp.ok || !res.success) {
+                    alertEl.textContent = (res && res.message) ? res.message : 'Failed to save storage configuration.';
+                    alertEl.classList.remove('d-none');
+                    return;
+                }
+                savedOk = true;
+                savedEnabled = !!(res.data && res.data.enabled);
+                toggleEl.checked = savedEnabled;
+                window.bootstrap?.Modal?.getInstance(modalEl)?.hide();
+                if (typeof showToast === 'function') {
+                    showToast(res.message || 'Item Picture Storage Configuration saved.', 'success');
+                }
+            } catch (err) {
+                alertEl.textContent = 'Network or server error occurred. Please try again.';
+                alertEl.classList.remove('d-none');
+            } finally {
+                formEl.dataset.submitting = '';
+                saveBtn.disabled = false;
+                saveBtn.innerHTML = origHtml;
+            }
+        });
+    })();
 });
 </script>
+<script src="<?= asset('js/barcode-picture-storage.js') ?>"></script>

@@ -789,6 +789,7 @@ function addBillingRow(itemData = null, options = null) {
     const isItemDiscountPct = (window.ENABLE_ITEM_DISCOUNT_PERCENT !== false);
     const showSetSalePriceBtn = (window.IS_PURCHASE === true && window.ENABLE_SET_SALE_PRICE_IN_PURCHASE === true && window.SET_SALE_PRICE_MODE !== 'grid');
     const showSetSalePriceGrid = (window.IS_PURCHASE === true && window.ENABLE_SET_SALE_PRICE_IN_PURCHASE === true && window.SET_SALE_PRICE_MODE === 'grid');
+    const showItemPicBtn = (window.IS_PURCHASE === true && window.ENABLE_ITEM_PICTURE_AGAINST_BARCODE === true);
     const showPurchaseBarcodeCol = isPurchaseAutoRowBarcodeActive();
     const canEditSalePrice = (window.CAN_EDIT_ITEM_PRICE !== false);
     const defaultDiscSource = (!isItemDiscountPct && isItemDiscount) ? 'amount' : 'percent';
@@ -814,6 +815,10 @@ function addBillingRow(itemData = null, options = null) {
                 <button type="button" class="btn btn-outline-success btn-set-sale-price p-0 px-2 d-none" onclick="openSalePriceModalForRow(${itemRowCount})" title="Set / Update Sale Price">
                     <i class="bi bi-tag-fill"></i>
                 </button>` : ''}
+                ${showItemPicBtn ? `
+                <button type="button" class="btn btn-outline-primary btn-row-add-picture p-0 px-2 d-none" onclick="openPurchaseUnitPicturesModal(${itemRowCount})" title="Add / Manage Barcode-wise Item Pictures">
+                    <i class="bi bi-camera-fill"></i> <span class="row-pic-count small fw-semibold">0/1</span>
+                </button>` : ''}
                 <button type="button" class="btn btn-outline-secondary btn-clear-row-item p-0 px-2 d-none" onclick="clearItemRowSelection(${itemRowCount})" title="Clear item">
                     <i class="bi bi-x"></i>
                 </button>
@@ -831,7 +836,7 @@ function addBillingRow(itemData = null, options = null) {
         </td>` : ''}
         <td>
             <div class="input-group input-group-sm">
-                <input type="number" name="items[${itemRowCount}][quantity]" class="form-control text-center item-qty" step="any" min="0" value="1" oninput="calculateBillingTotals()">
+                <input type="number" name="items[${itemRowCount}][quantity]" class="form-control text-center item-qty" step="any" min="0" value="1" oninput="calculateBillingTotals(); if (window.ENABLE_ITEM_PICTURE_AGAINST_BARCODE === true && typeof window.onPurchaseRowUnitsChanged === 'function') window.onPurchaseRowUnitsChanged(${itemRowCount});">
                 <span class="input-group-text item-unit-label">PCS</span>
                 <input type="hidden" name="items[${itemRowCount}][unit_name]" class="item-unit-input" value="PCS">
             </div>
@@ -1263,6 +1268,10 @@ function selectRowItem(rowId, itemId) {
     const dropdown = document.getElementById(`itemDropdown_${rowId}`);
     if (dropdown) dropdown.classList.add('d-none');
 
+    if (window.ENABLE_ITEM_PICTURE_AGAINST_BARCODE === true && typeof window.onPurchaseRowUnitsChanged === 'function') {
+        window.onPurchaseRowUnitsChanged(rowId);
+    }
+
     calculateBillingTotals();
 
     // Auto-advance focus to Quantity field for rapid billing
@@ -1343,6 +1352,10 @@ function clearItemRowSelection(rowId) {
     const dropdown = document.getElementById(`itemDropdown_${rowId}`);
     if (dropdown) dropdown.classList.add('d-none');
 
+    if (window.ENABLE_ITEM_PICTURE_AGAINST_BARCODE === true && typeof window.onPurchaseRowUnitsChanged === 'function') {
+        window.onPurchaseRowUnitsChanged(rowId);
+    }
+
     calculateBillingTotals();
     searchInput.focus();
 }
@@ -1417,6 +1430,9 @@ function populateRowWithItem(rowId, itemData) {
     }
     if (itemData.gst_rate !== undefined && row.querySelector('.item-gst-rate')) {
         row.querySelector('.item-gst-rate').value = parseFloat(itemData.gst_rate);
+    }
+    if (window.ENABLE_ITEM_PICTURE_AGAINST_BARCODE === true && typeof window.onPurchaseRowUnitsChanged === 'function') {
+        window.onPurchaseRowUnitsChanged(rowId, Array.isArray(itemData.unit_barcodes) ? itemData.unit_barcodes : null);
     }
     calculateBillingTotals();
 }
@@ -1533,6 +1549,9 @@ function onItemSelectChange(selectElem, rowId) {
 function removeBillingRow(rowId) {
     const row = document.getElementById(`row_${rowId}`);
     if (row) {
+        if (window.ENABLE_ITEM_PICTURE_AGAINST_BARCODE === true && typeof window.onPurchaseRowRemoved === 'function') {
+            window.onPurchaseRowRemoved(rowId);
+        }
         row.remove();
         updateRowIndices();
         resequenceUnsavedPurchaseRowBarcodes();

@@ -191,6 +191,11 @@ Router::post('/vouchers/journals/update/{id}', 'VoucherController@updateJournal'
 Router::post('/vouchers/journals/delete/{id}', 'VoucherController@deleteJournal', $permWrite('journals.delete'));
 Router::get('/vouchers/journals/delete/{id}', 'VoucherController@deleteJournal', $permWrite('journals.delete'));
 
+// Delivery Status Update Module (Completed Sales & Pre-Orders)
+Router::get('/delivery-status', 'DeliveryStatusController@index', $perm('delivery_status.view'));
+Router::post('/delivery-status/update', 'DeliveryStatusController@update', $perm('delivery_status.update'));
+Router::get('/delivery-status/history/{id}', 'DeliveryStatusController@history', $perm('delivery_status.view'));
+
 // Reports & Financial Statements
 Router::get('/reports', 'ReportController@index', $perm('reports.view'));
 
@@ -216,6 +221,7 @@ Router::get('/reports/purchases/payments/{id}', 'PurchaseReportController@paymen
 Router::get('/reports/purchases/item-wise', 'PurchaseReportController@itemWise', $perm('reports.view_purchases'));
 Router::get('/reports/purchases/item-wise/export', 'PurchaseReportController@exportItemWise', $permAny(['reports.export_purchases', 'purchases.export', 'reports.export']));
 Router::get('/reports/purchases/item-history/{id}', 'PurchaseReportController@itemPurchaseHistory', $perm('reports.view_purchases'));
+Router::get('/reports/purchases/item-bill/{purchaseId}/{itemId}', 'PurchaseReportController@itemBillUnits', $perm('reports.view_purchases'));
 Router::get('/reports/purchase/bill-wise', 'PurchaseReportController@billWise', $perm('reports.view_purchases'));
 Router::get('/reports/purchase/item-wise', 'PurchaseReportController@itemWise', $perm('reports.view_purchases'));
 Router::get('/reports/purchase-returns', 'PurchaseReportController@billWise', $perm('reports.view_purchases'));
@@ -308,6 +314,14 @@ Router::get('/settings/global', 'SettingsController@globalSettings', $perm('sett
 Router::post('/settings/global/update', 'SettingsController@updateGlobalSettings', $perm('settings.manage'));
 Router::post('/settings/global/voucher-prefix', 'SettingsController@saveVoucherPrefixConfig', $perm('settings.manage'));
 Router::post('/settings/global/sale-price-config', 'SettingsController@saveSalePriceConfig', $perm('settings.manage'));
+Router::post('/settings/global/item-picture-storage', 'SettingsController@saveItemPictureStorageConfig', $perm('settings.manage'));
+
+// Barcode-wise Item Picture Capture & Controlled Viewing Endpoints (Cloud & Offline/LAN)
+Router::post('/api/barcode-pictures/stage', 'BarcodePictureController@stageUpload', $permAny(['purchases.create', 'purchases.edit']));
+Router::post('/api/barcode-pictures/discard-stage', 'BarcodePictureController@discardStage', $permAny(['purchases.create', 'purchases.edit']));
+Router::get('/api/barcode-pictures/stage-preview/{token}', 'BarcodePictureController@stagePreview', $permAny(['purchases.create', 'purchases.edit']));
+Router::get('/api/barcode-pictures/{id}/meta', 'BarcodePictureController@meta', $permAny(['reports.view_purchases', 'purchases.view']));
+Router::get('/api/barcode-pictures/{id}/image', 'BarcodePictureController@image', $permAny(['reports.view_purchases', 'purchases.view']));
 
 // Settings -> Bulk Updations -> Import Items (Excel Bulk Import)
 Router::get('/settings/bulk-updations/import-items', 'BulkUpdateController@importItems', $perm('items.create'));

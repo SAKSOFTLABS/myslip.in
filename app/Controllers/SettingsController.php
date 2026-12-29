@@ -46,6 +46,7 @@ class SettingsController extends Controller
         $fyId = (int)(Session::getFinancialYearId() ?? 0);
         GlobalSettingsService::ensureNumberingSeriesSchema();
         BarcodeService::ensureSchemaAndPermissions();
+        \App\Services\DeliveryStatusService::ensureSchemaAndPermissions();
 
         $settings = GlobalSettingsService::getAll($companyId, true);
         $voucherTypes = GlobalSettingsService::getSupportedVoucherTypes();
@@ -90,7 +91,59 @@ class SettingsController extends Controller
             'barcodeLabelPresets' => BarcodeService::LABEL_PRESETS,
             'barcodeEntitlement' => $barcodeEntitlement,
             'barcodeRequestData' => $barcodeRequestData,
+            'itemPictureStorageConfig' => \App\Services\BarcodePictureService::getStorageConfig($companyId),
         ]);
+    }
+
+    /**
+     * Save Item Picture Against Barcode storage configuration from Global Settings modal (AJAX / POST)
+     */
+    public function saveItemPictureStorageConfig(): void
+    {
+        $token = $this->request->input('_token');
+        if (!\App\Core\Security::validateCsrfToken($token)) {
+            $this->jsonError('Invalid or expired security token. Please refresh the page.', [], 419);
+            return;
+        }
+
+        $companyId = (int)(Session::getCompanyId() ?? 0);
+        if ($companyId <= 0) {
+            $this->jsonError('No active company selected.', [], 403);
+            return;
+        }
+
+        $rawEnabled = $this->request->input('enabled', null);
+        $enableToggle = null;
+        if ($rawEnabled !== null && $rawEnabled !== '') {
+            $enableToggle = ($rawEnabled === '1' || $rawEnabled === 1 || $rawEnabled === true || $rawEnabled === 'true' || $rawEnabled === 'on');
+        }
+
+        try {
+            \App\Services\BarcodePictureService::ensureSchema();
+            $saved = \App\Services\BarcodePictureService::saveStorageConfig($companyId, [
+                'cloud_storage_mode'  => $this->request->input('cloud_storage_mode', \App\Services\BarcodePictureService::DRIVER_BROWSER_OPFS),
+                'cloud_folder_label'  => $this->request->input('cloud_folder_label', ''),
+                'offline_storage_dir' => $this->request->input('offline_storage_dir', ''),
+                'max_file_size_mb'    => $this->request->input('max_file_size_mb', 8),
+                'jpeg_quality'        => $this->request->input('jpeg_quality', 85),
+            ], $enableToggle);
+
+            AuditLog::log('Item Picture Storage Configured', 'Settings', $companyId, [
+                'enabled' => $enableToggle === null ? (GlobalSettingsService::isItemPictureAgainstBarcodeEnabled($companyId) ? 1 : 0) : ($enableToggle ? 1 : 0),
+                'cloud_storage_mode' => $saved['cloud_storage_mode'],
+                'offline_storage_dir' => $saved['offline_storage_dir'],
+            ]);
+
+            $this->jsonSuccess('Item Picture storage configuration saved successfully.', [
+                'enabled' => GlobalSettingsService::isItemPictureAgainstBarcodeEnabled($companyId),
+                'config' => $saved,
+            ]);
+        } catch (\InvalidArgumentException $e) {
+            $this->jsonError($e->getMessage(), [], 422);
+        } catch (\Throwable $e) {
+            error_log('saveItemPictureStorageConfig failed: ' . $e->getMessage());
+            $this->jsonError('Failed to save storage configuration: ' . $e->getMessage(), [], 500);
+        }
     }
 
     /**

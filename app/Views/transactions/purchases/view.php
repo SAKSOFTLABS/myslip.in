@@ -219,18 +219,40 @@ $__purCanPrintBarcode = $__purCompanyId > 0 && \App\Services\GlobalSettingsServi
             ['id' => (int)$__pi['item_id'], 'cid' => $__purCompanyId]
         ) ?: [];
         $__rowBc = trim((string)($__pi['barcode'] ?? ''));
-        $__batchSale = null;
-        if ($__rowBc !== '' && !empty($__pi['id'])) {
+        $__unitRows = [];
+        if (!empty($__pi['id'])) {
             try {
-                $__ibRow = $__db->fetchOne(
-                    "SELECT `selling_rate`, `mrp` FROM `item_barcodes` WHERE `company_id` = :cid AND `purchase_item_id` = :piid LIMIT 1",
+                $__unitRows = $__db->fetchAll(
+                    "SELECT `barcode`, `selling_rate`, `mrp` FROM `item_barcodes` WHERE `company_id` = :cid AND `purchase_item_id` = :piid ORDER BY `id` ASC",
                     ['cid' => $__purCompanyId, 'piid' => (int)$__pi['id']]
                 );
-                if ($__ibRow && $__ibRow['selling_rate'] !== null && (float)$__ibRow['selling_rate'] > 0) {
-                    $__batchSale = (float)$__ibRow['selling_rate'];
-                }
-            } catch (\Throwable $__e) {}
+            } catch (\Throwable $__e) {
+                $__unitRows = [];
+            }
         }
+        if (count($__unitRows) > 1) {
+            foreach ($__unitRows as $__ur) {
+                $__uSale = ($__ur['selling_rate'] !== null && (float)$__ur['selling_rate'] > 0)
+                    ? (float)$__ur['selling_rate']
+                    : (float)($__itRow['selling_rate'] ?? 0);
+                $__purBcItems[] = [
+                    'item_id' => (int)$__pi['item_id'],
+                    'name' => (string)($__pi['item_name'] ?? 'Item'),
+                    'code' => (string)($__itRow['code'] ?? ''),
+                    'barcode' => trim((string)$__ur['barcode']),
+                    'quantity' => 1,
+                    'copies' => 1,
+                    'purchase_rate' => (float)($__pi['rate'] ?? 0),
+                    'selling_rate' => $__uSale,
+                    'mrp' => ($__ur['mrp'] !== null && (float)$__ur['mrp'] > 0) ? (float)$__ur['mrp'] : (float)($__itRow['mrp'] ?? 0),
+                    'gst_rate' => (float)($__pi['gst_rate'] ?? $__itRow['gst_rate'] ?? 0),
+                ];
+            }
+            continue;
+        }
+        $__batchSale = (!empty($__unitRows[0]['selling_rate']) && (float)$__unitRows[0]['selling_rate'] > 0)
+            ? (float)$__unitRows[0]['selling_rate']
+            : null;
         $__purBcItems[] = [
             'item_id' => (int)$__pi['item_id'],
             'name' => (string)($__pi['item_name'] ?? 'Item'),

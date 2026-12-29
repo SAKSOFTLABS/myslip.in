@@ -318,6 +318,8 @@ class PermissionService
                 BarcodeService::ensureSchemaAndPermissions();
             } elseif (str_starts_with($permission, 'pre_order.')) {
                 PreOrderService::ensureSchemaAndPermissions();
+            } elseif (str_starts_with($permission, 'delivery_status.')) {
+                DeliveryStatusService::ensureSchemaAndPermissions();
             }
             if (empty(self::$refreshedCacheKeys[$cKey])) {
                 $freshCtx = self::getContext($user, $companyId, true);

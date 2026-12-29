@@ -25,10 +25,16 @@ $salePriceInGrid = $enableSetSalePrice && $setSalePriceMode === \App\Services\Gl
 $canEditItemPrice = can('items.edit');
 $enableBarcode = \App\Services\GlobalSettingsService::isBarcodeEnabled((int)\App\Core\Session::getCompanyId());
 $canPrintBarcode = $enableBarcode && can('barcode.print');
+$enableItemPictureAgainstBarcode = isset($enableItemPictureAgainstBarcode)
+    ? (bool)$enableItemPictureAgainstBarcode
+    : \App\Services\GlobalSettingsService::isItemPictureAgainstBarcodeEnabled((int)\App\Core\Session::getCompanyId());
 $barcodeAutoPerRow = isset($barcodeAutoPerRow)
     ? (bool)$barcodeAutoPerRow
     : \App\Services\BarcodeService::isPurchaseAutoRowBarcodeEnabled((int)\App\Core\Session::getCompanyId());
-if ($barcodeAutoPerRow && (!isset($barcodeNextNumber) || !isset($barcodeUsePrefix) || !isset($barcodePrefix))) {
+$barcodeAllowDuplicate = isset($barcodeAllowDuplicate)
+    ? (bool)$barcodeAllowDuplicate
+    : !empty(\App\Services\BarcodeService::getConfig((int)\App\Core\Session::getCompanyId())['allow_duplicate']);
+if (($barcodeAutoPerRow || $enableItemPictureAgainstBarcode) && (!isset($barcodeNextNumber) || !isset($barcodeUsePrefix) || !isset($barcodePrefix))) {
     $__bcCfgInit = \App\Services\BarcodeService::getConfig((int)\App\Core\Session::getCompanyId());
     $__bcPrevInit = \App\Services\BarcodeService::previewNextBarcode((int)\App\Core\Session::getCompanyId());
     $barcodeNextNumber = (int)($__bcPrevInit['next_number'] ?? $__bcCfgInit['next_number'] ?? 1000);
@@ -151,6 +157,11 @@ $isCompositionPurchase = isset($isCompositionPurchase)
                     <button type="button" class="btn btn-sm btn-outline-warning text-dark fw-bold" data-grid-add-row="true" onclick="addBillingRow(null, { focusItem: true })">
                         <i class="bi bi-plus-circle me-1"></i> Add Purchase Line
                     </button>
+                    <?php if ($enableItemPictureAgainstBarcode): ?>
+                    <button type="button" class="btn btn-sm btn-outline-primary fw-bold" id="btnPurchaseAddPicture" onclick="openPurchaseUnitPicturesModal()" title="Capture or upload individual photographs against each unit barcode">
+                        <i class="bi bi-camera-fill me-1"></i> Add Picture <span id="purchasePicTotalBadge" class="badge bg-primary text-white ms-1 d-none">0</span>
+                    </button>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
@@ -590,6 +601,8 @@ window.ENABLE_SET_SALE_PRICE_IN_PURCHASE = <?= $enableSetSalePrice ? 'true' : 'f
 window.SET_SALE_PRICE_MODE = "<?= e($setSalePriceMode) ?>";
 window.CAN_EDIT_ITEM_PRICE = <?= $canEditItemPrice ? 'true' : 'false' ?>;
 window.PURCHASE_AUTO_ROW_BARCODE = <?= $barcodeAutoPerRow ? 'true' : 'false' ?>;
+window.BARCODE_ALLOW_DUPLICATE = <?= $barcodeAllowDuplicate ? 'true' : 'false' ?>;
+window.ENABLE_ITEM_PICTURE_AGAINST_BARCODE = <?= $enableItemPictureAgainstBarcode ? 'true' : 'false' ?>;
 window.BARCODE_SEQ_CONFIG = {
     nextNumber: <?= (int)$barcodeNextNumber ?>,
     usePrefix: <?= $barcodeUsePrefix ? 'true' : 'false' ?>,
@@ -648,6 +661,10 @@ function submitPurchaseBill() {
         const searchInput = document.getElementById('vendorSearchInput');
         if (searchInput) searchInput.focus();
         return;
+    }
+
+    if (window.ENABLE_ITEM_PICTURE_AGAINST_BARCODE === true && typeof window.syncPurchaseUnitPictureInputs === 'function') {
+        window.syncPurchaseUnitPictureInputs();
     }
 
     const rows = document.querySelectorAll('#billingItemsBody tr');
@@ -1354,6 +1371,27 @@ function openPurchaseBarcodePrint() {
         const gridSaleInp = r.querySelector('.item-sale-price');
         const salePrice = gridSaleInp ? (parseFloat(gridSaleInp.value || '0') || 0) : (parseFloat(catalog.selling_rate || '0') || 0);
         const gstRate = parseFloat(r.querySelector('.item-gst-rate')?.value || catalog.gst_rate || '0') || 0;
+        const rowIdNum = parseInt(r.id.replace('row_', ''), 10);
+        if (window.ENABLE_ITEM_PICTURE_AGAINST_BARCODE === true && window.BARCODE_ALLOW_DUPLICATE === true && typeof window.getExpandedUnitBarcodesForRow === 'function') {
+            const unitBcs = window.getExpandedUnitBarcodesForRow(rowIdNum) || [];
+            if (unitBcs.length > 0) {
+                unitBcs.forEach(ubc => {
+                    items.push({
+                        item_id: itemId,
+                        name: r.querySelector('.item-name-input')?.value || catalog.name || 'Item',
+                        code: catalog.code || '',
+                        barcode: ubc,
+                        quantity: 1,
+                        copies: 1,
+                        purchase_rate: rate,
+                        selling_rate: salePrice,
+                        mrp: parseFloat(catalog.mrp || '0') || 0,
+                        gst_rate: gstRate
+                    });
+                });
+                return;
+            }
+        }
         const barcode = (r.querySelector('.item-barcode-input')?.value || catalog.barcode || '').trim();
         items.push({
             item_id: itemId,
@@ -1380,3 +1418,6 @@ function openPurchaseBarcodePrint() {
 <?php endif; ?>
 </script>
 <?php require dirname(__DIR__, 2) . '/partials/barcode_print_modal.php'; ?>
+<?php if ($enableItemPictureAgainstBarcode): ?>
+<?php require dirname(__DIR__, 2) . '/partials/barcode_picture_modals.php'; ?>
+<?php endif; ?>

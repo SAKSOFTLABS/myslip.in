@@ -224,14 +224,33 @@ foreach ($transactions as $t) {
                             </td>
                         </tr>
                     <?php else: ?>
-                        <?php foreach ($transactions as $index => $row): ?>
+                        <?php
+                        $statsMap = is_array($unitPicStats ?? null) ? $unitPicStats : [];
+                        $picFeatureOn = !empty($itemPictureEnabled);
+                        foreach ($transactions as $index => $row):
+                            $lineId = (int)($row['line_id'] ?? 0);
+                            $lineStat = $statsMap[$lineId] ?? ['unit_count' => 0, 'picture_count' => 0];
+                            $hasUnitDrilldown = ($picFeatureOn || $lineStat['unit_count'] > 0 || $lineStat['picture_count'] > 0);
+                            $billLink = $hasUnitDrilldown
+                                ? url('/reports/purchases/item-bill/' . (int)$row['purchase_id'] . '/' . (int)$item['id'] . (!empty($returnQueryString) ? '?return_query=' . rawurlencode($returnQueryString) : ''))
+                                : url('/purchases/view/' . (int)$row['purchase_id']);
+                        ?>
                             <tr>
                                 <td class="text-center text-muted"><?= $index + 1 ?></td>
                                 <td><?= date('d-m-Y', strtotime($row['purchase_date'])) ?></td>
                                 <td>
-                                    <a href="<?= url('/purchases/view/' . $row['purchase_id']) ?>" class="clickable-item font-monospace" title="View Purchase Bill">
+                                    <a href="<?= $billLink ?>" class="clickable-item font-monospace" title="<?= $hasUnitDrilldown ? 'Open Purchase Bill Units & Pictures' : 'View Purchase Bill' ?>">
                                         <?= e($row['purchase_number']) ?>
                                     </a>
+                                    <?php if ($lineStat['picture_count'] > 0): ?>
+                                        <a href="<?= $billLink ?>" class="badge bg-primary-subtle text-primary border border-primary-subtle text-decoration-none ms-1" title="View barcode-wise item pictures">
+                                            <i class="bi bi-camera-fill me-1"></i><?= (int)$lineStat['picture_count'] ?><?= $lineStat['unit_count'] > 0 ? '/' . (int)$lineStat['unit_count'] : '' ?>
+                                        </a>
+                                    <?php elseif ($lineStat['unit_count'] > 1): ?>
+                                        <a href="<?= $billLink ?>" class="badge bg-light text-secondary border text-decoration-none ms-1" title="View individual unit barcodes">
+                                            <i class="bi bi-upc me-1"></i><?= (int)$lineStat['unit_count'] ?> units
+                                        </a>
+                                    <?php endif; ?>
                                 </td>
                                 <td class="font-monospace text-secondary">
                                     <?= e($row['supplier_invoice_number'] ?: '-') ?>

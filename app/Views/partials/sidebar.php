@@ -47,7 +47,8 @@ $isTransactionsActive = !$isReportsActive && (
     str_starts_with($path, '/returns') ||
     str_starts_with($path, '/purchase-returns') ||
     str_starts_with($path, '/pre-orders') ||
-    str_starts_with($path, '/vouchers')
+    str_starts_with($path, '/vouchers') ||
+    str_starts_with($path, '/delivery-status')
 );
 
 $isSettingsActive = str_starts_with($path, '/settings') ||
@@ -62,7 +63,8 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
 // Dynamic permission-driven menu visibility (backed by strict server-side route enforcement)
 $showMasterMenu = can_any(['items.view', 'customers.view', 'vendors.view', 'accounts.view', 'items.manage_units']);
 $preOrderModuleEnabled = \App\Services\GlobalSettingsService::isPreOrderEnabled((int)(\App\Core\Session::getCompanyId() ?? 0));
-$showTransactionsMenu = can_any(['sales.view', 'purchases.view', 'returns.view', 'returns.view_purchase', 'receipts.view', 'payments.view', 'journals.view']) || ($preOrderModuleEnabled && can('pre_order.view'));
+$deliveryStatusEnabled = \App\Services\GlobalSettingsService::isDeliveryStatusUpdateEnabled((int)(\App\Core\Session::getCompanyId() ?? 0));
+$showTransactionsMenu = can_any(['sales.view', 'purchases.view', 'returns.view', 'returns.view_purchase', 'receipts.view', 'payments.view', 'journals.view']) || ($preOrderModuleEnabled && can('pre_order.view')) || ($deliveryStatusEnabled && can('delivery_status.view'));
 $showSalesReportsMenu = can_any(['reports.view_sales', 'reports.view_profit', 'sales.view_profit_margin']);
 $showPurchaseReportsMenu = can('reports.view_purchases');
 $showOutstandingReportsMenu = can_any(['reports.view_sales', 'reports.view_purchases']);
@@ -479,6 +481,14 @@ $showSettingsMenu = can_any(['settings.manage', 'items.adjust_stock', 'settings.
                         <a href="<?= url('/vouchers/journals') ?>" class="submenu-link">
                             <i class="bi bi-journal-check submenu-icon"></i>
                             <span class="submenu-title">Journal Entries</span>
+                        </a>
+                    </li>
+                    <?php endif; ?>
+                    <?php if ($deliveryStatusEnabled && can('delivery_status.view')): ?>
+                    <li class="submenu-item <?= (!$isReportsActive && str_starts_with($path, '/delivery-status')) ? 'active' : '' ?>">
+                        <a href="<?= url('/delivery-status') ?>" class="submenu-link">
+                            <i class="bi bi-truck submenu-icon text-success"></i>
+                            <span class="submenu-title">Delivery Status Update</span>
                         </a>
                     </li>
                     <?php endif; ?>
