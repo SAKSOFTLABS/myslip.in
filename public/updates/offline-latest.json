@@ -5,15 +5,16 @@
     "display_version":  "V1.12.4",
     "released_at":  "2026-12-29",
     "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.12.4.zip",
-    "patch_sha256":  "AB70D3EABBA6D0A470E255EEB6A8EFAB9E0FAEBC28310D7BE1C33190160EE14B",
+    "patch_sha256":  "99F716EFC74F6DCA529F6721BCDB040F8DF6596282A4395D23DB6E3880A8A745",
     "patch_size_bytes":  3528699,
     "download_url":  "https://myslip.in/updates/myslip-app-patch-1.12.4.zip",
-    "sha256":  "AB70D3EABBA6D0A470E255EEB6A8EFAB9E0FAEBC28310D7BE1C33190160EE14B",
+    "sha256":  "99F716EFC74F6DCA529F6721BCDB040F8DF6596282A4395D23DB6E3880A8A745",
     "size_bytes":  3528699,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
                           "Fix Bulk Import Items temporary upload folder permission error in MYSLIP Studio Offline Edition",
-                          "Ensure portable backup export always uses writable ProgramData backup directory"
+                          "Ensure portable backup export always uses writable ProgramData backup directory",
+                          "Includes Financial Year Closing, Split Payment Settlement Window, and Pre-Order Invoice/WhatsApp/QR"
                       ]
 }
