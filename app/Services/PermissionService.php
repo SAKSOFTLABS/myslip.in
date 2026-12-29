@@ -169,6 +169,19 @@ class PermissionService
                 $key = $p['perm_key'] ?: ($p['module'] . '.' . $p['action']);
                 $effective[$key] = true;
             }
+            // Self-heal fresh databases where seeds.sql ran without RbacMigrationService::run()
+            if (empty($effective['dashboard.view']) && !$db->getConnection()->inTransaction() && class_exists('\App\Services\RbacMigrationService')) {
+                try {
+                    RbacMigrationService::run();
+                    $allPerms = $db->fetchAll("SELECT `perm_key`, `module`, `action` FROM `permissions`");
+                    foreach ($allPerms as $p) {
+                        $key = $p['perm_key'] ?: ($p['module'] . '.' . $p['action']);
+                        $effective[$key] = true;
+                    }
+                } catch (\Throwable $e) {
+                    error_log('PermissionService auto-RBAC sync warning: ' . $e->getMessage());
+                }
+            }
         } elseif (!empty($roleIds)) {
             $placeholders = [];
             $params = [];
@@ -209,9 +222,9 @@ class PermissionService
             }
         }
 
-        // 6. Primary Company Admin lockout protection: always retain core user/role administration
+        // 6. Primary Company Admin lockout protection: always retain core dashboard & user/role administration
         if ($isPrimaryAdmin) {
-            foreach (['users.view', 'users.create', 'users.edit', 'users.deactivate', 'users.reset_password', 'users.manage_overrides', 'users.view_history', 'users.revoke_sessions', 'users.manage_roles', 'users.manage', 'settings.manage'] as $protectedKey) {
+            foreach (['dashboard.view', 'users.view', 'users.create', 'users.edit', 'users.deactivate', 'users.reset_password', 'users.manage_overrides', 'users.view_history', 'users.revoke_sessions', 'users.manage_roles', 'users.manage', 'settings.manage'] as $protectedKey) {
                 $effective[$protectedKey] = true;
             }
         }
