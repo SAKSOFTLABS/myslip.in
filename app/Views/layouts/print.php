@@ -76,7 +76,7 @@
         .invoice-minimal,
         .invoice-modern-blue,
         .invoice-wholesale-grid,
-        .print-container {
+        .print-container:not(.cid-paged-root) {
             width: 210mm !important;
             max-width: 210mm !important;
             min-width: 210mm !important;
@@ -453,10 +453,53 @@ function sendToWhatsApp(phone) {
 }
 
 function prepareAndPrint() {
+    const customRoot = document.querySelector('.cid-invoice-root.cid-paged-root');
+    if (customRoot && typeof window.cidPaginateCustomInvoice === 'function') {
+        window.cidPaginateCustomInvoice(customRoot);
+    }
     window.print();
 }
 
-function downloadInvoicePDF() {
+/**
+ * Convert SVG data-URI images (e.g., UPI QR codes) to crisp PNG data URIs before html2canvas capture
+ * so downloaded PDFs always render razor-sharp QR codes across all browsers.
+ */
+async function rasterizeSvgImagesForPdf(container) {
+    const imgs = Array.from(container.querySelectorAll('img')).filter(img => {
+        const src = img.getAttribute('src') || '';
+        return src.startsWith('data:image/svg+xml');
+    });
+    const backups = [];
+    for (const img of imgs) {
+        const origSrc = img.getAttribute('src');
+        try {
+            await new Promise((resolve) => {
+                if (img.complete && img.naturalWidth > 0) return resolve();
+                img.onload = resolve;
+                img.onerror = resolve;
+            });
+            const canvas = document.createElement('canvas');
+            const size = 320;
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, size, size);
+                ctx.imageSmoothingEnabled = false;
+                ctx.drawImage(img, 0, 0, size, size);
+                const pngUrl = canvas.toDataURL('image/png');
+                backups.push({ img, origSrc });
+                img.setAttribute('src', pngUrl);
+            }
+        } catch (e) {
+            // Keep original src if rasterization fails
+        }
+    }
+    return backups;
+}
+
+async function downloadInvoicePDF() {
     const element = document.querySelector('.print-container, .invoice-a4-box, .invoice-classic-gst, .invoice-a5-box, .invoice-thermal-box');
     if (!element) return;
 
@@ -480,23 +523,111 @@ function downloadInvoicePDF() {
     }
 
     const isCustom = element.classList.contains('cid-invoice-root');
+    const isTh = isCustom && element.dataset.isThermal === '1';
+
+    // Ensure pixel-accurate pagination has completed before capturing PDF pages
+    if (isCustom && !isTh && typeof window.cidPaginateCustomInvoice === 'function') {
+        window.cidPaginateCustomInvoice(element);
+    }
+
     let jsPdfFormat = (element.classList.contains('invoice-a5-box') || element.classList.contains('invoice-retail-a5') || element.classList.contains('format-a5')) ? 'a5' : 'a4';
     let jsPdfOrientation = 'portrait';
+    let pageW = 210;
+    let pageH = 297;
 
     if (isCustom) {
         const wMm = parseFloat(element.dataset.pdfWidthMm || '210') || 210;
         const hMm = parseFloat(element.dataset.pdfHeightMm || '297') || 297;
-        const isTh = element.dataset.isThermal === '1';
         jsPdfOrientation = (element.dataset.pdfOrientation === 'landscape' && !isTh) ? 'landscape' : 'portrait';
         if (isTh) {
             const pxToMm = 25.4 / 96;
             const dynH = Math.max(80, Math.ceil((element.scrollHeight || 400) * pxToMm) + 6);
             jsPdfFormat = [wMm, dynH];
+            pageW = wMm;
+            pageH = dynH;
         } else {
-            jsPdfFormat = [Math.min(wMm, hMm), Math.max(wMm, hMm)];
+            const shortSide = Math.min(wMm, hMm);
+            const longSide = Math.max(wMm, hMm);
+            if (Math.abs(shortSide - 210) < 0.5 && Math.abs(longSide - 297) < 0.5) {
+                jsPdfFormat = 'a4';
+            } else if (Math.abs(shortSide - 148) < 0.5 && Math.abs(longSide - 210) < 0.5) {
+                jsPdfFormat = 'a5';
+            } else {
+                jsPdfFormat = [shortSide, longSide];
+            }
+            pageW = jsPdfOrientation === 'landscape' ? longSide : shortSide;
+            pageH = jsPdfOrientation === 'landscape' ? shortSide : longSide;
         }
     }
 
+    const svgBackups = await rasterizeSvgImagesForPdf(element);
+
+    // ── PAGINATED MULTI-PAGE CAPTURE (exact 1:1 A4/A5/Custom sheets with repeating headers) ──
+    const cidPages = (isCustom && !isTh) ? Array.from(element.querySelectorAll(':scope > .cid-page')) : [];
+    if (cidPages.length > 0) {
+        const savedShadows = cidPages.map(p => p.style.boxShadow);
+        try {
+            const canvases = [];
+            for (let i = 0; i < cidPages.length; i++) {
+                const pageEl = cidPages[i];
+                pageEl.style.boxShadow = 'none';
+                const canvas = await html2pdf().set({
+                    margin: [0, 0, 0, 0],
+                    html2canvas: {
+                        scale: 2,
+                        useCORS: true,
+                        letterRendering: true,
+                        logging: false,
+                        backgroundColor: '#ffffff',
+                        width: pageEl.offsetWidth,
+                        height: pageEl.offsetHeight,
+                        windowWidth: Math.max(document.documentElement.clientWidth, pageEl.offsetWidth),
+                        scrollX: 0,
+                        scrollY: 0
+                    }
+                }).from(pageEl).toCanvas().get('canvas');
+                canvases.push(canvas);
+            }
+
+            // Initialize clean jsPDF instance matching exact paper format & orientation
+            let pdf = null;
+            if (window.jspdf && typeof window.jspdf.jsPDF === 'function') {
+                pdf = new window.jspdf.jsPDF({ unit: 'mm', format: jsPdfFormat, orientation: jsPdfOrientation });
+            } else if (typeof window.jsPDF === 'function') {
+                pdf = new window.jsPDF({ unit: 'mm', format: jsPdfFormat, orientation: jsPdfOrientation });
+            } else {
+                const seedDiv = document.createElement('div');
+                seedDiv.style.cssText = 'width:10px;height:10px;background:#ffffff;';
+                pdf = await html2pdf().set({
+                    margin: [0, 0, 0, 0],
+                    jsPDF: { unit: 'mm', format: jsPdfFormat, orientation: jsPdfOrientation }
+                }).from(seedDiv).toPdf().get('pdf');
+            }
+
+            canvases.forEach((canvas, idx) => {
+                if (idx > 0) {
+                    pdf.addPage(jsPdfFormat, jsPdfOrientation);
+                }
+                const imgData = canvas.toDataURL('image/jpeg', 0.98);
+                pdf.addImage(imgData, 'JPEG', 0, 0, pageW, pageH, undefined, 'FAST');
+            });
+
+            pdf.save(filename);
+        } catch (err) {
+            console.error('Paginated PDF generation error:', err);
+            prepareAndPrint();
+        } finally {
+            cidPages.forEach((p, idx) => { p.style.boxShadow = savedShadows[idx]; });
+            svgBackups.forEach(({ img, origSrc }) => img.setAttribute('src', origSrc));
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+            }
+        }
+        return;
+    }
+
+    // ── SINGLE-SHEET / THERMAL / LEGACY TEMPLATE CAPTURE ──
     const opt = {
         margin:       [0, 0, 0, 0],
         filename:     filename,
@@ -505,19 +636,18 @@ function downloadInvoicePDF() {
         jsPDF:        { unit: 'mm', format: jsPdfFormat, orientation: jsPdfOrientation }
     };
 
-    html2pdf().set(opt).from(element).save().then(() => {
-        if (btn) {
-            btn.disabled = false;
-            btn.innerHTML = originalHtml;
-        }
-    }).catch(err => {
+    try {
+        await html2pdf().set(opt).from(element).save();
+    } catch (err) {
         console.error('PDF generation error:', err);
+        prepareAndPrint();
+    } finally {
+        svgBackups.forEach(({ img, origSrc }) => img.setAttribute('src', origSrc));
         if (btn) {
             btn.disabled = false;
             btn.innerHTML = originalHtml;
         }
-        prepareAndPrint();
-    });
+    }
 }
 
 // Support Enter key press inside modal input
