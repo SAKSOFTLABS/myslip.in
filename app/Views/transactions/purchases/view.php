@@ -143,6 +143,29 @@ $__purCanPrintBarcode = $__purCompanyId > 0 && \App\Services\GlobalSettingsServi
                             <td class="text-end text-warning fw-bold"><?= formatCurrency($purchase['total_tax_amount']) ?></td>
                         </tr>
                     <?php endif; ?>
+                    <?php if (!empty($billAdjustments)): ?>
+                        <?php foreach ($billAdjustments as $ba): ?>
+                            <?php $baIsAdd = ($ba['nature'] ?? '') === 'addition'; ?>
+                            <tr>
+                                <td colspan="<?= \App\Core\Session::get('gst_enabled', true) ? '8' : '6' ?>" class="text-end text-muted small">
+                                    <?= e($ba['adjustment_name']) ?>
+                                    <?php if (($ba['input_mode'] ?? '') === 'percent' && (float)($ba['percentage'] ?? 0) > 0): ?>
+                                        (<?= rtrim(rtrim(number_format((float)$ba['percentage'], 2), '0'), '.') ?>%)
+                                    <?php endif; ?>
+                                    <?= $baIsAdd ? '(Add)' : '(Less)' ?>:
+                                </td>
+                                <td class="text-end small fw-semibold <?= $baIsAdd ? 'text-success' : 'text-danger' ?>">
+                                    <?= $baIsAdd ? '+' : '−' ?> <?= formatCurrency($ba['amount']) ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                    <?php if ((float)($purchase['round_off'] ?? 0) != 0): ?>
+                        <tr>
+                            <td colspan="<?= \App\Core\Session::get('gst_enabled', true) ? '8' : '6' ?>" class="text-end text-muted">Round Off:</td>
+                            <td class="text-end"><?= formatCurrency($purchase['round_off']) ?></td>
+                        </tr>
+                    <?php endif; ?>
                     <tr class="table-dark fs-5 fw-bold">
                         <td colspan="<?= \App\Core\Session::get('gst_enabled', true) ? '8' : '6' ?>" class="text-end text-white">Grand Total:</td>
                         <td class="text-end text-success"><?= formatCurrency($purchase['grand_total']) ?></td>

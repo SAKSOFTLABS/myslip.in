@@ -26,6 +26,8 @@ class GlobalSettingsService
     public const KEY_ENABLE_PURCHASE_SETTLEMENT = 'purchase_enable_settlement_window';
     public const KEY_ENABLE_ITEM_PICTURE_AGAINST_BARCODE = 'enable_item_picture_against_barcode';
     public const KEY_ENABLE_DELIVERY_STATUS_UPDATE = 'enable_delivery_status_update';
+    public const KEY_ENABLE_BILL_ADJUSTMENTS_SALES = 'enable_bill_adjustments_sales';
+    public const KEY_ENABLE_BILL_ADJUSTMENTS_PURCHASE = 'enable_bill_adjustments_purchase';
     public const KEY_ENABLE_BARCODE = 'enable_barcode';
     public const KEY_SALES_TAX_INCLUSIVE = 'sales_tax_inclusive';
     public const KEY_PURCHASE_TAX_INCLUSIVE = 'purchase_tax_inclusive';
@@ -55,6 +57,8 @@ class GlobalSettingsService
         self::KEY_ENABLE_PURCHASE_SETTLEMENT => false,
         self::KEY_ENABLE_ITEM_PICTURE_AGAINST_BARCODE => false,
         self::KEY_ENABLE_DELIVERY_STATUS_UPDATE => false,
+        self::KEY_ENABLE_BILL_ADJUSTMENTS_SALES => false,
+        self::KEY_ENABLE_BILL_ADJUSTMENTS_PURCHASE => false,
         self::KEY_ENABLE_BARCODE => false,
         self::KEY_SALES_TAX_INCLUSIVE => false,
         self::KEY_PURCHASE_TAX_INCLUSIVE => false,
@@ -120,6 +124,14 @@ class GlobalSettingsService
                     [
                         'key' => self::KEY_ENABLE_DELIVERY_STATUS_UPDATE,
                         'label' => 'Enable Delivery Status Update',
+                    ],
+                    [
+                        'key' => self::KEY_ENABLE_BILL_ADJUSTMENTS_SALES,
+                        'label' => 'Enable Bill Adjustments in Sales',
+                    ],
+                    [
+                        'key' => self::KEY_ENABLE_BILL_ADJUSTMENTS_PURCHASE,
+                        'label' => 'Enable Bill Adjustments in Purchase',
                     ],
                 ],
             ],
@@ -571,6 +583,16 @@ class GlobalSettingsService
     public static function isDeliveryStatusUpdateEnabled(?int $companyId = null): bool
     {
         return self::getBool(self::KEY_ENABLE_DELIVERY_STATUS_UPDATE, $companyId);
+    }
+
+    public static function isBillAdjustmentsSalesEnabled(?int $companyId = null): bool
+    {
+        return self::getBool(self::KEY_ENABLE_BILL_ADJUSTMENTS_SALES, $companyId);
+    }
+
+    public static function isBillAdjustmentsPurchaseEnabled(?int $companyId = null): bool
+    {
+        return self::getBool(self::KEY_ENABLE_BILL_ADJUSTMENTS_PURCHASE, $companyId);
     }
 
     public static function isSalesAmountDiscountEnabled(?int $companyId = null): bool

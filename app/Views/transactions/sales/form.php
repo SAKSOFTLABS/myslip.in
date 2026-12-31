@@ -194,10 +194,29 @@ $taxInclusiveActive = $collectGstOnSale && $taxInclusive;
         <div class="col-lg-6">
             <div class="card-custom h-100">
                 <div class="card-body">
-                    <div class="mb-3">
-                        <label class="form-label fw-semibold small">Customer Notes / Payment Terms</label>
-                        <textarea name="notes" data-grid-narration="true" class="form-control" rows="3" placeholder="Thank you for your business..."><?= !empty($sale) ? e($sale['notes']) : '' ?></textarea>
-                    </div>
+                    <?php if (!empty($enableBillAdjustments)): ?>
+                        <?php
+                        $billAdjContext = 'sale';
+                        $billAdjMasters = $billAdjustmentMasters ?? [];
+                        $existingBillAdjustments = $existingAdjustments ?? [];
+                        require __DIR__ . '/../../partials/bill_adjustments_grid.php';
+                        $existingNotesVal = !empty($sale) ? (string)($sale['notes'] ?? '') : '';
+                        $notesHasNewline = str_contains($existingNotesVal, "\n") || str_contains($existingNotesVal, "\r");
+                        ?>
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold small mb-1">Customer Notes / Payment Terms</label>
+                            <?php if ($notesHasNewline): ?>
+                                <textarea name="notes" data-grid-narration="true" class="form-control form-control-sm" rows="1" style="height:31px;min-height:31px;resize:vertical;" placeholder="Thank you for your business..."><?= e($existingNotesVal) ?></textarea>
+                            <?php else: ?>
+                                <input type="text" name="notes" data-grid-narration="true" class="form-control form-control-sm" placeholder="Thank you for your business..." value="<?= e($existingNotesVal) ?>">
+                            <?php endif; ?>
+                        </div>
+                    <?php else: ?>
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold small">Customer Notes / Payment Terms</label>
+                            <textarea name="notes" data-grid-narration="true" class="form-control" rows="3" placeholder="Thank you for your business..."><?= !empty($sale) ? e($sale['notes']) : '' ?></textarea>
+                        </div>
+                    <?php endif; ?>
                     <div class="row g-2">
                         <div class="col-md-6">
                             <label class="form-label fw-semibold small">Reference / PO Number</label>

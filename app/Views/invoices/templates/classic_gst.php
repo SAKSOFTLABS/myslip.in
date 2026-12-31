@@ -316,6 +316,7 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
                                 </tr>
                             <?php endif; ?>
                         <?php endif; ?>
+                        <?php $baRenderMode = 'table'; require __DIR__ . '/partials/bill_adjustments_rows.php'; ?>
                         <tr>
                             <td class="text-muted small">Round Off (+/-):</td>
                             <td class="text-end"><?= formatCurrency($sale['round_off']) ?></td>

@@ -51,6 +51,9 @@ class InvoicePrintController extends Controller
             \App\Middleware\PermissionMiddleware::deny($this->request, 'You do not have permission to print this invoice.');
         }
 
+        $sale['bill_adjustments'] = \App\Services\BillAdjustmentService::getVoucherAdjustments((int)$companyId, 'sale', (int)$sale['id']);
+        $sale['additional_charges'] = array_reduce($sale['bill_adjustments'], static fn($c, $a) => $c + (float)($a['signed_amount'] ?? 0), 0.0);
+
         // If customer_mobile is empty on sale, fallback to customer profile mobile
         if (empty($sale['customer_mobile']) && !empty($sale['customer_id'])) {
             $customer = $this->customerModel->find((int)$sale['customer_id']);
@@ -189,6 +192,8 @@ class InvoicePrintController extends Controller
         }
 
         $companyId = (int)$sale['company_id'];
+        $sale['bill_adjustments'] = \App\Services\BillAdjustmentService::getVoucherAdjustments($companyId, 'sale', (int)$sale['id']);
+        $sale['additional_charges'] = array_reduce($sale['bill_adjustments'], static fn($c, $a) => $c + (float)($a['signed_amount'] ?? 0), 0.0);
         $company = $this->companyModel->find($companyId);
         $settings = $this->invoiceSettingModel->getSettingsForCompany($companyId);
         GstCompositionService::ensureSchema();

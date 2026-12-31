@@ -1,20 +1,22 @@
 {
     "app":  "MYSLIP Studio",
     "update_type":  "patch",
-    "version":  "1.12.6",
-    "display_version":  "V1.12.6",
-    "released_at":  "2026-12-29",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.12.6.zip",
-    "patch_sha256":  "9AAC7DF78583C5DD6499EB1C343ED5CF00D6F1E5D1F39D77E144699B14E7C51D",
-    "patch_size_bytes":  3529603,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.12.6.zip",
-    "sha256":  "9AAC7DF78583C5DD6499EB1C343ED5CF00D6F1E5D1F39D77E144699B14E7C51D",
-    "size_bytes":  3529603,
+    "version":  "1.12.7",
+    "display_version":  "V1.12.7",
+    "released_at":  "2026-12-31",
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.12.7.zip",
+    "patch_sha256":  "2F74F9300D444D948D8DA0C974DE3759D7E0E6C86E76443FC43621CE05DD4BF2",
+    "patch_size_bytes":  3628713,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.12.7.zip",
+    "sha256":  "2F74F9300D444D948D8DA0C974DE3759D7E0E6C86E76443FC43621CE05DD4BF2",
+    "size_bytes":  3628713,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Automatically invalidate stale RBAC session cache on app updates \u0026 RBAC migrations (fixes persistent 403 dashboard.view)",
-                          "Grant standard Windows Users Modify permissions on C:\\ProgramData\\MYSLIP and auto-heal EPERM during in-place updates",
-                          "Remove all remaining hardcoded xampp paths from bundled php.ini and add Sign Out button to HTTP 403 page"
+                          "Bill Adjustments / Additional Charges mechanism with Adjustment Master, 3-column grid, two-way % \u0026 Amount, multi-rate GST, balanced accounting \u0026 purchase inventory capitalization",
+                          "Delivery Status Update module for Completed Sales \u0026 Pre-Orders with immutable audit history",
+                          "Barcode-wise Item Picture Capture during Purchase Entry (1 barcode per line when duplicate barcodes are disabled)",
+                          "Standard A4 invoice pagination with repeating header, table headings, crisp QR codes \u0026 dynamic Page X of Y",
+                          "Custom Invoice Designer Item Table font size, bold, italic, row color \u0026 live border width/style editing"
                       ]
 }

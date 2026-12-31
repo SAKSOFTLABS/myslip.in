@@ -52,6 +52,7 @@ $isGst = $hasGstin && !$isCompositionBill;
     </table>
 
     <div style="border-top: 1px dashed #000; border-bottom: 1px dashed #000; padding: 3px 0; margin-bottom: 4px;">
+        <?php $baRenderMode = 'thermal'; require __DIR__ . '/partials/bill_adjustments_rows.php'; ?>
         <div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: bold;">
             <span>TOTAL:</span>
             <span><?= formatCurrency($sale['grand_total']) ?></span>

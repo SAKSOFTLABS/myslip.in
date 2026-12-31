@@ -420,8 +420,20 @@ $csrf = \App\Core\Security::generateCsrfToken();
 
                     <!-- Dynamic Item Table Configuration Section -->
                     <div class="cid-prop-section d-none" id="cidPropTableSection">
-                        <div class="cid-prop-title">Item Table Styling &amp; Columns</div>
+                        <div class="cid-prop-title">Item Table Typography, Borders &amp; Columns</div>
                         <div class="row g-2 mb-2">
+                            <div class="col-12">
+                                <label class="form-label small mb-1">Font Family</label>
+                                <select id="propTblFont" class="form-select form-select-sm">
+                                    <?php foreach ($fonts as $fn): ?>
+                                        <option value="<?= e($fn) ?>"><?= e($fn) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-4">
+                                <label class="form-label small mb-1">Hdr Size (pt)</label>
+                                <input type="number" id="propTblHdrFs" class="form-control form-control-sm text-end" min="5" max="24" step="0.5">
+                            </div>
                             <div class="col-4">
                                 <label class="form-label small mb-1">Hdr BG</label>
                                 <input type="color" id="propTblHdrBg" class="form-control form-control-sm form-control-color w-100">
@@ -430,21 +442,44 @@ $csrf = \App\Core\Security::generateCsrfToken();
                                 <label class="form-label small mb-1">Hdr Text</label>
                                 <input type="color" id="propTblHdrCol" class="form-control form-control-sm form-control-color w-100">
                             </div>
+                            <div class="col-12 d-flex flex-wrap gap-3">
+                                <span class="small text-muted fw-semibold">Header:</span>
+                                <div class="form-check form-check-inline small mb-0"><input class="form-check-input" type="checkbox" id="propTblHdrBold"><label class="form-check-label" for="propTblHdrBold"><strong>Bold</strong></label></div>
+                                <div class="form-check form-check-inline small mb-0"><input class="form-check-input" type="checkbox" id="propTblHdrItalic"><label class="form-check-label" for="propTblHdrItalic"><em>Italic</em></label></div>
+                            </div>
+                            <div class="col-4">
+                                <label class="form-label small mb-1">Row Size (pt)</label>
+                                <input type="number" id="propTblRowFs" class="form-control form-control-sm text-end" min="5" max="24" step="0.5">
+                            </div>
+                            <div class="col-4">
+                                <label class="form-label small mb-1">Row Text</label>
+                                <input type="color" id="propTblRowCol" class="form-control form-control-sm form-control-color w-100">
+                            </div>
+                            <div class="col-4">
+                                <label class="form-label small mb-1">Pad (mm)</label>
+                                <input type="number" id="propTblPad" class="form-control form-control-sm text-end" min="0.5" max="6" step="0.2">
+                            </div>
+                            <div class="col-12 d-flex flex-wrap gap-3">
+                                <span class="small text-muted fw-semibold">Rows:</span>
+                                <div class="form-check form-check-inline small mb-0"><input class="form-check-input" type="checkbox" id="propTblRowBold"><label class="form-check-label" for="propTblRowBold"><strong>Bold</strong></label></div>
+                                <div class="form-check form-check-inline small mb-0"><input class="form-check-input" type="checkbox" id="propTblRowItalic"><label class="form-check-label" for="propTblRowItalic"><em>Italic</em></label></div>
+                            </div>
                             <div class="col-4">
                                 <label class="form-label small mb-1">Border</label>
+                                <select id="propTblBorderStyle" class="form-select form-select-sm">
+                                    <option value="solid">Solid</option>
+                                    <option value="dashed">Dashed</option>
+                                    <option value="dotted">Dotted</option>
+                                    <option value="none">None</option>
+                                </select>
+                            </div>
+                            <div class="col-4">
+                                <label class="form-label small mb-1">Width mm</label>
+                                <input type="number" id="propTblBorderW" class="form-control form-control-sm text-end" min="0" max="3" step="0.1">
+                            </div>
+                            <div class="col-4">
+                                <label class="form-label small mb-1">Border Col</label>
                                 <input type="color" id="propTblBorderCol" class="form-control form-control-sm form-control-color w-100">
-                            </div>
-                            <div class="col-4">
-                                <label class="form-label small mb-1">Hdr pt</label>
-                                <input type="number" id="propTblHdrFs" class="form-control form-control-sm text-end" min="6" max="16" step="0.5">
-                            </div>
-                            <div class="col-4">
-                                <label class="form-label small mb-1">Row pt</label>
-                                <input type="number" id="propTblRowFs" class="form-control form-control-sm text-end" min="6" max="16" step="0.5">
-                            </div>
-                            <div class="col-4">
-                                <label class="form-label small mb-1">Pad mm</label>
-                                <input type="number" id="propTblPad" class="form-control form-control-sm text-end" min="0.5" max="6" step="0.2">
                             </div>
                             <div class="col-6">
                                 <label class="form-label small mb-1">Number Format</label>

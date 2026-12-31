@@ -16,7 +16,8 @@ $isMasterActive = str_starts_with($path, '/items') ||
                   str_starts_with($path, '/customers') ||
                   str_starts_with($path, '/vendors') ||
                   str_starts_with($path, '/accounts') ||
-                  str_starts_with($path, '/units');
+                  str_starts_with($path, '/units') ||
+                  str_starts_with($path, '/adjustments');
 
 $isReportsActive = str_starts_with($path, '/reports');
 $isSalesReportActive = $isReportsActive && (
@@ -61,7 +62,7 @@ $isBulkUpdationsActive = str_starts_with($path, '/settings/bulk-updations');
 $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '/admin');
 
 // Dynamic permission-driven menu visibility (backed by strict server-side route enforcement)
-$showMasterMenu = can_any(['items.view', 'customers.view', 'vendors.view', 'accounts.view', 'items.manage_units']);
+$showMasterMenu = can_any(['items.view', 'customers.view', 'vendors.view', 'accounts.view', 'items.manage_units', 'adjustments.view']);
 $preOrderModuleEnabled = \App\Services\GlobalSettingsService::isPreOrderEnabled((int)(\App\Core\Session::getCompanyId() ?? 0));
 $deliveryStatusEnabled = \App\Services\GlobalSettingsService::isDeliveryStatusUpdateEnabled((int)(\App\Core\Session::getCompanyId() ?? 0));
 $showTransactionsMenu = can_any(['sales.view', 'purchases.view', 'returns.view', 'returns.view_purchase', 'receipts.view', 'payments.view', 'journals.view']) || ($preOrderModuleEnabled && can('pre_order.view')) || ($deliveryStatusEnabled && can('delivery_status.view'));
@@ -404,6 +405,14 @@ $showSettingsMenu = can_any(['settings.manage', 'items.adjust_stock', 'settings.
                         <a href="<?= url('/units') ?>" class="submenu-link">
                             <i class="bi bi-rulers submenu-icon"></i>
                             <span class="submenu-title">Units &amp; Groups</span>
+                        </a>
+                    </li>
+                    <?php endif; ?>
+                    <?php if (can('adjustments.view')): ?>
+                    <li class="submenu-item <?= str_starts_with($path, '/adjustments') ? 'active' : '' ?>">
+                        <a href="<?= url('/adjustments') ?>" class="submenu-link">
+                            <i class="bi bi-sliders submenu-icon"></i>
+                            <span class="submenu-title">Bill Adjustments</span>
                         </a>
                     </li>
                     <?php endif; ?>

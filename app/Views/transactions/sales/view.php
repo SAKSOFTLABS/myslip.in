@@ -160,6 +160,23 @@
                             </tr>
                         <?php endif; ?>
                     <?php endif; ?>
+                    <?php if (!empty($billAdjustments)): ?>
+                        <?php foreach ($billAdjustments as $ba): ?>
+                            <?php $baIsAdd = ($ba['nature'] ?? '') === 'addition'; ?>
+                            <tr>
+                                <td colspan="<?= \App\Core\Session::get('gst_enabled', true) ? '9' : '7' ?>" class="text-end text-muted small">
+                                    <?= e($ba['adjustment_name']) ?>
+                                    <?php if (($ba['input_mode'] ?? '') === 'percent' && (float)($ba['percentage'] ?? 0) > 0): ?>
+                                        (<?= rtrim(rtrim(number_format((float)$ba['percentage'], 2), '0'), '.') ?>%)
+                                    <?php endif; ?>
+                                    <?= $baIsAdd ? '(Add)' : '(Less)' ?>:
+                                </td>
+                                <td class="text-end small fw-semibold <?= $baIsAdd ? 'text-success' : 'text-danger' ?>">
+                                    <?= $baIsAdd ? '+' : '−' ?> <?= formatCurrency($ba['amount']) ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
                     <tr>
                         <td colspan="<?= \App\Core\Session::get('gst_enabled', true) ? '9' : '7' ?>" class="text-end text-muted">Round Off:</td>
                         <td class="text-end"><?= formatCurrency($sale['round_off']) ?></td>

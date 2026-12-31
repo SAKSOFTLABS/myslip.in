@@ -215,8 +215,27 @@ $isCompositionPurchase = isset($isCompositionPurchase)
         <div class="col-lg-6">
             <div class="card-custom h-100">
                 <div class="card-body">
-                    <label class="form-label fw-semibold small">Supplier Remarks / Notes</label>
-                    <textarea name="notes" data-grid-narration="true" class="form-control" rows="3" placeholder="Purchase notes..."><?= !empty($purchase) ? e($purchase['notes']) : '' ?></textarea>
+                    <?php if (!empty($enableBillAdjustments)): ?>
+                        <?php
+                        $billAdjContext = 'purchase';
+                        $billAdjMasters = $billAdjustmentMasters ?? [];
+                        $existingBillAdjustments = $existingAdjustments ?? [];
+                        require __DIR__ . '/../../partials/bill_adjustments_grid.php';
+                        $existingNotesVal = !empty($purchase) ? (string)($purchase['notes'] ?? '') : '';
+                        $notesHasNewline = str_contains($existingNotesVal, "\n") || str_contains($existingNotesVal, "\r");
+                        ?>
+                        <div class="mb-2">
+                            <label class="form-label fw-semibold small mb-1">Supplier Remarks / Notes</label>
+                            <?php if ($notesHasNewline): ?>
+                                <textarea name="notes" data-grid-narration="true" class="form-control form-control-sm" rows="1" style="height:31px;min-height:31px;resize:vertical;" placeholder="Purchase notes..."><?= e($existingNotesVal) ?></textarea>
+                            <?php else: ?>
+                                <input type="text" name="notes" data-grid-narration="true" class="form-control form-control-sm" placeholder="Purchase notes..." value="<?= e($existingNotesVal) ?>">
+                            <?php endif; ?>
+                        </div>
+                    <?php else: ?>
+                        <label class="form-label fw-semibold small">Supplier Remarks / Notes</label>
+                        <textarea name="notes" data-grid-narration="true" class="form-control" rows="3" placeholder="Purchase notes..."><?= !empty($purchase) ? e($purchase['notes']) : '' ?></textarea>
+                    <?php endif; ?>
                     <?php if ($gstEnabled): ?>
                     <div class="mt-3 pt-2 border-top d-flex flex-wrap align-items-center justify-content-between gap-2">
                         <div class="form-check">

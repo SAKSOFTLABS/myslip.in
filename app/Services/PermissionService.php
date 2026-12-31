@@ -320,6 +320,12 @@ class PermissionService
                 PreOrderService::ensureSchemaAndPermissions();
             } elseif (str_starts_with($permission, 'delivery_status.')) {
                 DeliveryStatusService::ensureSchemaAndPermissions();
+            } elseif (
+                str_starts_with($permission, 'adjustments.') ||
+                $permission === 'sales.use_bill_adjustments' ||
+                $permission === 'purchases.use_bill_adjustments'
+            ) {
+                BillAdjustmentService::ensureSchemaAndPermissions();
             }
             if (empty(self::$refreshedCacheKeys[$cKey])) {
                 $freshCtx = self::getContext($user, $companyId, true);

@@ -21,6 +21,7 @@ use App\Services\WhatsAppTemplateEngine;
 use App\Services\GlobalSettingsService;
 use App\Services\GstCompositionService;
 use App\Services\SettlementEngine;
+use App\Services\BillAdjustmentService;
 use Exception;
 
 class SalesController extends Controller
@@ -101,6 +102,9 @@ class SalesController extends Controller
 
         $enableSettlementWindow = GlobalSettingsService::isSalesSettlementWindowEnabled((int)$companyId);
         $settlementModes = $enableSettlementWindow ? \App\Services\VoucherSettlementService::getAvailablePaymentModes((int)$companyId) : [];
+        $enableBillAdjustments = GlobalSettingsService::isBillAdjustmentsSalesEnabled((int)$companyId)
+            && \App\Services\PermissionService::can(null, 'sales.use_bill_adjustments');
+        $billAdjustmentMasters = $enableBillAdjustments ? BillAdjustmentService::getMasters((int)$companyId, 'sales', true) : [];
         $submitToken = bin2hex(random_bytes(16));
         Session::set('_sale_submit_token', $submitToken);
 
@@ -123,6 +127,9 @@ class SalesController extends Controller
             'enableSettlementWindow' => $enableSettlementWindow,
             'settlementModes' => $settlementModes,
             'existingSettlements' => [],
+            'enableBillAdjustments' => $enableBillAdjustments,
+            'billAdjustmentMasters' => $billAdjustmentMasters,
+            'existingAdjustments' => [],
             'submitToken' => $submitToken,
         ]);
     }
@@ -181,6 +188,17 @@ class SalesController extends Controller
         if (!is_array($rawSettlements)) {
             $rawSettlements = [];
         }
+        $existingAdjRowsForEdit = [];
+        $existingSnapshotsById = [];
+        $billAdjEnabledForSave = GlobalSettingsService::isBillAdjustmentsSalesEnabled((int)$companyId)
+            && \App\Services\PermissionService::can(null, 'sales.use_bill_adjustments');
+        $rawBillAdjustments = $billAdjEnabledForSave ? $this->request->input('bill_adjustments', []) : [];
+        if (!is_array($rawBillAdjustments)) {
+            $rawBillAdjustments = [];
+        }
+        if ($billAdjEnabledForSave) {
+            BillAdjustmentService::ensureSchemaAndPermissions();
+        }
 
         // Duplicate submission guard when Settlement Window token is sent
         $incomingToken = trim((string)$this->request->input('submit_token', ''));
@@ -222,7 +240,7 @@ class SalesController extends Controller
                 $supplyClassification, $isEcommerceSupply, $ecommerceTcsApplicable, &$compositionWarnings,
                 $customerId, $customer, $customerStateCode, $invoiceDate,
                 $dueDate, $paymentMode, $salesType, $referenceNo, $notes, $placeOfSupply, $isInterstate, $rawItems,
-                $taxInclusive, $hasTaxInclusiveCol, $useSplitSettlement, $rawSettlements
+                $taxInclusive, $hasTaxInclusiveCol, $useSplitSettlement, $rawSettlements, $rawBillAdjustments
             ) {
                 // 1. Generate guaranteed invoice number
                 $invoiceNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'sale');
@@ -329,10 +347,24 @@ class SalesController extends Controller
                 // Prevent ordinary Sales Entry from selling stock reserved for Pre-Orders
                 \App\Services\PreOrderService::validateOrdinarySaleStockAvailability((int)$companyId, $processedItems, isset($id) ? (int)$id : null);
 
-                $totalTax = round($cgstTotal + $sgstTotal + $igstTotal, 2);
-                $preRound = round($taxableTotal + $totalTax, 2);
-                $grandTotal = round($preRound);
-                $roundOff = round($grandTotal - $preRound, 2);
+                // Apply configurable Bill Adjustments / Additional Charges (server-side authoritative + multi-rate GST)
+                $adjResult = BillAdjustmentService::computeVoucherAdjustments(
+                    (int)$companyId,
+                    'sale',
+                    $processedItems,
+                    $rawBillAdjustments,
+                    $isInterstate,
+                    $effectiveGstEnabled,
+                    $isCompositionSale
+                );
+                $taxableTotal = $adjResult['net_taxable_total'];
+                $cgstTotal = $adjResult['cgst_total'];
+                $sgstTotal = $adjResult['sgst_total'];
+                $igstTotal = $adjResult['igst_total'];
+                $totalTax = $adjResult['total_tax'];
+                $preRound = $adjResult['pre_round_total'];
+                $grandTotal = $adjResult['grand_total'];
+                $roundOff = $adjResult['round_off'];
 
                 // Phase 8 & 9: Enforce discount permission, max discount %, and max invoice amount
                 $maxLineDiscPct = 0.0;
@@ -495,8 +527,23 @@ class SalesController extends Controller
                     }
                 }
 
-                // Credit Sales Account
-                $ledgerLines[] = ['account_id' => $salesAccountId, 'debit' => 0.00, 'credit' => $taxableTotal, 'narration' => "Sales Value for {$invoiceNumber}"];
+                // Credit Sales Account & Bill Adjustment Ledger Lines
+                // (Eligible bill trade discounts reduce net Sales directly; never double-posted to Discount Allowed)
+                if (!empty($adjResult['adjustments'])) {
+                    $ledgerLines = array_merge(
+                        $ledgerLines,
+                        BillAdjustmentService::buildRevenueAndAdjustmentLedgerLines((int)$companyId, 'sale', $invoiceNumber, $adjResult, $salesAccountId)
+                    );
+                } else {
+                    if (!empty($adjResult['adjustments'])) {
+                    $ledgerLines = array_merge(
+                        $ledgerLines,
+                        BillAdjustmentService::buildRevenueAndAdjustmentLedgerLines((int)$companyId, 'sale', $invoiceNumber, $adjResult, $salesAccountId)
+                    );
+                } else {
+                    $ledgerLines[] = ['account_id' => $salesAccountId, 'debit' => 0.00, 'credit' => $taxableTotal, 'narration' => "Sales Value for {$invoiceNumber}"];
+                }
+                }
 
                 // Credit GST Accounts if applicable (never posted for Composition Bill of Supply)
                 if ($effectiveGstEnabled && $totalTax > 0) {
@@ -530,6 +577,16 @@ class SalesController extends Controller
                         'sale',
                         (int)$saleId,
                         $splitResult['entries']
+                    );
+                }
+                if (!empty($adjResult['adjustments'])) {
+                    BillAdjustmentService::saveVoucherAdjustments(
+                        $db,
+                        (int)$companyId,
+                        (int)$fyId,
+                        'sale',
+                        (int)$saleId,
+                        $adjResult['adjustments']
                     );
                 }
 
@@ -598,12 +655,14 @@ class SalesController extends Controller
         );
 
         $settlementBreakdown = \App\Services\VoucherSettlementService::getVoucherSettlements((int)$companyId, 'sale', (int)$sale['id']);
+        $billAdjustments = BillAdjustmentService::getVoucherAdjustments((int)$companyId, 'sale', (int)$sale['id']);
 
         $this->view('transactions.sales.view', [
             'pageTitle' => 'Invoice ' . $sale['invoice_number'],
             'sale' => $sale,
             'whatsappMessage' => $whatsappMessage,
             'settlementBreakdown' => $settlementBreakdown,
+            'billAdjustments' => $billAdjustments,
         ]);
     }
 
@@ -710,6 +769,10 @@ class SalesController extends Controller
         $enableSettlementWindow = GlobalSettingsService::isSalesSettlementWindowEnabled((int)$companyId);
         $settlementModes = $enableSettlementWindow ? \App\Services\VoucherSettlementService::getAvailablePaymentModes((int)$companyId) : [];
         $existingSettlements = $enableSettlementWindow ? \App\Services\VoucherSettlementService::getVoucherSettlements((int)$companyId, 'sale', (int)$sale['id']) : [];
+        $existingAdjustments = BillAdjustmentService::getVoucherAdjustments((int)$companyId, 'sale', (int)$sale['id']);
+        $enableBillAdjustments = (GlobalSettingsService::isBillAdjustmentsSalesEnabled((int)$companyId) || !empty($existingAdjustments))
+            && \App\Services\PermissionService::can(null, 'sales.use_bill_adjustments');
+        $billAdjustmentMasters = $enableBillAdjustments ? BillAdjustmentService::getMasters((int)$companyId, 'sales', true) : [];
         $submitToken = bin2hex(random_bytes(16));
         Session::set('_sale_edit_token_' . $sale['id'], $submitToken);
 
@@ -732,6 +795,9 @@ class SalesController extends Controller
             'enableSettlementWindow' => $enableSettlementWindow,
             'settlementModes' => $settlementModes,
             'existingSettlements' => $existingSettlements,
+            'enableBillAdjustments' => $enableBillAdjustments,
+            'billAdjustmentMasters' => $billAdjustmentMasters,
+            'existingAdjustments' => $existingAdjustments,
             'submitToken' => $submitToken,
         ]);
     }
@@ -805,6 +871,20 @@ class SalesController extends Controller
         if (!is_array($rawSettlements)) {
             $rawSettlements = [];
         }
+        $existingAdjRowsForEdit = BillAdjustmentService::getVoucherAdjustments((int)$companyId, 'sale', (int)$id);
+        $existingSnapshotsById = [];
+        foreach ($existingAdjRowsForEdit as $er) {
+            $existingSnapshotsById[(int)$er['id']] = $er;
+        }
+        $billAdjEnabledForSave = (GlobalSettingsService::isBillAdjustmentsSalesEnabled((int)$companyId) || !empty($existingAdjRowsForEdit))
+            && \App\Services\PermissionService::can(null, 'sales.use_bill_adjustments');
+        $rawBillAdjustments = $billAdjEnabledForSave ? $this->request->input('bill_adjustments', []) : [];
+        if (!is_array($rawBillAdjustments)) {
+            $rawBillAdjustments = [];
+        }
+        if ($billAdjEnabledForSave) {
+            BillAdjustmentService::ensureSchemaAndPermissions();
+        }
 
         // Duplicate submission guard when Settlement Window token is sent
         $editTokenKey = '_sale_edit_token_' . $id;
@@ -848,9 +928,9 @@ class SalesController extends Controller
             $db->transaction(function(Database $db) use (
                 $companyId, $fyId, $userId, $effectiveGstEnabled, $isCompositionSale, $effectiveRegime,
                 $supplyClassification, $isEcommerceSupply, $ecommerceTcsApplicable,
-                $id, $sale, $customerId, $customer, $customerStateCode,
+                $id, $sale, $saleFyId, $customerId, $customer, $customerStateCode,
                 $invoiceDate, $dueDate, $paymentMode, $salesType, $referenceNo, $notes, $placeOfSupply, $isInterstate, $rawItems,
-                $taxInclusive, $useSplitSettlement, $rawSettlements
+                $taxInclusive, $useSplitSettlement, $rawSettlements, $rawBillAdjustments, $existingSnapshotsById
             ) {
                 $invoiceNumber = $sale['invoice_number'];
 
@@ -956,10 +1036,25 @@ class SalesController extends Controller
                 // Prevent ordinary Sales Entry from selling stock reserved for Pre-Orders
                 \App\Services\PreOrderService::validateOrdinarySaleStockAvailability((int)$companyId, $processedItems, isset($id) ? (int)$id : null);
 
-                $totalTax = round($cgstTotal + $sgstTotal + $igstTotal, 2);
-                $preRound = round($taxableTotal + $totalTax, 2);
-                $grandTotal = round($preRound);
-                $roundOff = round($grandTotal - $preRound, 2);
+                // Apply configurable Bill Adjustments / Additional Charges (server-side authoritative + multi-rate GST)
+                $adjResult = BillAdjustmentService::computeVoucherAdjustments(
+                    (int)$companyId,
+                    'sale',
+                    $processedItems,
+                    $rawBillAdjustments,
+                    $isInterstate,
+                    $effectiveGstEnabled,
+                    $isCompositionSale,
+                    $existingSnapshotsById
+                );
+                $taxableTotal = $adjResult['net_taxable_total'];
+                $cgstTotal = $adjResult['cgst_total'];
+                $sgstTotal = $adjResult['sgst_total'];
+                $igstTotal = $adjResult['igst_total'];
+                $totalTax = $adjResult['total_tax'];
+                $preRound = $adjResult['pre_round_total'];
+                $grandTotal = $adjResult['grand_total'];
+                $roundOff = $adjResult['round_off'];
 
                 // Phase 8 & 9: Enforce discount permission, max discount %, and max invoice amount
                 $maxLineDiscPct = 0.0;
@@ -1168,7 +1263,14 @@ class SalesController extends Controller
                     }
                 }
 
-                $ledgerLines[] = ['account_id' => $salesAccountId, 'debit' => 0.00, 'credit' => $taxableTotal, 'narration' => "Sales Value for {$invoiceNumber}"];
+                if (!empty($adjResult['adjustments'])) {
+                    $ledgerLines = array_merge(
+                        $ledgerLines,
+                        BillAdjustmentService::buildRevenueAndAdjustmentLedgerLines((int)$companyId, 'sale', $invoiceNumber, $adjResult, $salesAccountId)
+                    );
+                } else {
+                    $ledgerLines[] = ['account_id' => $salesAccountId, 'debit' => 0.00, 'credit' => $taxableTotal, 'narration' => "Sales Value for {$invoiceNumber}"];
+                }
 
                 if ($effectiveGstEnabled && $totalTax > 0) {
                     if ($isInterstate) {
@@ -1202,6 +1304,15 @@ class SalesController extends Controller
                 } else {
                     \App\Services\VoucherSettlementService::deleteVoucherSettlements($db, (int)$companyId, 'sale', (int)$id);
                 }
+
+                BillAdjustmentService::saveVoucherAdjustments(
+                    $db,
+                    (int)$companyId,
+                    (int)$saleFyId,
+                    'sale',
+                    (int)$id,
+                    $adjResult['adjustments']
+                );
 
                 $db->execute(
                     "UPDATE `sales` SET `initial_paid_amount` = :init_paid WHERE `id` = :id AND `company_id` = :cid",
@@ -1255,8 +1366,9 @@ class SalesController extends Controller
                     ['comp_id' => $companyId, 'id' => $id]
                 );
 
-                // 2. Delete associated double-entry ledger entries & split settlements
+                // 2. Delete associated double-entry ledger entries, split settlements & bill adjustments
                 \App\Services\VoucherSettlementService::deleteVoucherSettlements($db, (int)$companyId, 'sale', (int)$id);
+                BillAdjustmentService::deleteVoucherAdjustments($db, (int)$companyId, 'sale', (int)$id);
                 $db->execute(
                     "DELETE FROM `ledger_entries` 
                      WHERE `company_id` = :comp_id AND `voucher_type` = 'sale' AND `voucher_id` = :id",

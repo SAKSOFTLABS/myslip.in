@@ -136,6 +136,7 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
                 <?php if ($isGst && (float)$sale['total_tax_amount'] > 0): ?>
                     <div class="d-flex justify-content-between small mb-2"><span class="text-muted">GST Total:</span> <span class="fw-bold"><?= formatCurrency($sale['total_tax_amount']) ?></span></div>
                 <?php endif; ?>
+                <?php $baRenderMode = 'flex_mb2'; require __DIR__ . '/partials/bill_adjustments_rows.php'; ?>
                 <?php if ((float)$sale['round_off'] != 0): ?>
                     <div class="d-flex justify-content-between small mb-2"><span class="text-muted">Round Off:</span> <span><?= formatCurrency($sale['round_off']) ?></span></div>
                 <?php endif; ?>

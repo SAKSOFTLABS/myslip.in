@@ -1879,6 +1879,10 @@ function calculateBillingTotals(context = null) {
     const balanceAmt = Math.max(0, grandTotal - paidAmt);
     setElemVal('displayBalanceAmount', balanceAmt.toFixed(2));
     setElemVal('inputBalanceAmount', balanceAmt.toFixed(2));
+
+    if (typeof window.recalculateBillAdjustments === 'function') {
+        window.recalculateBillAdjustments();
+    }
 }
 
 function setElemVal(id, val) {

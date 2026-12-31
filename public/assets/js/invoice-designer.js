@@ -123,18 +123,27 @@
             { key: 'item_total', label: 'Total', width_pct: 15, align: 'right' }
         ];
         const sumW = visCols.reduce((a, c) => a + Math.max(1, parseFloat(c.width_pct || 10)), 0);
-        const hdrFsPx = Math.max(7, (parseFloat(tc.header_font_size || 8.5) * 0.3528) * scale);
-        const rowFsPx = Math.max(7, (parseFloat(tc.row_font_size || 8.5) * 0.3528) * scale);
-        const padPx = Math.max(1.5, parseFloat(tc.cell_padding || 2) * scale);
+        const hdrFsPx = Math.max(6, (parseFloat(tc.header_font_size ?? 8.5) * 0.3528) * scale);
+        const hdrFw = (tc.header_bold === undefined || tc.header_bold) ? '700' : '400';
+        const hdrFst = tc.header_italic ? 'italic' : 'normal';
+        const rowFsPx = Math.max(6, (parseFloat(tc.row_font_size ?? 8.5) * 0.3528) * scale);
+        const rowFw = tc.row_bold ? '700' : '400';
+        const rowFst = tc.row_italic ? 'italic' : 'normal';
+        const rowCol = tc.row_color || '#0f172a';
+        const padPx = Math.max(1.5, parseFloat(tc.cell_padding ?? 2) * scale);
+        const bStyle = (tc.border_style || 'solid').toLowerCase();
         const bCol = tc.border_color || '#cbd5e1';
-        const bW = parseFloat(tc.border_width || 0.3) > 0 ? '1px' : '0';
+        const bWidthMm = (tc.border_width !== undefined && tc.border_width !== null && tc.border_width !== '') ? parseFloat(tc.border_width) : 0.3;
+        const borderCss = (bStyle !== 'none' && bWidthMm > 0)
+            ? `${Math.max(0.75, bWidthMm * scale).toFixed(2)}px ${bStyle} ${esc(bCol)}`
+            : 'none';
         const items = (INIT.sampleCtx && Array.isArray(INIT.sampleCtx.items)) ? INIT.sampleCtx.items.slice(0, 4) : [];
 
-        let html = `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-family:'${esc(el.font_family || 'Segoe UI')}',sans-serif;pointer-events:none;">`;
+        let html = `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-family:'${esc(el.font_family || 'Segoe UI')}',sans-serif;border:${borderCss};pointer-events:none;">`;
         html += '<thead><tr>';
         visCols.forEach(c => {
             const pct = ((Math.max(1, parseFloat(c.width_pct || 10)) / sumW) * 100).toFixed(1);
-            html += `<th style="width:${pct}%;background:${esc(tc.header_bg || '#1e293b')};color:${esc(tc.header_color || '#ffffff')};font-size:${hdrFsPx}px;padding:${padPx}px;text-align:${esc(c.align || 'left')};border:${bW} solid ${esc(bCol)};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(c.label)}</th>`;
+            html += `<th style="width:${pct}%;background:${esc(tc.header_bg || '#1e293b')};color:${esc(tc.header_color || '#ffffff')};font-size:${hdrFsPx}px;font-weight:${hdrFw};font-style:${hdrFst};padding:${padPx}px;text-align:${esc(c.align || 'left')};border:${borderCss};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(c.label)}</th>`;
         });
         html += '</tr></thead><tbody>';
 
@@ -161,7 +170,7 @@
                     case 'igst': v = Number(it.igst_amount || 0).toFixed(2); break;
                     case 'item_total': v = Number(it.total_amount || 0).toFixed(2); break;
                 }
-                html += `<td style="font-size:${rowFsPx}px;padding:${padPx}px;text-align:${esc(c.align || 'left')};border:${bW} solid ${esc(bCol)};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(v)}</td>`;
+                html += `<td style="font-size:${rowFsPx}px;font-weight:${rowFw};font-style:${rowFst};color:${esc(rowCol)};padding:${padPx}px;text-align:${esc(c.align || 'left')};border:${borderCss};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(v)}</td>`;
             });
             html += '</tr>';
         });
@@ -211,15 +220,24 @@
             node.style.zIndex = String(el.z_index || 2);
 
             if (el.type === 'line_h') {
+                const lbw = (el.border_width !== undefined && el.border_width !== null && el.border_width !== '') ? parseFloat(el.border_width) : 0.4;
                 node.style.border = 'none';
-                node.style.borderTop = `${Math.max(1, parseFloat(el.border_width || 0.4) * scale)}px ${el.border_style === 'none' ? 'solid' : (el.border_style || 'solid')} ${el.border_color || '#0f172a'}`;
+                node.style.borderTop = (el.border_style === 'none' || lbw <= 0)
+                    ? 'none'
+                    : `${Math.max(0.75, lbw * scale).toFixed(2)}px ${el.border_style || 'solid'} ${el.border_color || '#0f172a'}`;
             } else if (el.type === 'line_v') {
+                const lbw = (el.border_width !== undefined && el.border_width !== null && el.border_width !== '') ? parseFloat(el.border_width) : 0.4;
                 node.style.border = 'none';
-                node.style.borderLeft = `${Math.max(1, parseFloat(el.border_width || 0.4) * scale)}px ${el.border_style === 'none' ? 'solid' : (el.border_style || 'solid')} ${el.border_color || '#0f172a'}`;
+                node.style.borderLeft = (el.border_style === 'none' || lbw <= 0)
+                    ? 'none'
+                    : `${Math.max(0.75, lbw * scale).toFixed(2)}px ${el.border_style || 'solid'} ${el.border_color || '#0f172a'}`;
             } else {
                 node.style.backgroundColor = el.bg_transparent === false ? (el.bg_color || '#ffffff') : 'transparent';
-                if (el.border_style && el.border_style !== 'none' && parseFloat(el.border_width || 0) > 0) {
-                    node.style.border = `${Math.max(1, parseFloat(el.border_width) * scale)}px ${el.border_style} ${el.border_color || '#94a3b8'}`;
+                const ebw = parseFloat(el.border_width || 0);
+                if (el.border_style && el.border_style !== 'none' && ebw > 0) {
+                    node.style.border = `${Math.max(0.75, ebw * scale).toFixed(2)}px ${el.border_style} ${el.border_color || '#94a3b8'}`;
+                } else {
+                    node.style.border = 'none';
                 }
                 if (parseFloat(el.border_radius || 0) > 0) {
                     node.style.borderRadius = (parseFloat(el.border_radius) * scale) + 'px';
@@ -308,6 +326,7 @@
 
         const isTextual = ['field', 'static_text', 'page_number'].includes(el.type);
         document.getElementById('cidPropTypoSection').classList.toggle('d-none', !isTextual);
+        document.getElementById('cidPropAppearSection').classList.toggle('d-none', el.type === 'item_table');
         document.getElementById('cidPropTableSection').classList.toggle('d-none', el.type !== 'item_table');
 
         if (el.type === 'field') document.getElementById('propCidBinding').value = el.binding || 'company.name';
@@ -348,18 +367,29 @@
     function renderTableProperties(el) {
         if (!el.table_config) {
             el.table_config = {
-                header_bg: '#1e293b', header_color: '#ffffff', header_font_size: 8.5, row_font_size: 8.5,
-                border_color: '#cbd5e1', border_width: 0.3, cell_padding: 2, striped_rows: true,
+                header_bg: '#1e293b', header_color: '#ffffff', header_font_size: 8.5,
+                header_bold: true, header_italic: false,
+                row_font_size: 8.5, row_bold: false, row_italic: false, row_color: '#0f172a',
+                border_style: 'solid', border_color: '#cbd5e1', border_width: 0.3,
+                cell_padding: 2, striped_rows: true,
                 repeat_header: true, number_format: 'indian',
                 columns: deepClone(INIT.tableColumnLibrary || [])
             };
         }
         const tc = el.table_config;
+        document.getElementById('propTblFont').value = el.font_family || 'Segoe UI';
         document.getElementById('propTblHdrBg').value = tc.header_bg || '#1e293b';
         document.getElementById('propTblHdrCol').value = tc.header_color || '#ffffff';
-        document.getElementById('propTblBorderCol').value = tc.border_color || '#cbd5e1';
         document.getElementById('propTblHdrFs').value = tc.header_font_size ?? 8.5;
+        document.getElementById('propTblHdrBold').checked = tc.header_bold !== false;
+        document.getElementById('propTblHdrItalic').checked = !!tc.header_italic;
         document.getElementById('propTblRowFs').value = tc.row_font_size ?? 8.5;
+        document.getElementById('propTblRowCol').value = tc.row_color || '#0f172a';
+        document.getElementById('propTblRowBold').checked = !!tc.row_bold;
+        document.getElementById('propTblRowItalic').checked = !!tc.row_italic;
+        document.getElementById('propTblBorderStyle').value = tc.border_style || 'solid';
+        document.getElementById('propTblBorderW').value = (tc.border_width !== undefined && tc.border_width !== null) ? tc.border_width : 0.3;
+        document.getElementById('propTblBorderCol').value = tc.border_color || '#cbd5e1';
         document.getElementById('propTblPad').value = tc.cell_padding ?? 2;
         document.getElementById('propTblNumFmt').value = tc.number_format || 'indian';
         document.getElementById('propTblStriped').checked = !!tc.striped_rows;
@@ -659,11 +689,36 @@
     bindProp('propCidColor', 'input', (el, inp) => { el.color = inp.value; });
     bindProp('propCidBg', 'input', (el, inp) => { el.bg_color = inp.value; el.bg_transparent = false; document.getElementById('propCidBgTrans').checked = false; });
     bindProp('propCidBgTrans', 'change', (el, inp) => { el.bg_transparent = inp.checked; });
-    bindProp('propCidBorderStyle', 'change', (el, inp) => { el.border_style = inp.value; if (inp.value !== 'none' && (!el.border_width || el.border_width <= 0)) { el.border_width = 0.3; document.getElementById('propCidBorderW').value = 0.3; } });
-    bindProp('propCidBorderW', 'input', (el, inp) => { el.border_width = Math.max(0, parseFloat(inp.value || 0) || 0); });
-    bindProp('propCidBorderCol', 'input', (el, inp) => { el.border_color = inp.value; });
-    bindProp('propCidPadding', 'input', (el, inp) => { el.padding = Math.max(0, parseFloat(inp.value || 0) || 0); });
-    bindProp('propCidRadius', 'input', (el, inp) => { el.border_radius = Math.max(0, parseFloat(inp.value || 0) || 0); });
+    bindProp('propCidBorderStyle', 'change', (el, inp) => {
+        el.border_style = inp.value;
+        if (inp.value !== 'none' && (!el.border_width || parseFloat(el.border_width) <= 0)) {
+            el.border_width = 0.3;
+            document.getElementById('propCidBorderW').value = 0.3;
+        }
+    });
+    const onElBorderWidth = (el, inp) => {
+        const val = parseFloat(inp.value);
+        el.border_width = isNaN(val) ? 0 : Math.max(0, Math.min(5, val));
+        if (el.border_width > 0 && (!el.border_style || el.border_style === 'none')) {
+            el.border_style = 'solid';
+            document.getElementById('propCidBorderStyle').value = 'solid';
+        }
+    };
+    bindProp('propCidBorderW', 'input', onElBorderWidth);
+    bindProp('propCidBorderW', 'change', onElBorderWidth);
+    bindProp('propCidBorderCol', 'input', (el, inp) => {
+        el.border_color = inp.value;
+        if (!el.border_style || el.border_style === 'none') {
+            el.border_style = 'solid';
+            document.getElementById('propCidBorderStyle').value = 'solid';
+            if (!el.border_width || parseFloat(el.border_width) <= 0) {
+                el.border_width = 0.3;
+                document.getElementById('propCidBorderW').value = 0.3;
+            }
+        }
+    });
+    bindProp('propCidPadding', 'input', (el, inp) => { const v = parseFloat(inp.value); el.padding = isNaN(v) ? 0 : Math.max(0, v); });
+    bindProp('propCidRadius', 'input', (el, inp) => { const v = parseFloat(inp.value); el.border_radius = isNaN(v) ? 0 : Math.max(0, v); });
 
     // Custom Image / Stamp Upload (safe client-side raster data URI)
     document.getElementById('propCidImageUpload')?.addEventListener('change', function () {
@@ -692,16 +747,55 @@
         document.getElementById(id)?.addEventListener(evt, function () {
             const el = getSelected();
             if (!el || el.type !== 'item_table' || !el.table_config) return;
-            handler(el.table_config, this);
+            handler(el.table_config, this, el);
             renderCanvas();
         });
     }
+    bindTblProp('propTblFont', 'change', (tc, inp, el) => { el.font_family = inp.value; });
     bindTblProp('propTblHdrBg', 'input', (tc, inp) => { tc.header_bg = inp.value; });
     bindTblProp('propTblHdrCol', 'input', (tc, inp) => { tc.header_color = inp.value; });
-    bindTblProp('propTblBorderCol', 'input', (tc, inp) => { tc.border_color = inp.value; });
-    bindTblProp('propTblHdrFs', 'input', (tc, inp) => { tc.header_font_size = parseFloat(inp.value || 8.5) || 8.5; });
-    bindTblProp('propTblRowFs', 'input', (tc, inp) => { tc.row_font_size = parseFloat(inp.value || 8.5) || 8.5; });
-    bindTblProp('propTblPad', 'input', (tc, inp) => { tc.cell_padding = parseFloat(inp.value || 2) || 2; });
+    bindTblProp('propTblHdrBold', 'change', (tc, inp) => { tc.header_bold = inp.checked; });
+    bindTblProp('propTblHdrItalic', 'change', (tc, inp) => { tc.header_italic = inp.checked; });
+    const onTblHdrFs = (tc, inp) => { const v = parseFloat(inp.value); if (!isNaN(v)) tc.header_font_size = Math.max(5, Math.min(24, v)); };
+    bindTblProp('propTblHdrFs', 'input', onTblHdrFs);
+    bindTblProp('propTblHdrFs', 'change', onTblHdrFs);
+    bindTblProp('propTblRowCol', 'input', (tc, inp) => { tc.row_color = inp.value; });
+    bindTblProp('propTblRowBold', 'change', (tc, inp) => { tc.row_bold = inp.checked; });
+    bindTblProp('propTblRowItalic', 'change', (tc, inp) => { tc.row_italic = inp.checked; });
+    const onTblRowFs = (tc, inp) => { const v = parseFloat(inp.value); if (!isNaN(v)) tc.row_font_size = Math.max(5, Math.min(24, v)); };
+    bindTblProp('propTblRowFs', 'input', onTblRowFs);
+    bindTblProp('propTblRowFs', 'change', onTblRowFs);
+    bindTblProp('propTblBorderStyle', 'change', (tc, inp) => {
+        tc.border_style = inp.value;
+        if (inp.value !== 'none' && (!tc.border_width || parseFloat(tc.border_width) <= 0)) {
+            tc.border_width = 0.3;
+            document.getElementById('propTblBorderW').value = 0.3;
+        }
+    });
+    const onTblBorderW = (tc, inp) => {
+        const v = parseFloat(inp.value);
+        tc.border_width = isNaN(v) ? 0 : Math.max(0, Math.min(3, v));
+        if (tc.border_width > 0 && tc.border_style === 'none') {
+            tc.border_style = 'solid';
+            document.getElementById('propTblBorderStyle').value = 'solid';
+        }
+    };
+    bindTblProp('propTblBorderW', 'input', onTblBorderW);
+    bindTblProp('propTblBorderW', 'change', onTblBorderW);
+    bindTblProp('propTblBorderCol', 'input', (tc, inp) => {
+        tc.border_color = inp.value;
+        if (tc.border_style === 'none') {
+            tc.border_style = 'solid';
+            document.getElementById('propTblBorderStyle').value = 'solid';
+            if (!tc.border_width || parseFloat(tc.border_width) <= 0) {
+                tc.border_width = 0.3;
+                document.getElementById('propTblBorderW').value = 0.3;
+            }
+        }
+    });
+    const onTblPad = (tc, inp) => { const v = parseFloat(inp.value); if (!isNaN(v)) tc.cell_padding = Math.max(0.5, Math.min(6, v)); };
+    bindTblProp('propTblPad', 'input', onTblPad);
+    bindTblProp('propTblPad', 'change', onTblPad);
     bindTblProp('propTblNumFmt', 'change', (tc, inp) => { tc.number_format = inp.value; });
     bindTblProp('propTblStriped', 'change', (tc, inp) => { tc.striped_rows = inp.checked; });
     bindTblProp('propTblRepeatHdr', 'change', (tc, inp) => { tc.repeat_header = inp.checked; });

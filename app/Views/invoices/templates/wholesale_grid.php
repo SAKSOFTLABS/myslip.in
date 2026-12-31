@@ -118,6 +118,7 @@ $headerBg = '#334155';
                 <?php if ($isGst && (float)$sale['total_tax_amount'] > 0): ?>
                     <div class="d-flex justify-content-between mb-1"><span>Total Tax:</span> <span><?= formatCurrency($sale['total_tax_amount']) ?></span></div>
                 <?php endif; ?>
+                <?php $baRenderMode = 'flex_mb1'; require __DIR__ . '/partials/bill_adjustments_rows.php'; ?>
                 <?php if ((float)$sale['round_off'] != 0): ?>
                     <div class="d-flex justify-content-between mb-1"><span>Round Off:</span> <span><?= formatCurrency($sale['round_off']) ?></span></div>
                 <?php endif; ?>

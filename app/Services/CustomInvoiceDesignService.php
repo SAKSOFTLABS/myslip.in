@@ -787,13 +787,27 @@ class CustomInvoiceDesignService
             $numFmt = 'indian';
         }
 
+        $borderStyle = strtolower(trim((string)($raw['border_style'] ?? 'solid')));
+        if (!in_array($borderStyle, self::ALLOWED_BORDER_STYLES, true)) {
+            $borderStyle = 'solid';
+        }
+        $rawBw = array_key_exists('border_width', $raw) && is_numeric($raw['border_width'])
+            ? (float)$raw['border_width']
+            : ($borderStyle === 'none' ? 0.0 : 0.3);
+
         return [
             'header_bg' => self::sanitizeColor((string)($raw['header_bg'] ?? '#1e293b'), '#1e293b'),
             'header_color' => self::sanitizeColor((string)($raw['header_color'] ?? '#ffffff'), '#ffffff'),
-            'header_font_size' => round(max(6.0, min(18.0, (float)($raw['header_font_size'] ?? 8.5))), 1),
-            'row_font_size' => round(max(6.0, min(18.0, (float)($raw['row_font_size'] ?? 8.5))), 1),
+            'header_font_size' => round(max(5.0, min(24.0, (float)($raw['header_font_size'] ?? 8.5))), 1),
+            'header_bold' => array_key_exists('header_bold', $raw) ? (bool)$raw['header_bold'] : true,
+            'header_italic' => !empty($raw['header_italic']),
+            'row_font_size' => round(max(5.0, min(24.0, (float)($raw['row_font_size'] ?? 8.5))), 1),
+            'row_bold' => !empty($raw['row_bold']),
+            'row_italic' => !empty($raw['row_italic']),
+            'row_color' => self::sanitizeColor((string)($raw['row_color'] ?? '#0f172a'), '#0f172a'),
+            'border_style' => $borderStyle,
             'border_color' => self::sanitizeColor((string)($raw['border_color'] ?? '#cbd5e1'), '#cbd5e1'),
-            'border_width' => round(max(0.0, min(2.0, (float)($raw['border_width'] ?? 0.3))), 2),
+            'border_width' => round(max(0.0, min(3.0, $rawBw)), 2),
             'cell_padding' => round(max(0.5, min(6.0, (float)($raw['cell_padding'] ?? 2.0))), 2),
             'striped_rows' => !empty($raw['striped_rows']),
             'repeat_header' => array_key_exists('repeat_header', $raw) ? (bool)$raw['repeat_header'] : true,

@@ -228,6 +228,7 @@ class CustomInvoiceRendererService
             'public_url' => $publicUrl,
             'fields' => $fields,
             'items' => is_array($invoice['items'] ?? null) ? $invoice['items'] : [],
+            'bill_adjustments' => is_array($invoice['bill_adjustments'] ?? null) ? $invoice['bill_adjustments'] : [],
         ];
     }
 
@@ -306,7 +307,10 @@ class CustomInvoiceRendererService
             }
         }
         $bottomGapMm = max(2.0, min(8.0, $bottomBandStartY > $tableBottomY ? ($bottomBandStartY - $tableBottomY) : 3.0));
-        $safeBottomH = !empty($bottomEls) ? max(10.0, $bottomBandHeight + 2.0) : 0.0;
+        $billAdjRows = is_array($ctx['bill_adjustments'] ?? null) ? $ctx['bill_adjustments'] : [];
+        $adjBandHtml = !empty($billAdjRows) ? self::renderBillAdjustmentsBand($billAdjRows, $ctx, $tableEl, $pw, $margins) : '';
+        $adjBandHeightMm = !empty($billAdjRows) ? round(2.0 + (count($billAdjRows) * 5.2), 2) : 0.0;
+        $safeBottomH = (!empty($bottomEls) || !empty($billAdjRows)) ? max(10.0, $bottomBandHeight + 2.0 + $adjBandHeightMm) : 0.0;
 
         // ── THERMAL CONTINUOUS ROLL MODE (unchanged behavior) ───────────
         if ($isThermal) {
@@ -362,10 +366,13 @@ class CustomInvoiceRendererService
             if ($tableEl !== null) {
                 $html .= self::renderItemTableBand($tableEl, $ctx);
             }
-            if (!empty($bottomEls)) {
+            if (!empty($bottomEls) || !empty($adjBandHtml)) {
                 $html .= "  <div class=\"cid-band cid-band-bottom\" style=\"height: {$safeBottomH}mm;\">\n";
+                if ($adjBandHtml !== '') {
+                    $html .= $adjBandHtml;
+                }
                 foreach ($bottomEls as $el) {
-                    $html .= self::renderElement($el, $ctx, $bottomBandStartY, $isPreview, 1, 1);
+                    $html .= self::renderElement($el, $ctx, $bottomBandStartY - $adjBandHeightMm, $isPreview, 1, 1);
                 }
                 $html .= "  </div>\n";
             }
@@ -384,7 +391,7 @@ class CustomInvoiceRendererService
             $topBandHeight,
             $safeBottomH,
             $bottomGapMm,
-            !empty($bottomEls)
+            !empty($bottomEls) || !empty($adjBandHtml)
         );
         $totalPages = max(1, count($pagesSpec));
 
@@ -485,10 +492,13 @@ class CustomInvoiceRendererService
             }
 
             // 3. Totals & Footer Band on the final page (moved cleanly to its own page with full header if insufficient space remains)
-            if (!empty($pg['has_footer']) && !empty($bottomEls)) {
+            if (!empty($pg['has_footer']) && (!empty($bottomEls) || $adjBandHtml !== '')) {
                 $html .= "    <div class=\"cid-band cid-band-bottom\" style=\"height: {$safeBottomH}mm;\">\n";
+                if ($adjBandHtml !== '') {
+                    $html .= $adjBandHtml;
+                }
                 foreach ($bottomEls as $el) {
-                    $html .= self::renderElement($el, $ctx, $bottomBandStartY, $isPreview, $pageNum, $totalPages);
+                    $html .= self::renderElement($el, $ctx, $bottomBandStartY - $adjBandHeightMm, $isPreview, $pageNum, $totalPages);
                 }
                 $html .= "    </div>\n";
             }
@@ -831,6 +841,38 @@ class CustomInvoiceRendererService
 HTML;
     }
 
+    /**
+     * Render compact bill-level adjustments strip right above the footer totals (outputs empty string when none exist).
+     */
+    private static function renderBillAdjustmentsBand(array $rows, array $ctx, ?array $tableEl, float $pw, array $margins): string
+    {
+        if (empty($rows)) {
+            return '';
+        }
+        $currency = (string)($ctx['currency'] ?? '₹');
+        $x = $tableEl !== null ? (float)$tableEl['x_mm'] : (float)($margins['left'] ?? 8.0);
+        $w = $tableEl !== null ? (float)$tableEl['w_mm'] : max(40.0, $pw - ($x * 2));
+        $out = "      <div style=\"position:absolute;left:{$x}mm;top:0;width:{$w}mm;box-sizing:border-box;\">\n";
+        $out .= "        <table style=\"width:100%;border-collapse:collapse;font-family:'Segoe UI',Arial,sans-serif;font-size:8pt;\">\n";
+        foreach ($rows as $ba) {
+            $isAdd = ($ba['nature'] ?? '') === 'addition';
+            $sign = $isAdd ? '+' : '−';
+            $col = $isAdd ? '#15803d' : '#b91c1c';
+            $lbl = (string)($ba['adjustment_name'] ?? 'Adjustment');
+            if (($ba['input_mode'] ?? '') === 'percent' && (float)($ba['percentage'] ?? 0) > 0) {
+                $lbl .= ' (' . rtrim(rtrim(number_format((float)$ba['percentage'], 2), '0'), '.') . '%)';
+            }
+            $lbl .= $isAdd ? ' (Add)' : ' (Less)';
+            $amtTxt = $sign . ' ' . $currency . ' ' . self::formatNumber((float)($ba['amount'] ?? 0), 'indian');
+            $escLbl = htmlspecialchars($lbl, ENT_QUOTES, 'UTF-8');
+            $escAmt = htmlspecialchars($amtTxt, ENT_QUOTES, 'UTF-8');
+            $out .= "          <tr><td style=\"text-align:right;padding:0.6mm 2mm;color:#334155;border-bottom:0.2mm solid #e2e8f0;\">{$escLbl}:</td>"
+                  . "<td style=\"width:36mm;text-align:right;padding:0.6mm 1.5mm;font-weight:700;color:{$col};border-bottom:0.2mm solid #e2e8f0;\">{$escAmt}</td></tr>\n";
+        }
+        $out .= "        </table>\n      </div>\n";
+        return $out;
+    }
+
     private static function computeBandHeight(array $els, float $minHeight): float
     {
         $maxY = 0.0;
@@ -994,9 +1036,15 @@ HTML;
         $hdrBg = (string)($tc['header_bg'] ?? '#1e293b');
         $hdrCol = (string)($tc['header_color'] ?? '#ffffff');
         $hdrFs = (float)($tc['header_font_size'] ?? 8.5);
+        $hdrFw = (!array_key_exists('header_bold', $tc) || !empty($tc['header_bold'])) ? '700' : '400';
+        $hdrFst = !empty($tc['header_italic']) ? 'italic' : 'normal';
         $rowFs = (float)($tc['row_font_size'] ?? 8.5);
+        $rowFw = !empty($tc['row_bold']) ? '700' : '400';
+        $rowFst = !empty($tc['row_italic']) ? 'italic' : 'normal';
+        $rowCol = (string)($tc['row_color'] ?? '#0f172a');
+        $bStyle = strtolower((string)($tc['border_style'] ?? 'solid'));
         $bCol = (string)($tc['border_color'] ?? '#cbd5e1');
-        $bW = (float)($tc['border_width'] ?? 0.3);
+        $bW = array_key_exists('border_width', $tc) ? (float)$tc['border_width'] : 0.3;
         $pad = (float)($tc['cell_padding'] ?? 2.0);
         $striped = !empty($tc['striped_rows']);
         $numFmt = (string)($tc['number_format'] ?? 'indian');
@@ -1024,7 +1072,7 @@ HTML;
 
         // Normalize visible column widths so they cleanly sum to 100%
         $sumW = array_sum(array_map(fn($c) => max(1.0, (float)($c['width_pct'] ?? 10)), $visibleCols));
-        $borderCss = $bW > 0 ? "border:{$bW}mm solid {$bCol};" : 'border:none;';
+        $borderCss = ($bStyle !== 'none' && $bW > 0) ? "border:{$bW}mm {$bStyle} {$bCol};" : 'border:none;';
         $repeatCss = !empty($tc['repeat_header']) ? 'display:table-header-group;' : 'display:table-row-group;';
 
         $out = "    <div class=\"cid-table-band\" style=\"padding-left:{$x}mm;\">\n";
@@ -1034,7 +1082,7 @@ HTML;
             $pct = round((max(1.0, (float)($col['width_pct'] ?? 10)) / $sumW) * 100, 2);
             $lbl = htmlspecialchars((string)($col['label'] ?? $col['key']), ENT_QUOTES, 'UTF-8');
             $al = (string)($col['align'] ?? 'left');
-            $out .= "            <th style=\"width:{$pct}%;background:{$hdrBg};color:{$hdrCol};font-size:{$hdrFs}pt;font-weight:700;text-align:{$al};padding:{$pad}mm;{$borderCss}\">{$lbl}</th>\n";
+            $out .= "            <th style=\"width:{$pct}%;background:{$hdrBg};color:{$hdrCol};font-size:{$hdrFs}pt;font-weight:{$hdrFw};font-style:{$hdrFst};text-align:{$al};padding:{$pad}mm;{$borderCss}\">{$lbl}</th>\n";
         }
         $out .= "          </tr>\n        </thead>\n        <tbody>\n";
 
@@ -1051,7 +1099,7 @@ HTML;
                     $al = (string)($col['align'] ?? 'left');
                     $val = self::resolveItemCellValue((string)$col['key'], $it, $srNo, $numFmt);
                     $safeVal = htmlspecialchars($val, ENT_QUOTES, 'UTF-8');
-                    $out .= "            <td style=\"font-size:{$rowFs}pt;text-align:{$al};padding:{$pad}mm;{$borderCss}\">{$safeVal}</td>\n";
+                    $out .= "            <td style=\"font-size:{$rowFs}pt;font-weight:{$rowFw};font-style:{$rowFst};color:{$rowCol};text-align:{$al};padding:{$pad}mm;{$borderCss}\">{$safeVal}</td>\n";
                 }
                 $out .= "          </tr>\n";
             }

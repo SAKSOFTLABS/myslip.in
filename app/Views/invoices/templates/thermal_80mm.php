@@ -77,6 +77,7 @@ $qrUrl = $upiString ? "https://api.qrserver.com/v1/create-qr-code/?size=110x110&
                 <span><?= formatCurrency($sale['total_tax_amount']) ?></span>
             </div>
         <?php endif; ?>
+        <?php $baRenderMode = 'thermal'; require __DIR__ . '/partials/bill_adjustments_rows.php'; ?>
         <?php if ((float)$sale['round_off'] != 0): ?>
             <div style="display: flex; justify-content: space-between; font-size: 11px;">
                 <span>Round Off:</span>

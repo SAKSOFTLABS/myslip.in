@@ -21,6 +21,7 @@ use App\Services\BarcodePictureService;
 use App\Services\PreOrderService;
 use App\Services\GstCompositionService;
 use App\Services\SettlementEngine;
+use App\Services\BillAdjustmentService;
 use Exception;
 
 class PurchaseController extends Controller
@@ -98,6 +99,9 @@ class PurchaseController extends Controller
 
         $enableSettlementWindow = GlobalSettingsService::isPurchaseSettlementWindowEnabled((int)$companyId);
         $settlementModes = $enableSettlementWindow ? \App\Services\VoucherSettlementService::getAvailablePaymentModes((int)$companyId) : [];
+        $enableBillAdjustments = GlobalSettingsService::isBillAdjustmentsPurchaseEnabled((int)$companyId)
+            && \App\Services\PermissionService::can(null, 'purchases.use_bill_adjustments');
+        $billAdjustmentMasters = $enableBillAdjustments ? BillAdjustmentService::getMasters((int)$companyId, 'purchase', true) : [];
         $submitToken = bin2hex(random_bytes(16));
         Session::set('_purchase_submit_token', $submitToken);
 
@@ -124,6 +128,9 @@ class PurchaseController extends Controller
             'enableSettlementWindow' => $enableSettlementWindow,
             'settlementModes' => $settlementModes,
             'existingSettlements' => [],
+            'enableBillAdjustments' => $enableBillAdjustments,
+            'billAdjustmentMasters' => $billAdjustmentMasters,
+            'existingAdjustments' => [],
             'submitToken' => $submitToken,
         ]);
     }
@@ -177,6 +184,15 @@ class PurchaseController extends Controller
         if (!is_array($rawSettlements)) {
             $rawSettlements = [];
         }
+        $billAdjEnabledStore = GlobalSettingsService::isBillAdjustmentsPurchaseEnabled((int)$companyId)
+            && \App\Services\PermissionService::can(null, 'purchases.use_bill_adjustments');
+        $rawBillAdjustments = $billAdjEnabledStore ? $this->request->input('bill_adjustments', []) : [];
+        if (!is_array($rawBillAdjustments)) {
+            $rawBillAdjustments = [];
+        }
+        if ($billAdjEnabledStore) {
+            BillAdjustmentService::ensureSchemaAndPermissions();
+        }
 
         // Duplicate submission guard when Settlement Window token is sent
         $incomingToken = trim((string)$this->request->input('submit_token', ''));
@@ -220,7 +236,7 @@ class PurchaseController extends Controller
                 $isReverseCharge, $inputRcmTaxAmount, $vendorId, $vendor, $supplierInvoiceNo,
                 $purchaseDate, $dueDate, $paymentMode, $notes, $isInterstate, $rawItems, $vendorStateCode,
                 $taxInclusive, $hasTaxInclusiveCol, $autoRowBarcode, $barcodeAllowDuplicate, $enableItemPictureAgainstBarcode, $hasPurchaseBarcodeCol,
-                $useSplitSettlement, $rawSettlements
+                $useSplitSettlement, $rawSettlements, $rawBillAdjustments
             ) {
                 $purchaseNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'purchase');
 
@@ -405,11 +421,29 @@ class PurchaseController extends Controller
                     throw new Exception("Bill must contain at least one valid line item.");
                 }
 
-                $totalTax = round($cgstTotal + $sgstTotal + $igstTotal, 2);
+                $adjResult = BillAdjustmentService::computeVoucherAdjustments(
+                    (int)$companyId,
+                    'purchase',
+                    $processedItems,
+                    $rawBillAdjustments,
+                    $isInterstate,
+                    $gstEnabled,
+                    $isCompositionPurchase
+                );
+                $taxableTotal = $adjResult['net_taxable_total'];
+                $cgstTotal = $adjResult['cgst_total'];
+                $sgstTotal = $adjResult['sgst_total'];
+                $igstTotal = $adjResult['igst_total'];
+                $totalTax = $adjResult['total_tax'];
                 $rcmTaxAmount = $isReverseCharge ? ($inputRcmTaxAmount > 0 ? $inputRcmTaxAmount : $totalTax) : 0.00;
-                $preRound = round($taxableTotal + $totalTax, 2);
-                $grandTotal = round($preRound);
-                $roundOff = round($grandTotal - $preRound, 2);
+                $preRound = $adjResult['pre_round_total'];
+                $grandTotal = $adjResult['grand_total'];
+                $roundOff = $adjResult['round_off'];
+                $inventoryCapNet = (float)($adjResult['inventory_cap_net'] ?? 0.00);
+                $totalItemsStockBase = 0.0;
+                foreach ($processedItems as $_pi) {
+                    $totalItemsStockBase += $isCompositionPurchase ? (float)$_pi['total_amount'] : (float)$_pi['taxable_amount'];
+                }
 
                 $splitResult = null;
                 if ($useSplitSettlement) {
@@ -582,6 +616,9 @@ class PurchaseController extends Controller
                     // Regular GST: net unit cost excludes recoverable Input GST ITC
                     // Composition GST: non-creditable supplier GST is part of landed inventory cost!
                     $movementCostBase = $isCompositionPurchase ? (float)$pItem['total_amount'] : (float)$pItem['taxable_amount'];
+                    if (abs($inventoryCapNet) > 0.0001 && $totalItemsStockBase > 0.0001) {
+                        $movementCostBase = max(0.0, round($movementCostBase + BillAdjustmentService::computeItemCapitalizedAdjustment($movementCostBase, $totalItemsStockBase, $inventoryCapNet), 2));
+                    }
                     $effectiveUnitCost = $pItem['quantity'] > 0
                         ? round($movementCostBase / $pItem['quantity'], 2)
                         : $pItem['rate'];
@@ -620,8 +657,15 @@ class PurchaseController extends Controller
 
                 $ledgerLines = [];
 
-                // Debit Purchase Account (Taxable Total)
-                $ledgerLines[] = ['account_id' => $purchaseAccountId, 'debit' => $taxableTotal, 'credit' => 0.00, 'narration' => "Purchase Value {$purchaseNumber}"];
+                // Debit Purchase Account & Bill Adjustment Ledger Lines
+                if (!empty($adjResult['adjustments'])) {
+                    $ledgerLines = array_merge(
+                        $ledgerLines,
+                        BillAdjustmentService::buildRevenueAndAdjustmentLedgerLines((int)$companyId, 'purchase', $purchaseNumber, $adjResult, $purchaseAccountId)
+                    );
+                } else {
+                    $ledgerLines[] = ['account_id' => $purchaseAccountId, 'debit' => $taxableTotal, 'credit' => 0.00, 'narration' => "Purchase Value {$purchaseNumber}"];
+                }
 
                 // Debit Input GST Accounts (Regular GST) OR Non-Creditable Purchase GST Cost (Composition GST — ZERO ITC!)
                 if ($gstEnabled && $totalTax > 0) {
@@ -692,6 +736,16 @@ class PurchaseController extends Controller
                         $splitResult['entries']
                     );
                 }
+                if (!empty($adjResult['adjustments'])) {
+                    BillAdjustmentService::saveVoucherAdjustments(
+                        $db,
+                        (int)$companyId,
+                        (int)$fyId,
+                        'purchase',
+                        (int)$purchaseId,
+                        $adjResult['adjustments']
+                    );
+                }
 
                 $db->execute(
                     "UPDATE `purchases` SET `initial_paid_amount` = :init_paid WHERE `id` = :id AND `company_id` = :cid",
@@ -737,11 +791,13 @@ class PurchaseController extends Controller
         }
 
         $settlementBreakdown = \App\Services\VoucherSettlementService::getVoucherSettlements((int)Session::getCompanyId(), 'purchase', (int)$purchase['id']);
+        $billAdjustments = BillAdjustmentService::getVoucherAdjustments((int)Session::getCompanyId(), 'purchase', (int)$purchase['id']);
 
         $this->view('transactions.purchases.view', [
             'pageTitle' => 'Purchase ' . $purchase['purchase_number'],
             'purchase' => $purchase,
             'settlementBreakdown' => $settlementBreakdown,
+            'billAdjustments' => $billAdjustments,
         ]);
     }
 
@@ -860,6 +916,10 @@ class PurchaseController extends Controller
         $enableSettlementWindow = GlobalSettingsService::isPurchaseSettlementWindowEnabled((int)$companyId);
         $settlementModes = $enableSettlementWindow ? \App\Services\VoucherSettlementService::getAvailablePaymentModes((int)$companyId) : [];
         $existingSettlements = $enableSettlementWindow ? \App\Services\VoucherSettlementService::getVoucherSettlements((int)$companyId, 'purchase', (int)$purchase['id']) : [];
+        $existingAdjustments = BillAdjustmentService::getVoucherAdjustments((int)$companyId, 'purchase', (int)$purchase['id']);
+        $enableBillAdjustments = (GlobalSettingsService::isBillAdjustmentsPurchaseEnabled((int)$companyId) || !empty($existingAdjustments))
+            && \App\Services\PermissionService::can(null, 'purchases.use_bill_adjustments');
+        $billAdjustmentMasters = $enableBillAdjustments ? BillAdjustmentService::getMasters((int)$companyId, 'purchase', true) : [];
         $submitToken = bin2hex(random_bytes(16));
         Session::set('_purchase_edit_token_' . $purchase['id'], $submitToken);
 
@@ -887,6 +947,9 @@ class PurchaseController extends Controller
             'enableSettlementWindow' => $enableSettlementWindow,
             'settlementModes' => $settlementModes,
             'existingSettlements' => $existingSettlements,
+            'enableBillAdjustments' => $enableBillAdjustments,
+            'billAdjustmentMasters' => $billAdjustmentMasters,
+            'existingAdjustments' => $existingAdjustments,
             'submitToken' => $submitToken,
         ]);
     }
@@ -953,6 +1016,20 @@ class PurchaseController extends Controller
         if (!is_array($rawSettlements)) {
             $rawSettlements = [];
         }
+        $existingPurAdjRows = BillAdjustmentService::getVoucherAdjustments((int)$companyId, 'purchase', (int)$id);
+        $existingPurSnapshotsById = [];
+        foreach ($existingPurAdjRows as $er) {
+            $existingPurSnapshotsById[(int)$er['id']] = $er;
+        }
+        $billAdjEnabledUpdate = (GlobalSettingsService::isBillAdjustmentsPurchaseEnabled((int)$companyId) || !empty($existingPurAdjRows))
+            && \App\Services\PermissionService::can(null, 'purchases.use_bill_adjustments');
+        $rawBillAdjustments = $billAdjEnabledUpdate ? $this->request->input('bill_adjustments', []) : [];
+        if (!is_array($rawBillAdjustments)) {
+            $rawBillAdjustments = [];
+        }
+        if ($billAdjEnabledUpdate) {
+            BillAdjustmentService::ensureSchemaAndPermissions();
+        }
 
         // Duplicate submission guard when Settlement Window token is sent
         $editTokenKey = '_purchase_edit_token_' . $id;
@@ -1001,7 +1078,7 @@ class PurchaseController extends Controller
                 $isReverseCharge, $inputRcmTaxAmount, $id, $purchase, $vendorId, $vendor, $supplierInvoiceNo,
                 $purchaseDate, $dueDate, $paymentMode, $notes, $isInterstate, $rawItems, $vendorStateCode,
                 $taxInclusive, $autoRowBarcode, $barcodeAllowDuplicate, $enableItemPictureAgainstBarcode, $hasPurchaseBarcodeCol,
-                $useSplitSettlement, $rawSettlements, $oldPicturesById
+                $useSplitSettlement, $rawSettlements, $oldPicturesById, $rawBillAdjustments, $existingPurSnapshotsById
             ) {
                 $purchaseNumber = $purchase['purchase_number'];
 
@@ -1186,11 +1263,30 @@ class PurchaseController extends Controller
                     throw new Exception("Bill must contain at least one valid line item.");
                 }
 
-                $totalTax = round($cgstTotal + $sgstTotal + $igstTotal, 2);
+                $adjResult = BillAdjustmentService::computeVoucherAdjustments(
+                    (int)$companyId,
+                    'purchase',
+                    $processedItems,
+                    $rawBillAdjustments,
+                    $isInterstate,
+                    $gstEnabled,
+                    $isCompositionPurchase,
+                    $existingPurSnapshotsById
+                );
+                $taxableTotal = $adjResult['net_taxable_total'];
+                $cgstTotal = $adjResult['cgst_total'];
+                $sgstTotal = $adjResult['sgst_total'];
+                $igstTotal = $adjResult['igst_total'];
+                $totalTax = $adjResult['total_tax'];
                 $rcmTaxAmount = $isReverseCharge ? ($inputRcmTaxAmount > 0 ? $inputRcmTaxAmount : $totalTax) : 0.00;
-                $preRound = round($taxableTotal + $totalTax, 2);
-                $grandTotal = round($preRound);
-                $roundOff = round($grandTotal - $preRound, 2);
+                $preRound = $adjResult['pre_round_total'];
+                $grandTotal = $adjResult['grand_total'];
+                $roundOff = $adjResult['round_off'];
+                $inventoryCapNet = (float)($adjResult['inventory_cap_net'] ?? 0.00);
+                $totalItemsStockBase = 0.0;
+                foreach ($processedItems as $_pi) {
+                    $totalItemsStockBase += $isCompositionPurchase ? (float)$_pi['total_amount'] : (float)$_pi['taxable_amount'];
+                }
 
                 $splitResult = null;
                 if ($useSplitSettlement) {
@@ -1396,6 +1492,9 @@ class PurchaseController extends Controller
                     }
 
                     $movementCostBase = $isCompositionPurchase ? (float)$pItem['total_amount'] : (float)$pItem['taxable_amount'];
+                    if (abs($inventoryCapNet) > 0.0001 && $totalItemsStockBase > 0.0001) {
+                        $movementCostBase = max(0.0, round($movementCostBase + BillAdjustmentService::computeItemCapitalizedAdjustment($movementCostBase, $totalItemsStockBase, $inventoryCapNet), 2));
+                    }
                     $effectiveUnitCost = $pItem['quantity'] > 0
                         ? round($movementCostBase / $pItem['quantity'], 2)
                         : $pItem['rate'];
@@ -1433,7 +1532,14 @@ class PurchaseController extends Controller
                 $roundOffAccountId = AccountingEngine::getOrCreateAccount($companyId, 'Round Off Account', 'expenses', 18);
 
                 $ledgerLines = [];
-                $ledgerLines[] = ['account_id' => $purchaseAccountId, 'debit' => $taxableTotal, 'credit' => 0.00, 'narration' => "Purchase Value {$purchaseNumber}"];
+                if (!empty($adjResult['adjustments'])) {
+                    $ledgerLines = array_merge(
+                        $ledgerLines,
+                        BillAdjustmentService::buildRevenueAndAdjustmentLedgerLines((int)$companyId, 'purchase', $purchaseNumber, $adjResult, $purchaseAccountId)
+                    );
+                } else {
+                    $ledgerLines[] = ['account_id' => $purchaseAccountId, 'debit' => $taxableTotal, 'credit' => 0.00, 'narration' => "Purchase Value {$purchaseNumber}"];
+                }
 
                 if ($gstEnabled && $totalTax > 0) {
                     if ($isCompositionPurchase) {
@@ -1502,6 +1608,15 @@ class PurchaseController extends Controller
                 } else {
                     \App\Services\VoucherSettlementService::deleteVoucherSettlements($db, (int)$companyId, 'purchase', (int)$id);
                 }
+
+                BillAdjustmentService::saveVoucherAdjustments(
+                    $db,
+                    (int)$companyId,
+                    (int)$purchaseFyId,
+                    'purchase',
+                    (int)$id,
+                    $adjResult['adjustments']
+                );
 
                 $db->execute(
                     "UPDATE `purchases` SET `initial_paid_amount` = :init_paid WHERE `id` = :id AND `company_id` = :cid",
@@ -1573,8 +1688,9 @@ class PurchaseController extends Controller
                     ['comp_id' => $companyId, 'id' => $id]
                 );
 
-                // 2. Delete associated double-entry ledger entries & split settlements
+                // 2. Delete associated double-entry ledger entries, split settlements & bill adjustments
                 \App\Services\VoucherSettlementService::deleteVoucherSettlements($db, (int)$companyId, 'purchase', (int)$id);
+                BillAdjustmentService::deleteVoucherAdjustments($db, (int)$companyId, 'purchase', (int)$id);
                 $db->execute(
                     "DELETE FROM `ledger_entries` 
                      WHERE `company_id` = :comp_id AND `voucher_type` = 'purchase' AND `voucher_id` = :id",

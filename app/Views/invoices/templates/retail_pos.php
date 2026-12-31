@@ -70,6 +70,7 @@ $isGst = $hasGstin && !$isCompositionBill;
         <?php if ($isGst && (float)$sale['total_tax_amount'] > 0): ?>
             <div class="d-flex justify-content-between small"><span>Total Tax:</span> <span><?= formatCurrency($sale['total_tax_amount']) ?></span></div>
         <?php endif; ?>
+        <?php $baRenderMode = 'flex_mb1'; require __DIR__ . '/partials/bill_adjustments_rows.php'; ?>
         <div class="d-flex justify-content-between fs-6 fw-bold border-top border-dark pt-1 mt-1">
             <span>Net Payable:</span>
             <span><?= formatCurrency($sale['grand_total']) ?></span>

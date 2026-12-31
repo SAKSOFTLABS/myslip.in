@@ -74,6 +74,13 @@ Router::get('/units/delete/{id}', 'ItemController@deleteUnit', $perm('items.mana
 Router::post('/groups/store', 'ItemController@storeGroup', $perm('items.manage_units'));
 Router::get('/groups/delete/{id}', 'ItemController@deleteGroup', $perm('items.manage_units'));
 
+// Bill Adjustments Master
+Router::get('/adjustments', 'AdjustmentMasterController@index', $perm('adjustments.view'));
+Router::post('/adjustments/store', 'AdjustmentMasterController@store', $perm('adjustments.create'));
+Router::post('/adjustments/update/{id}', 'AdjustmentMasterController@update', $perm('adjustments.edit'));
+Router::post('/adjustments/toggle/{id}', 'AdjustmentMasterController@toggle', $perm('adjustments.manage'));
+Router::post('/adjustments/delete/{id}', 'AdjustmentMasterController@delete', $perm('adjustments.manage'));
+
 // Customer Master
 Router::get('/customers', 'CustomerController@index', $perm('customers.view'));
 Router::get('/customers/create', 'CustomerController@create', $perm('customers.create'));

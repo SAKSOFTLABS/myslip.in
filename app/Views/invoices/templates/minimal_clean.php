@@ -89,6 +89,7 @@ $isGst = $hasGstin && !$isCompositionBill;
                     <span><?= formatCurrency($sale['total_tax_amount']) ?></span>
                 </div>
             <?php endif; ?>
+            <?php $baRenderMode = 'flex_py1'; require __DIR__ . '/partials/bill_adjustments_rows.php'; ?>
             <div class="d-flex justify-content-between py-2 border-top border-bottom border-dark mt-2 fw-bold">
                 <span class="fs-6">Total</span>
                 <span class="fs-5"><?= formatCurrency($sale['grand_total']) ?></span>

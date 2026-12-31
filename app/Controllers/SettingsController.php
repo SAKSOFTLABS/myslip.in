@@ -47,6 +47,7 @@ class SettingsController extends Controller
         GlobalSettingsService::ensureNumberingSeriesSchema();
         BarcodeService::ensureSchemaAndPermissions();
         \App\Services\DeliveryStatusService::ensureSchemaAndPermissions();
+        \App\Services\BillAdjustmentService::ensureSchemaAndPermissions();
 
         $settings = GlobalSettingsService::getAll($companyId, true);
         $voucherTypes = GlobalSettingsService::getSupportedVoucherTypes();
