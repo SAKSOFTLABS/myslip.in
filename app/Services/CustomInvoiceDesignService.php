@@ -738,6 +738,7 @@ class CustomInvoiceDesignService
             'paper_height_mm' => $paperH,
             'orientation' => $orientation,
             'is_thermal' => $isThermal,
+            'auto_cut' => array_key_exists('auto_cut', $raw) ? (bool)$raw['auto_cut'] : $isThermal,
             'margins' => $margins,
             'background_color' => $bgColor,
             'grid_step_mm' => $gridStep,
@@ -795,7 +796,13 @@ class CustomInvoiceDesignService
             ? (float)$raw['border_width']
             : ($borderStyle === 'none' ? 0.0 : 0.3);
 
+        $layoutMode = strtolower(trim((string)($raw['layout_mode'] ?? 'standard')));
+        if (!in_array($layoutMode, ['standard', 'thermal_compact', 'thermal_table'], true)) {
+            $layoutMode = 'standard';
+        }
+
         return [
+            'layout_mode' => $layoutMode,
             'header_bg' => self::sanitizeColor((string)($raw['header_bg'] ?? '#1e293b'), '#1e293b'),
             'header_color' => self::sanitizeColor((string)($raw['header_color'] ?? '#ffffff'), '#ffffff'),
             'header_font_size' => round(max(5.0, min(24.0, (float)($raw['header_font_size'] ?? 8.5))), 1),
@@ -1124,6 +1131,7 @@ class CustomInvoiceDesignService
                 'paper_height_mm' => $design['paper_height_mm'],
                 'orientation' => $design['orientation'],
                 'is_thermal' => $design['is_thermal'],
+                'auto_cut' => !empty($design['auto_cut']),
                 'margins' => $design['margins'],
                 'background_color' => $design['background_color'],
                 'grid_step_mm' => $design['grid_step_mm'],

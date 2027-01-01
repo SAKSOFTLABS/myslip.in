@@ -329,8 +329,15 @@ $tplKey = 'myslip_bc_cal_' . (int)($templateRow['id'] ?? 0) . '_' . ($isSheet ? 
                             ?>
                                 <div class="sticker-el" style="<?= $baseStyle ?>display:flex;flex-direction:column;justify-content:center;align-items:stretch;<?= $rotCss ?>">
                                     <div style="flex:1 1 auto;min-height:0;width:100%;"><?= $svgHtml ?></div>
-                                    <?php if ($showText): ?>
-                                        <div style="flex:0 0 auto;text-align:<?= e($el['align'] ?? 'center') ?>;font-size:<?= $capSize ?>pt;font-family:monospace;color:<?= e($el['color'] ?? '#000000') ?>;line-height:1.1;margin-top:0.3mm;white-space:nowrap;">
+                                    <?php if ($showText):
+                                        $bcFont = (string)($el['font_family'] ?? 'Courier New');
+                                        $bcFallback = ($bcFont === 'Courier New') ? 'monospace' : 'sans-serif';
+                                        $bcDecor = [];
+                                        if (!empty($el['underline'])) $bcDecor[] = 'underline';
+                                        if (!empty($el['strikeout'])) $bcDecor[] = 'line-through';
+                                        $bcDecorCss = !empty($bcDecor) ? ('text-decoration:' . implode(' ', $bcDecor) . ';') : '';
+                                    ?>
+                                        <div style="flex:0 0 auto;text-align:<?= e($el['align'] ?? 'center') ?>;font-size:<?= $capSize ?>pt;font-family:'<?= e($bcFont) ?>',<?= $bcFallback ?>;font-weight:<?= e($el['font_weight'] ?? 'normal') ?>;font-style:<?= e($el['font_style'] ?? 'normal') ?>;<?= $bcDecorCss ?>color:<?= e($el['color'] ?? '#000000') ?>;line-height:1.1;margin-top:0.3mm;white-space:nowrap;">
                                             <?= e(($el['caption'] ?? '') . $bcVal) ?>
                                         </div>
                                     <?php endif; ?>

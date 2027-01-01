@@ -138,17 +138,57 @@
             ? `${Math.max(0.75, bWidthMm * scale).toFixed(2)}px ${bStyle} ${esc(bCol)}`
             : 'none';
         const items = (INIT.sampleCtx && Array.isArray(INIT.sampleCtx.items)) ? INIT.sampleCtx.items.slice(0, 4) : [];
+        const layoutMode = (tc.layout_mode || 'standard').toLowerCase();
 
-        let html = `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-family:'${esc(el.font_family || 'Segoe UI')}',sans-serif;border:${borderCss};pointer-events:none;">`;
+        if (layoutMode === 'thermal_compact') {
+            const allCols = Array.isArray(tc.columns) ? tc.columns : [];
+            const itemCol = allCols.find(c => c.key === 'item_name');
+            const priceCol = allCols.find(c => c.key === 'item_total');
+            const itemLbl = (itemCol && itemCol.label) ? itemCol.label : 'ITEM';
+            const priceLbl = (priceCol && priceCol.label) ? priceCol.label : 'PRICE';
+            const ruleCss = (bStyle !== 'none' && bWidthMm > 0)
+                ? `${Math.max(0.75, bWidthMm * scale).toFixed(2)}px ${bStyle} ${esc(bCol)}`
+                : '1px dashed #000000';
+            const subFsPx = Math.max(5.5, rowFsPx * 0.88);
+
+            let th = `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-family:'${esc(el.font_family || 'Courier New')}',monospace;border:none;pointer-events:none;">`;
+            th += `<thead><tr>`;
+            th += `<th style="width:68%;background:${esc(tc.header_bg || '#ffffff')};color:${esc(tc.header_color || '#000000')};font-size:${hdrFsPx}px;font-weight:${hdrFw};font-style:${hdrFst};padding:${padPx}px 0;text-align:left;border:none;border-top:${ruleCss};border-bottom:${ruleCss};">${esc(itemLbl)}</th>`;
+            th += `<th style="width:32%;background:${esc(tc.header_bg || '#ffffff')};color:${esc(tc.header_color || '#000000')};font-size:${hdrFsPx}px;font-weight:${hdrFw};font-style:${hdrFst};padding:${padPx}px 0;text-align:right;border:none;border-top:${ruleCss};border-bottom:${ruleCss};">${esc(priceLbl)}</th>`;
+            th += `</tr></thead><tbody>`;
+            items.forEach(it => {
+                const amt = Number(it.total_amount || 0).toFixed(2);
+                const rate = Number(it.rate || 0).toFixed(2);
+                const qty = it.quantity ?? 1;
+                th += `<tr><td style="font-size:${rowFsPx}px;font-weight:${rowFw};font-style:${rowFst};color:${esc(rowCol)};text-align:left;padding:${padPx}px 2px 0 0;border:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(it.item_name || 'Sample Item')}</td>`;
+                th += `<td style="font-size:${rowFsPx}px;font-weight:${rowFw};font-style:${rowFst};color:${esc(rowCol)};text-align:right;padding:${padPx}px 0 0 0;border:none;white-space:nowrap;">${esc(amt)}</td></tr>`;
+                th += `<tr><td colspan="2" style="font-size:${subFsPx}px;color:#475569;text-align:left;padding:0 0 ${padPx}px ${Math.max(8, 3.5 * scale)}px;border:none;">${esc(String(qty))} x ${esc(rate)}</td></tr>`;
+            });
+            th += `</tbody></table>`;
+            th += `<div style="position:absolute;bottom:2px;right:4px;font-size:8px;background:rgba(37,99,235,0.85);color:#fff;padding:1px 4px;border-radius:3px;pointer-events:none;">Thermal Compact (Auto-expands)</div>`;
+            return th;
+        }
+
+        const isThermalTable = layoutMode === 'thermal_table';
+        const tblBorderCss = isThermalTable ? 'none' : borderCss;
+        const ruleCssTh = (bStyle !== 'none' && bWidthMm > 0)
+            ? `${Math.max(0.75, bWidthMm * scale).toFixed(2)}px ${bStyle} ${esc(bCol)}`
+            : '1px solid #000000';
+        const thBorderCss = isThermalTable ? `border:none;border-top:${ruleCssTh};border-bottom:${ruleCssTh};` : `border:${borderCss};`;
+        const tdBorderCss = isThermalTable ? 'border:none;' : `border:${borderCss};`;
+        const tblBottomCss = isThermalTable ? `border-bottom:${ruleCssTh};` : '';
+        const ffFb = (el.font_family === 'Courier New' || el.font_family === 'Consolas') ? 'monospace' : 'sans-serif';
+
+        let html = `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-family:'${esc(el.font_family || 'Segoe UI')}',${ffFb};border:${tblBorderCss};${tblBottomCss}pointer-events:none;">`;
         html += '<thead><tr>';
         visCols.forEach(c => {
             const pct = ((Math.max(1, parseFloat(c.width_pct || 10)) / sumW) * 100).toFixed(1);
-            html += `<th style="width:${pct}%;background:${esc(tc.header_bg || '#1e293b')};color:${esc(tc.header_color || '#ffffff')};font-size:${hdrFsPx}px;font-weight:${hdrFw};font-style:${hdrFst};padding:${padPx}px;text-align:${esc(c.align || 'left')};border:${borderCss};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(c.label)}</th>`;
+            html += `<th style="width:${pct}%;background:${esc(tc.header_bg || '#1e293b')};color:${esc(tc.header_color || '#ffffff')};font-size:${hdrFsPx}px;font-weight:${hdrFw};font-style:${hdrFst};padding:${padPx}px ${isThermalTable ? 1 : padPx}px;text-align:${esc(c.align || 'left')};${thBorderCss}overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(c.label)}</th>`;
         });
         html += '</tr></thead><tbody>';
 
         items.forEach((it, idx) => {
-            const bg = (tc.striped_rows && idx % 2 === 1) ? '#f8fafc' : '#ffffff';
+            const bg = (!isThermalTable && tc.striped_rows && idx % 2 === 1) ? '#f8fafc' : '#ffffff';
             html += `<tr style="background:${bg};">`;
             visCols.forEach(c => {
                 let v = '';
@@ -170,7 +210,7 @@
                     case 'igst': v = Number(it.igst_amount || 0).toFixed(2); break;
                     case 'item_total': v = Number(it.total_amount || 0).toFixed(2); break;
                 }
-                html += `<td style="font-size:${rowFsPx}px;font-weight:${rowFw};font-style:${rowFst};color:${esc(rowCol)};padding:${padPx}px;text-align:${esc(c.align || 'left')};border:${borderCss};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(v)}</td>`;
+                html += `<td style="font-size:${rowFsPx}px;font-weight:${rowFw};font-style:${rowFst};color:${esc(rowCol)};padding:${padPx}px ${isThermalTable ? 1 : padPx}px;text-align:${esc(c.align || 'left')};${tdBorderCss}overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(v)}</td>`;
             });
             html += '</tr>';
         });
@@ -377,6 +417,8 @@
             };
         }
         const tc = el.table_config;
+        const layoutSel = document.getElementById('propTblLayout');
+        if (layoutSel) layoutSel.value = tc.layout_mode || 'standard';
         document.getElementById('propTblFont').value = el.font_family || 'Segoe UI';
         document.getElementById('propTblHdrBg').value = tc.header_bg || '#1e293b';
         document.getElementById('propTblHdrCol').value = tc.header_color || '#ffffff';
@@ -751,6 +793,7 @@
             renderCanvas();
         });
     }
+    bindTblProp('propTblLayout', 'change', (tc, inp) => { tc.layout_mode = inp.value; });
     bindTblProp('propTblFont', 'change', (tc, inp, el) => { el.font_family = inp.value; });
     bindTblProp('propTblHdrBg', 'input', (tc, inp) => { tc.header_bg = inp.value; });
     bindTblProp('propTblHdrCol', 'input', (tc, inp) => { tc.header_color = inp.value; });

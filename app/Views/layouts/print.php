@@ -76,7 +76,7 @@
         .invoice-minimal,
         .invoice-modern-blue,
         .invoice-wholesale-grid,
-        .print-container:not(.cid-paged-root) {
+        .print-container:not(.cid-paged-root):not(.cid-thermal) {
             width: 210mm !important;
             max-width: 210mm !important;
             min-width: 210mm !important;
@@ -456,6 +456,10 @@ function prepareAndPrint() {
     const customRoot = document.querySelector('.cid-invoice-root.cid-paged-root');
     if (customRoot && typeof window.cidPaginateCustomInvoice === 'function') {
         window.cidPaginateCustomInvoice(customRoot);
+    }
+    const thermalRoot = document.querySelector('.cid-invoice-root.cid-thermal');
+    if (thermalRoot && typeof window.cidApplyThermalPageSize === 'function') {
+        window.cidApplyThermalPageSize(thermalRoot);
     }
     window.print();
 }

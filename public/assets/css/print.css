@@ -86,7 +86,7 @@
     .invoice-minimal,
     .invoice-modern-blue,
     .invoice-wholesale-grid,
-    .print-container:not(.cid-paged-root) {
+    .print-container:not(.cid-paged-root):not(.cid-thermal) {
         width: 210mm !important;
         max-width: 210mm !important;
         min-width: 210mm !important;

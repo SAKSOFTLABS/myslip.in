@@ -423,6 +423,14 @@ $csrf = \App\Core\Security::generateCsrfToken();
                         <div class="cid-prop-title">Item Table Typography, Borders &amp; Columns</div>
                         <div class="row g-2 mb-2">
                             <div class="col-12">
+                                <label class="form-label small mb-1">Table Layout</label>
+                                <select id="propTblLayout" class="form-select form-select-sm">
+                                    <option value="standard">Standard Grid (Columns)</option>
+                                    <option value="thermal_table">Thermal Table (ITEM | QTY | PRICE | TOTAL)</option>
+                                    <option value="thermal_compact">Thermal Compact (ITEM | PRICE + Qty × Rate)</option>
+                                </select>
+                            </div>
+                            <div class="col-12">
                                 <label class="form-label small mb-1">Font Family</label>
                                 <select id="propTblFont" class="form-select form-select-sm">
                                     <?php foreach ($fonts as $fn): ?>

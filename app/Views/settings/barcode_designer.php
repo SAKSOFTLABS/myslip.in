@@ -277,11 +277,11 @@ $company = $companyData ?? [];
                             </div>
                         </div>
 
-                        <!-- Text Properties -->
+                        <!-- Text / Barcode Caption Typography Properties -->
                         <div id="propTextSection" class="border-top pt-2 mt-2">
-                            <div class="fw-bold small text-uppercase text-muted mb-2">Typography</div>
+                            <div class="fw-bold small text-uppercase text-muted mb-2" id="propTextSectionTitle">Typography</div>
                             <div class="row g-2 mb-2">
-                                <div class="col-7">
+                                <div class="col-7" id="propFontFamilyWrap">
                                     <label class="form-label small mb-1">Font Name</label>
                                     <select id="propFontFamily" class="form-select form-select-sm">
                                         <option value="Arial">Arial</option>
@@ -295,7 +295,7 @@ $company = $companyData ?? [];
                                         <option value="Times New Roman">Times New Roman</option>
                                     </select>
                                 </div>
-                                <div class="col-5">
+                                <div class="col-5" id="propFontSizeWrap">
                                     <label class="form-label small mb-1">Size (pt)</label>
                                     <input type="number" id="propFontSize" class="form-control form-control-sm text-end" step="0.5" min="4" max="48">
                                 </div>
@@ -307,7 +307,7 @@ $company = $companyData ?? [];
                                         <option value="right">Right</option>
                                     </select>
                                 </div>
-                                <div class="col-6">
+                                <div class="col-6" id="propOrientWrap">
                                     <label class="form-label small mb-1">Orientation</label>
                                     <select id="propOrientation" class="form-select form-select-sm">
                                         <option value="horizontal">Horizontal</option>
@@ -319,9 +319,9 @@ $company = $companyData ?? [];
                                     <div class="form-check form-check-inline small mb-0"><input class="form-check-input" type="checkbox" id="propItalic"><label class="form-check-label" for="propItalic"><em>I</em></label></div>
                                     <div class="form-check form-check-inline small mb-0"><input class="form-check-input" type="checkbox" id="propUnderline"><label class="form-check-label" for="propUnderline"><u>U</u></label></div>
                                     <div class="form-check form-check-inline small mb-0"><input class="form-check-input" type="checkbox" id="propStrikeout"><label class="form-check-label" for="propStrikeout"><s>S</s></label></div>
-                                    <div class="form-check form-check-inline small mb-0"><input class="form-check-input" type="checkbox" id="propWrap"><label class="form-check-label" for="propWrap">Wrap</label></div>
+                                    <div class="form-check form-check-inline small mb-0" id="propWrapToggle"><input class="form-check-input" type="checkbox" id="propWrap"><label class="form-check-label" for="propWrap">Wrap</label></div>
                                 </div>
-                                <div class="col-6">
+                                <div class="col-6" id="propMaxCharsWrap">
                                     <label class="form-label small mb-1">Max Chars (0=All)</label>
                                     <input type="number" id="propMaxChars" class="form-control form-control-sm text-end" min="0" max="200">
                                 </div>

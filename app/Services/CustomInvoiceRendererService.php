@@ -312,31 +312,37 @@ class CustomInvoiceRendererService
         $adjBandHeightMm = !empty($billAdjRows) ? round(2.0 + (count($billAdjRows) * 5.2), 2) : 0.0;
         $safeBottomH = (!empty($bottomEls) || !empty($billAdjRows)) ? max(10.0, $bottomBandHeight + 2.0 + $adjBandHeightMm) : 0.0;
 
-        // ── THERMAL CONTINUOUS ROLL MODE (unchanged behavior) ───────────
+        // ── THERMAL CONTINUOUS ROLL MODE (with dynamic auto-cut page sizing) ──
         if ($isThermal) {
+            $autoCut = array_key_exists('auto_cut', $design) ? !empty($design['auto_cut']) : true;
+            $feedBottomMm = $autoCut ? max(6.0, (float)($margins['bottom'] ?? 6.0)) : max(0.0, (float)($margins['bottom'] ?? 4.0));
             $pageSizeRule = "{$pw}mm auto";
+            $rootId = 'cid_th_' . substr(md5(uniqid('', true)), 0, 8);
             $containerAttrs = sprintf(
-                'class="cid-invoice-root print-container cid-thermal" data-pdf-width-mm="%s" data-pdf-height-mm="%s" data-pdf-orientation="%s" data-is-thermal="1" data-paged="0"',
+                'id="%s" class="cid-invoice-root print-container cid-thermal" data-pdf-width-mm="%s" data-pdf-height-mm="%s" data-pdf-orientation="%s" data-is-thermal="1" data-auto-cut="%d" data-feed-bottom-mm="%s" data-paged="0"',
+                $rootId,
                 $pw,
                 $ph,
-                htmlspecialchars($orientation, ENT_QUOTES, 'UTF-8')
+                htmlspecialchars($orientation, ENT_QUOTES, 'UTF-8'),
+                $autoCut ? 1 : 0,
+                $feedBottomMm
             );
 
             $html = '';
-            $html .= "<style>\n";
-            $html .= "@page { size: {$pageSizeRule}; margin: 0; }\n";
-            $html .= ".cid-invoice-root {\n";
+            $html .= "<style id=\"cidThermalBaseStyle\">\n";
+            $html .= ".cid-invoice-root.cid-thermal {\n";
             $html .= "    width: {$pw}mm;\n";
             $html .= "    min-height: auto;\n";
             $html .= "    margin: 0 auto;\n";
             $html .= "    background: {$bgColor};\n";
-            $html .= "    color: #0f172a;\n";
+            $html .= "    color: #000000;\n";
             $html .= "    box-sizing: border-box;\n";
             $html .= "    position: relative;\n";
-            $html .= "    padding-bottom: {$margins['bottom']}mm;\n";
+            $html .= "    padding-bottom: {$feedBottomMm}mm;\n";
             $html .= "    -webkit-print-color-adjust: exact !important;\n";
             $html .= "    print-color-adjust: exact !important;\n";
             $html .= "}\n";
+            $html .= ".cid-thermal .cid-el img:not(.cid-qr-img) { filter: grayscale(100%) contrast(1.25); }\n";
             $html .= ".cid-band { position: relative; width: 100%; box-sizing: border-box; }\n";
             $html .= ".cid-band-bottom { page-break-inside: avoid; break-inside: avoid; margin-top: {$bottomGapMm}mm; }\n";
             $html .= ".cid-el { position: absolute; box-sizing: border-box; overflow: hidden; line-height: 1.25; }\n";
@@ -346,16 +352,18 @@ class CustomInvoiceRendererService
             $html .= ".cid-items-table tr { page-break-inside: avoid; break-inside: avoid; }\n";
             $html .= ".cid-items-table th, .cid-items-table td { box-sizing: border-box; word-wrap: break-word; overflow-wrap: break-word; vertical-align: top; }\n";
             $html .= "@media print {\n";
-            $html .= "    html, body, body.print-preview-body { width: {$pw}mm !important; min-width: 0 !important; margin: 0 !important; padding: 0 !important; background: #ffffff !important; }\n";
-            $html .= "    #invoiceScalerContainer, #invoiceBoxWrapper, .print-preview-wrapper, .invoice-scaler-container, .invoice-box-wrapper { width: {$pw}mm !important; margin: 0 !important; padding: 0 !important; box-shadow: none !important; }\n";
-            $html .= "    .cid-invoice-root.print-container {\n";
+            $html .= "    html, body, body.print-preview-body { width: {$pw}mm !important; min-width: 0 !important; max-width: {$pw}mm !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; background: #ffffff !important; overflow: visible !important; }\n";
+            $html .= "    #invoiceScalerContainer, #invoiceBoxWrapper, .print-preview-wrapper, .invoice-scaler-container, .invoice-box-wrapper { width: {$pw}mm !important; min-width: 0 !important; max-width: {$pw}mm !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; box-shadow: none !important; display: block !important; overflow: visible !important; }\n";
+            $html .= "    .cid-invoice-root.print-container.cid-thermal {\n";
             $html .= "        width: {$pw}mm !important; max-width: {$pw}mm !important; min-width: {$pw}mm !important;\n";
-            $html .= "        height: auto !important; min-height: auto !important; max-height: none !important;\n";
-            $html .= "        margin: 0 !important; padding: 0 0 {$margins['bottom']}mm 0 !important;\n";
-            $html .= "        display: block !important; page-break-after: auto !important; page-break-inside: auto !important;\n";
+            $html .= "        height: auto !important; min-height: 0 !important; max-height: none !important;\n";
+            $html .= "        margin: 0 !important; padding: 0 0 {$feedBottomMm}mm 0 !important;\n";
+            $html .= "        box-shadow: none !important; border: none !important;\n";
+            $html .= "        display: block !important; page-break-after: auto !important; break-after: auto !important; page-break-inside: auto !important;\n";
             $html .= "    }\n";
             $html .= "}\n";
             $html .= "</style>\n";
+            $html .= "<style id=\"cidThermalPageStyle\">@page { size: {$pageSizeRule}; margin: 0; }</style>\n";
 
             $html .= "<div {$containerAttrs}>\n";
             $html .= "  <div class=\"cid-band cid-band-top\" style=\"height: {$topBandHeight}mm;\">\n";
@@ -377,6 +385,9 @@ class CustomInvoiceRendererService
                 $html .= "  </div>\n";
             }
             $html .= "</div>\n";
+            if ($autoCut) {
+                $html .= self::buildThermalAutoCutScript($rootId, $pw);
+            }
             return $html;
         }
 
@@ -842,6 +853,60 @@ HTML;
     }
 
     /**
+     * Dynamically updates `@page { size: <width>mm <measured-height>mm; margin: 0; }`
+     * so Windows POS thermal printer drivers (Epson, Xprinter, TVS, Rugtek, POS-80, etc.)
+     * end the physical page right below the footer and trigger the hardware auto-cutter cleanly.
+     */
+    private static function buildThermalAutoCutScript(string $rootId, float $paperWidthMm): string
+    {
+        $jsRootId = json_encode($rootId);
+        $jsWidth = json_encode($paperWidthMm);
+        return <<<HTML
+<script>
+(function () {
+    if (!window.cidApplyThermalPageSize) {
+        window.cidApplyThermalPageSize = function (root) {
+            if (!root || root.dataset.isThermal !== '1' || root.dataset.autoCut !== '1') return;
+            var wMm = parseFloat(root.dataset.pdfWidthMm || {$jsWidth}) || 80;
+            var rect = root.getBoundingClientRect();
+            var contentPx = Math.max(root.scrollHeight || 0, rect ? rect.height : 0);
+            if (!contentPx || contentPx < 40) return;
+            // Convert CSS px (96 dpi) to exact physical mm + small 2mm safety clearance for cutter blade
+            var heightMm = Math.max(50, Math.ceil((contentPx * 25.4 / 96) + 2));
+            var styleEl = document.getElementById('cidThermalPageStyle');
+            if (!styleEl) {
+                styleEl = document.createElement('style');
+                styleEl.id = 'cidThermalPageStyle';
+                document.head.appendChild(styleEl);
+            }
+            styleEl.textContent = '@page { size: ' + wMm + 'mm ' + heightMm + 'mm; margin: 0; }';
+            root.dataset.computedHeightMm = String(heightMm);
+        };
+    }
+
+    function applyCutSize() {
+        var el = document.getElementById({$jsRootId});
+        if (el && typeof window.cidApplyThermalPageSize === 'function') {
+            window.cidApplyThermalPageSize(el);
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', applyCutSize);
+    } else {
+        setTimeout(applyCutSize, 0);
+    }
+    window.addEventListener('load', applyCutSize);
+    window.addEventListener('beforeprint', applyCutSize);
+    if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(applyCutSize).catch(function () {});
+    }
+})();
+</script>
+HTML;
+    }
+
+    /**
      * Render compact bill-level adjustments strip right above the footer totals (outputs empty string when none exist).
      */
     private static function renderBillAdjustmentsBand(array $rows, array $ctx, ?array $tableEl, float $pw, array $margins): string
@@ -1019,7 +1084,8 @@ HTML;
             ? 'white-space:pre-wrap;word-break:break-word;'
             : 'white-space:nowrap;text-overflow:ellipsis;';
 
-        $textStyle = "font-family:'{$ff}',sans-serif;font-size:{$fs}pt;font-weight:{$fw};font-style:{$fst};text-decoration:{$td};color:{$el['color']};text-align:{$align};display:flex;align-items:{$alignItems};justify-content:{$justify};";
+        $ffFallback = in_array((string)$el['font_family'], ['Courier New', 'Consolas'], true) ? 'monospace' : 'sans-serif';
+        $textStyle = "font-family:'{$ff}',{$ffFallback};font-size:{$fs}pt;font-weight:{$fw};font-style:{$fst};text-decoration:{$td};color:{$el['color']};text-align:{$align};display:flex;align-items:{$alignItems};justify-content:{$justify};";
         $safeText = htmlspecialchars($displayText, ENT_QUOTES, 'UTF-8');
 
         return "    <div class=\"cid-el\"{$extraAttrs} style=\"{$baseStyle}{$bgStyle}{$borderStyle}{$radiusStyle}{$padStyle}{$textStyle}\">"
@@ -1048,7 +1114,58 @@ HTML;
         $pad = (float)($tc['cell_padding'] ?? 2.0);
         $striped = !empty($tc['striped_rows']);
         $numFmt = (string)($tc['number_format'] ?? 'indian');
+        $layoutMode = strtolower((string)($tc['layout_mode'] ?? 'standard'));
         $isGst = !empty($ctx['is_gst']);
+
+        // ── COMPACT 2-LINE THERMAL RECEIPT MODE (ITEM | PRICE, indented qty × rate) ──
+        if ($layoutMode === 'thermal_compact') {
+            $allCols = is_array($tc['columns'] ?? null) ? $tc['columns'] : [];
+            $itemLabel = 'ITEM';
+            $priceLabel = 'PRICE';
+            foreach ($allCols as $c) {
+                if (($c['key'] ?? '') === 'item_name' && trim((string)($c['label'] ?? '')) !== '') {
+                    $itemLabel = trim((string)$c['label']);
+                } elseif (($c['key'] ?? '') === 'item_total' && trim((string)($c['label'] ?? '')) !== '') {
+                    $priceLabel = trim((string)$c['label']);
+                }
+            }
+            $ruleStyle = ($bStyle !== 'none' && $bW > 0) ? "{$bW}mm {$bStyle} {$bCol}" : '0.3mm dashed #000000';
+            $escItemLbl = htmlspecialchars($itemLabel, ENT_QUOTES, 'UTF-8');
+            $escPriceLbl = htmlspecialchars($priceLabel, ENT_QUOTES, 'UTF-8');
+            $subFs = max(5.5, round($rowFs - 1.0, 1));
+
+            $out = "    <div class=\"cid-table-band\" style=\"padding-left:{$x}mm;\">\n";
+            $out .= "      <table class=\"cid-items-table cid-items-thermal-compact\" style=\"width:{$w}mm;font-family:'{$ff}',monospace;border:none;border-collapse:collapse;\">\n";
+            $out .= "        <thead style=\"display:table-row-group;\">\n";
+            $out .= "          <tr>\n";
+            $out .= "            <th style=\"width:68%;background:{$hdrBg};color:{$hdrCol};font-size:{$hdrFs}pt;font-weight:{$hdrFw};font-style:{$hdrFst};text-align:left;padding:{$pad}mm 0;border:none;border-top:{$ruleStyle};border-bottom:{$ruleStyle};\">{$escItemLbl}</th>\n";
+            $out .= "            <th style=\"width:32%;background:{$hdrBg};color:{$hdrCol};font-size:{$hdrFs}pt;font-weight:{$hdrFw};font-style:{$hdrFst};text-align:right;padding:{$pad}mm 0;border:none;border-top:{$ruleStyle};border-bottom:{$ruleStyle};\">{$escPriceLbl}</th>\n";
+            $out .= "          </tr>\n";
+            $out .= "        </thead>\n";
+            $out .= "        <tbody>\n";
+
+            $items = $overrideItems !== null ? $overrideItems : ($ctx['items'] ?? []);
+            if (empty($items)) {
+                $out .= "          <tr data-cid-empty-row=\"1\"><td colspan=\"2\" style=\"text-align:center;font-size:{$rowFs}pt;padding:3mm 0;color:#475569;border:none;\">No line items</td></tr>\n";
+            } else {
+                foreach ($items as $it) {
+                    $name = htmlspecialchars((string)($it['item_name'] ?? $it['name'] ?? ''), ENT_QUOTES, 'UTF-8');
+                    $qty = (float)($it['quantity'] ?? 0);
+                    $qtyStr = (floor($qty) == $qty) ? (string)(int)$qty : rtrim(rtrim(number_format($qty, 3, '.', ''), '0'), '.');
+                    $rateStr = self::formatNumber((float)($it['rate'] ?? 0), $numFmt);
+                    $amtStr = self::formatNumber((float)($it['total_amount'] ?? 0), $numFmt);
+                    $out .= "          <tr>\n";
+                    $out .= "            <td style=\"font-size:{$rowFs}pt;font-weight:{$rowFw};font-style:{$rowFst};color:{$rowCol};text-align:left;padding:{$pad}mm 1mm 0.2mm 0;border:none;\">{$name}</td>\n";
+                    $out .= "            <td style=\"font-size:{$rowFs}pt;font-weight:{$rowFw};font-style:{$rowFst};color:{$rowCol};text-align:right;padding:{$pad}mm 0 0.2mm 0;border:none;white-space:nowrap;\">{$amtStr}</td>\n";
+                    $out .= "          </tr>\n";
+                    $out .= "          <tr>\n";
+                    $out .= "            <td colspan=\"2\" style=\"font-size:{$subFs}pt;font-weight:400;color:#475569;text-align:left;padding:0 0 {$pad}mm 3.5mm;border:none;\">{$qtyStr} x {$rateStr}</td>\n";
+                    $out .= "          </tr>\n";
+                }
+            }
+            $out .= "        </tbody>\n      </table>\n    </div>\n";
+            return $out;
+        }
 
         $allCols = is_array($tc['columns'] ?? null) ? $tc['columns'] : CustomInvoiceDesignService::getTableColumnLibrary();
         $visibleCols = [];
@@ -1074,6 +1191,42 @@ HTML;
         $sumW = array_sum(array_map(fn($c) => max(1.0, (float)($c['width_pct'] ?? 10)), $visibleCols));
         $borderCss = ($bStyle !== 'none' && $bW > 0) ? "border:{$bW}mm {$bStyle} {$bCol};" : 'border:none;';
         $repeatCss = !empty($tc['repeat_header']) ? 'display:table-header-group;' : 'display:table-row-group;';
+        $ffFallback = in_array((string)($tableEl['font_family'] ?? ''), ['Courier New', 'Consolas'], true) ? 'monospace' : 'sans-serif';
+
+        // ── CLEAN MULTI-COLUMN THERMAL TABLE (no vertical borders, horizontal header/footer rules) ──
+        if ($layoutMode === 'thermal_table') {
+            $ruleStyle = ($bStyle !== 'none' && $bW > 0) ? "{$bW}mm {$bStyle} {$bCol}" : '0.3mm solid #000000';
+            $out = "    <div class=\"cid-table-band\" style=\"padding-left:{$x}mm;\">\n";
+            $out .= "      <table class=\"cid-items-table cid-items-thermal-table\" style=\"width:{$w}mm;font-family:'{$ff}',{$ffFallback};border:none;border-collapse:collapse;border-bottom:{$ruleStyle};\">\n";
+            $out .= "        <thead style=\"display:table-row-group;\">\n          <tr>\n";
+            foreach ($visibleCols as $col) {
+                $pct = round((max(1.0, (float)($col['width_pct'] ?? 10)) / $sumW) * 100, 2);
+                $lbl = htmlspecialchars((string)($col['label'] ?? $col['key']), ENT_QUOTES, 'UTF-8');
+                $al = (string)($col['align'] ?? 'left');
+                $out .= "            <th style=\"width:{$pct}%;background:{$hdrBg};color:{$hdrCol};font-size:{$hdrFs}pt;font-weight:{$hdrFw};font-style:{$hdrFst};text-align:{$al};padding:{$pad}mm 0.5mm;border:none;border-top:{$ruleStyle};border-bottom:{$ruleStyle};\">{$lbl}</th>\n";
+            }
+            $out .= "          </tr>\n        </thead>\n        <tbody>\n";
+
+            $items = $overrideItems !== null ? $overrideItems : ($ctx['items'] ?? []);
+            if (empty($items)) {
+                $colCount = count($visibleCols);
+                $out .= "          <tr data-cid-empty-row=\"1\"><td colspan=\"{$colCount}\" style=\"text-align:center;font-size:{$rowFs}pt;padding:3mm 0;color:#475569;border:none;\">No line items</td></tr>\n";
+            } else {
+                foreach ($items as $idx => $it) {
+                    $srNo = $startSrNo + $idx;
+                    $out .= "          <tr>\n";
+                    foreach ($visibleCols as $col) {
+                        $al = (string)($col['align'] ?? 'left');
+                        $val = self::resolveItemCellValue((string)$col['key'], $it, $srNo, $numFmt);
+                        $safeVal = htmlspecialchars($val, ENT_QUOTES, 'UTF-8');
+                        $out .= "            <td style=\"font-size:{$rowFs}pt;font-weight:{$rowFw};font-style:{$rowFst};color:{$rowCol};text-align:{$al};padding:{$pad}mm 0.5mm;border:none;\">{$safeVal}</td>\n";
+                    }
+                    $out .= "          </tr>\n";
+                }
+            }
+            $out .= "        </tbody>\n      </table>\n    </div>\n";
+            return $out;
+        }
 
         $out = "    <div class=\"cid-table-band\" style=\"padding-left:{$x}mm;\">\n";
         $out .= "      <table class=\"cid-items-table\" style=\"width:{$w}mm;font-family:'{$ff}',sans-serif;{$borderCss}\">\n";

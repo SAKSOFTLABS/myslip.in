@@ -75,11 +75,17 @@
                 ? window.MyslipBarcodeEncoder.renderSvg(bcVal, sym, { barColor: el.color || '#000000', bgColor: el.bg_color || 'transparent' })
                 : '<div class="small text-center">BARCODE</div>';
             const capSizePt = (parseFloat(el.caption_font_size || 7) || 7) * scaleFactor;
+            const capFont = el.font_family || 'Courier New';
+            const capFallback = capFont === 'Courier New' ? 'monospace' : 'sans-serif';
+            const capDecor = [];
+            if (el.underline) capDecor.push('underline');
+            if (el.strikeout) capDecor.push('line-through');
+            const capDecorCss = capDecor.length ? `text-decoration:${capDecor.join(' ')};` : '';
             const rot = parseInt(el.rotation || 0, 10);
             const rotStyle = rot ? `transform:rotate(${rot}deg);` : '';
             return `<div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;${rotStyle}">
                 <div style="flex:1 1 auto;min-height:0;width:100%;">${svg}</div>
-                ${el.show_text !== false ? `<div style="flex:0 0 auto;text-align:${escapeHtml(el.align || 'center')};font-size:${capSizePt}pt;font-family:monospace;color:${escapeHtml(el.color || '#000000')};line-height:1.1;margin-top:1px;white-space:nowrap;">${escapeHtml((el.caption || '') + bcVal)}</div>` : ''}
+                ${el.show_text !== false ? `<div style="flex:0 0 auto;text-align:${escapeHtml(el.align || 'center')};font-size:${capSizePt}pt;font-family:'${escapeHtml(capFont)}',${capFallback};font-weight:${escapeHtml(el.font_weight || 'normal')};font-style:${escapeHtml(el.font_style || 'normal')};${capDecorCss}color:${escapeHtml(el.color || '#000000')};line-height:1.1;margin-top:1px;white-space:nowrap;">${escapeHtml((el.caption || '') + bcVal)}</div>` : ''}
             </div>`;
         }
         if (el.type === 'image') {
@@ -207,7 +213,15 @@
         document.getElementById('propStaticTextRow').classList.toggle('d-none', !isStatic);
         document.getElementById('propCaptionRow').classList.toggle('d-none', isImage);
         document.getElementById('propBarcodeSection').classList.toggle('d-none', !isBarcode);
-        document.getElementById('propTextSection').classList.toggle('d-none', isBarcode || isImage);
+        document.getElementById('propTextSection').classList.toggle('d-none', isImage);
+        const txtTitle = document.getElementById('propTextSectionTitle');
+        if (txtTitle) txtTitle.textContent = isBarcode ? 'Barcode Number Typography' : 'Typography';
+        document.getElementById('propFontFamilyWrap')?.classList.toggle('col-12', isBarcode);
+        document.getElementById('propFontFamilyWrap')?.classList.toggle('col-7', !isBarcode);
+        document.getElementById('propFontSizeWrap')?.classList.toggle('d-none', isBarcode);
+        document.getElementById('propOrientWrap')?.classList.toggle('d-none', isBarcode);
+        document.getElementById('propWrapToggle')?.classList.toggle('d-none', isBarcode);
+        document.getElementById('propMaxCharsWrap')?.classList.toggle('d-none', isBarcode);
 
         document.getElementById('propField').value = el.field || 'ITEM_NAME';
         document.getElementById('propStaticText').value = el.text || '';
