@@ -1,20 +1,20 @@
 {
-    "app":  "MYSLIP Studio",
-    "update_type":  "patch",
-    "version":  "2.1.1",
-    "display_version":  "V2.1.1",
-    "released_at":  "2027-01-02",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-2.1.1.zip",
-    "patch_sha256":  "E90BAECB6C81C404305334BC19F9AA126E4FBEE3E9F2087F5DD10ABE2F77B222",
-    "patch_size_bytes":  3656572,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-2.1.1.zip",
-    "sha256":  "E90BAECB6C81C404305334BC19F9AA126E4FBEE3E9F2087F5DD10ABE2F77B222",
-    "size_bytes":  3656572,
-    "min_supported_version":  "1.0.0",
-    "mandatory":  false,
-    "release_notes":  [
-                          "Hotfix: restore /api/system/health, offline license, LAN \u0026 update routes removed during V2.1.0 patch sync",
-                          "Restore MYSLIP Studio sidebar logo, version badge \u0026 offline-bundled local print assets (zero internet required)",
-                          "Includes full Barcode-Based Sales POS window, 80mm Thermal Auto-Cut \u0026 Barcode Number Typography"
-                      ]
+    "app": "MYSLIP Studio",
+    "update_type": "patch",
+    "version": "2.1.2",
+    "display_version": "V2.1.2",
+    "released_at": "2027-01-02",
+    "patch_url": "https://myslip.in/updates/myslip-app-patch-2.1.2.zip",
+    "patch_sha256": "F44697DB476E8AAF19F96980456405D1CD8E237B19AB84B7EA1D95C99758A8B6",
+    "patch_size_bytes": 3665023,
+    "download_url": "https://myslip.in/updates/myslip-app-patch-2.1.2.zip",
+    "sha256": "F44697DB476E8AAF19F96980456405D1CD8E237B19AB84B7EA1D95C99758A8B6",
+    "size_bytes": 3665023,
+    "min_supported_version": "1.0.0",
+    "mandatory": false,
+    "release_notes": [
+        "Fix duplicate barcode reuse when the same item is added on multiple separate lines in Purchase Entry and Opening Stock Entry",
+        "Line-level barcode allocation with in-place edit preservation and protection against deleting sold/referenced barcodes",
+        "Includes Barcode-Based Sales POS window, 80mm Thermal Auto-Cut, Barcode Number Typography, and all V2.1.1 offline health/license/LAN routes"
+    ]
 }
