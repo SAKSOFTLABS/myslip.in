@@ -1,22 +1,20 @@
 {
     "app":  "MYSLIP Studio",
     "update_type":  "patch",
-    "version":  "2.1.0",
-    "display_version":  "V2.1.0",
+    "version":  "2.1.1",
+    "display_version":  "V2.1.1",
     "released_at":  "2027-01-02",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-2.1.0.zip",
-    "patch_sha256":  "AD85095211E5D1EDF480995D3FD9201A8CFFD1A941A99FEB62EB69784A112B69",
-    "patch_size_bytes":  3656349,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-2.1.0.zip",
-    "sha256":  "AD85095211E5D1EDF480995D3FD9201A8CFFD1A941A99FEB62EB69784A112B69",
-    "size_bytes":  3656349,
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-2.1.1.zip",
+    "patch_sha256":  "E90BAECB6C81C404305334BC19F9AA126E4FBEE3E9F2087F5DD10ABE2F77B222",
+    "patch_size_bytes":  3656572,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-2.1.1.zip",
+    "sha256":  "E90BAECB6C81C404305334BC19F9AA126E4FBEE3E9F2087F5DD10ABE2F77B222",
+    "size_bytes":  3656572,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "New dedicated Barcode-Based Sales POS window under Transactions (Global Settings toggle, default OFF)",
-                          "Reused Normal Sales Entry customer selector with Arrow/Enter selection, quick-create popup \u0026 instant Enter to Payment Settlement",
-                          "Post-save modal defaults to Print / PDF with arrow-key switching between Print, View \u0026 New Bill",
-                          "80mm Thermal Receipt Auto-Cut dynamic @page sizing \u0026 compact/table thermal layouts",
-                          "Full typography styling controls (font, bold, italic, underline, strikeout, align) for barcode number text"
+                          "Hotfix: restore /api/system/health, offline license, LAN \u0026 update routes removed during V2.1.0 patch sync",
+                          "Restore MYSLIP Studio sidebar logo, version badge \u0026 offline-bundled local print assets (zero internet required)",
+                          "Includes full Barcode-Based Sales POS window, 80mm Thermal Auto-Cut \u0026 Barcode Number Typography"
                       ]
 }
