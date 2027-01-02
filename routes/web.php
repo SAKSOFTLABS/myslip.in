@@ -141,6 +141,7 @@ Router::get('/pre-orders/view/{id}', 'PreOrderController@show', $perm('pre_order
 Router::get('/pre-orders/edit/{id}', 'PreOrderController@edit', $permWrite('pre_order.edit'));
 Router::post('/pre-orders/update/{id}', 'PreOrderController@update', $permWrite('pre_order.edit'));
 Router::post('/pre-orders/cancel/{id}', 'PreOrderController@cancel', $permWrite('pre_order.cancel'));
+Router::post('/pre-orders/delete/{id}', 'PreOrderController@delete', $permWrite('pre_order.delete'));
 Router::post('/pre-orders/{id}/bookings/store', 'PreOrderController@addBooking', $permWrite('pre_order.add_booking'));
 Router::post('/pre-orders/bookings/update/{id}', 'PreOrderController@updateBooking', $permWrite('pre_order.add_booking'));
 Router::post('/pre-orders/bookings/cancel/{id}', 'PreOrderController@cancelBooking', $permWrite('pre_order.cancel_booking'));

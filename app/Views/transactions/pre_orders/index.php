@@ -23,6 +23,7 @@ $fmtQty = static function ($q): string {
 $canCreate = \App\Services\PermissionService::can(null, 'pre_order.create');
 $canEdit = \App\Services\PermissionService::can(null, 'pre_order.edit');
 $canCancel = \App\Services\PermissionService::can(null, 'pre_order.cancel');
+$canDelete = \App\Services\PermissionService::can(null, 'pre_order.delete');
 $canAddBooking = \App\Services\PermissionService::can(null, 'pre_order.add_booking');
 $canGenDraft = \App\Services\PermissionService::can(null, 'pre_order.generate_draft');
 $canReports = \App\Services\PermissionService::can(null, 'pre_order.view_reports');
@@ -257,8 +258,16 @@ $canReports = \App\Services\PermissionService::can(null, 'pre_order.view_reports
                                         <?php if ($canCancel && !$isCancelled && !$isConverted): ?>
                                             <form action="<?= url('/pre-orders/cancel/' . (int)$po['id']) ?>" method="POST" class="d-inline" onsubmit="return confirm('Cancel Pre-Order <?= e($po['voucher_number']) ?>?');">
                                                 <?= csrf_field() ?>
-                                                <button type="submit" class="btn btn-outline-danger" title="Cancel Pre-Order">
+                                                <button type="submit" class="btn btn-outline-warning text-dark" title="Cancel Pre-Order">
                                                     <i class="bi bi-x-circle"></i>
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
+                                        <?php if ($canDelete): ?>
+                                            <form action="<?= url('/pre-orders/delete/' . (int)$po['id']) ?>" method="POST" class="d-inline" onsubmit="return confirm('PERMANENTLY DELETE Pre-Order <?= e($po['voucher_number']) ?> and ALL related transactions (bookings, advance receipts, ledger entries, stock allocations, sales drafts & finalised sales invoices)?\n\nThis action cannot be undone.');">
+                                                <?= csrf_field() ?>
+                                                <button type="submit" class="btn btn-outline-danger" title="Delete Pre-Order & All Related Transactions">
+                                                    <i class="bi bi-trash"></i>
                                                 </button>
                                             </form>
                                         <?php endif; ?>

@@ -1,20 +1,20 @@
 {
     "app": "MYSLIP Studio",
     "update_type": "patch",
-    "version": "2.1.2",
-    "display_version": "V2.1.2",
+    "version": "2.1.3",
+    "display_version": "V2.1.3",
     "released_at": "2027-01-02",
-    "patch_url": "https://myslip.in/updates/myslip-app-patch-2.1.2.zip",
-    "patch_sha256": "F44697DB476E8AAF19F96980456405D1CD8E237B19AB84B7EA1D95C99758A8B6",
-    "patch_size_bytes": 3665023,
-    "download_url": "https://myslip.in/updates/myslip-app-patch-2.1.2.zip",
-    "sha256": "F44697DB476E8AAF19F96980456405D1CD8E237B19AB84B7EA1D95C99758A8B6",
-    "size_bytes": 3665023,
+    "patch_url": "https://myslip.in/updates/myslip-app-patch-2.1.3.zip",
+    "patch_sha256": "DEE4AB4B38333AF9F306E8AE20BCD80E1C7AE88989AF3F6EC2D435A8FFEAC408",
+    "patch_size_bytes": 3668087,
+    "download_url": "https://myslip.in/updates/myslip-app-patch-2.1.3.zip",
+    "sha256": "DEE4AB4B38333AF9F306E8AE20BCD80E1C7AE88989AF3F6EC2D435A8FFEAC408",
+    "size_bytes": 3668087,
     "min_supported_version": "1.0.0",
     "mandatory": false,
     "release_notes": [
-        "Fix duplicate barcode reuse when the same item is added on multiple separate lines in Purchase Entry and Opening Stock Entry",
-        "Line-level barcode allocation with in-place edit preservation and protection against deleting sold/referenced barcodes",
-        "Includes Barcode-Based Sales POS window, 80mm Thermal Auto-Cut, Barcode Number Typography, and all V2.1.1 offline health/license/LAN routes"
+        "Add Delete Pre-Order option across all statuses (Open, Allocated, Partially Converted, Converted, Cancelled) on both list and detail views",
+        "Cascading delete safely removes all related bookings, advance receipts, ledger entries, stock allocations, delivery status records, sales drafts, and exclusive finalised sales invoices",
+        "Includes V2.1.2 line-level barcode fix, Sales POS window, 80mm Thermal Auto-Cut, and all offline health/license/LAN routes"
     ]
 }

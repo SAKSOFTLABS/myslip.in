@@ -95,6 +95,7 @@ class PreOrderService
                 ['pre_order.allocate_stock', 'allocate_stock', 'Allocate Pre-Order Stock',    'View and allocate purchase batch stock to bookings', 0, 838],
                 ['pre_order.generate_draft', 'generate_draft', 'Generate Sales Drafts',       'Generate customer Sales Invoice drafts from allocated stock', 0, 839],
                 ['pre_order.view_reports',   'view_reports',   'View Pre-Order Reports',      'Access Pre-Order register and analytical reports', 0, 840],
+                ['pre_order.delete',         'delete',         'Delete Pre-Orders',           'Permanently delete Pre-Order vouchers and all related transactions', 1, 841],
             ];
 
             $hasPermTable = !empty($db->fetchAll("SHOW TABLES LIKE 'permissions'"));
@@ -119,7 +120,8 @@ class PreOrderService
                     PermissionService::clearCache();
                 } elseif (
                     !empty($_SESSION['_rbac_cache']['context']['is_company_admin']) &&
-                    empty($_SESSION['_rbac_cache']['context']['permissions']['pre_order.view'])
+                    (empty($_SESSION['_rbac_cache']['context']['permissions']['pre_order.view']) ||
+                     empty($_SESSION['_rbac_cache']['context']['permissions']['pre_order.delete']))
                 ) {
                     PermissionService::clearCache();
                 }
@@ -429,6 +431,320 @@ class PreOrderService
 
             self::logActivity($companyId, $preOrderId, null, 'pre_order_cancelled', 'Pre-Order Cancelled', $cleanReason, $userId);
             AuditLog::log('Pre-Order Cancelled', 'PreOrders', $preOrderId, ['reason' => $cleanReason]);
+        });
+    }
+
+    /**
+     * Permanently delete a Pre-Order and ALL related transactions atomically:
+     *  - Exclusive finalised Sales Invoices (sales, sales_items, stock_movements, ledger_entries,
+     *    receipt_allocations, voucher_settlements, voucher_bill_adjustments, delivery_status_records)
+     *  - Sales Drafts & Draft Items (exclusive drafts deleted; shared open drafts recalculated)
+     *  - Customer Advance Payments, Receipts, Receipt Allocations & Receipt Ledger Entries
+     *  - Stock Allocations (releases all reserved purchase batch quantities)
+     *  - Pre-Order Delivery Status Records & History
+     *  - Pre-Order Activities, Customer Bookings & Pre-Order Header
+     */
+    public static function deletePreOrder(int $companyId, int $preOrderId, int $userId): array
+    {
+        self::ensureSchemaAndPermissions();
+        $db = Database::getInstance();
+
+        return $db->transaction(function (Database $db) use ($companyId, $preOrderId, $userId): array {
+            $po = $db->fetchOne(
+                "SELECT * FROM `pre_orders` WHERE `id` = :id AND `company_id` = :cid FOR UPDATE",
+                ['id' => $preOrderId, 'cid' => $companyId]
+            );
+            if (!$po) {
+                throw new InvalidArgumentException('Pre-Order not found.');
+            }
+
+            $tableExists = static function (string $table) use ($db): bool {
+                static $cache = [];
+                if (!array_key_exists($table, $cache)) {
+                    $cache[$table] = !empty($db->fetchAll("SHOW TABLES LIKE '{$table}'"));
+                }
+                return $cache[$table];
+            };
+
+            $hasSalesReturns = $tableExists('sales_returns');
+            $hasReceiptAlloc = $tableExists('receipt_allocations');
+            $hasSettlements = $tableExists('voucher_settlements');
+            $hasBillAdj = $tableExists('voucher_bill_adjustments');
+            $hasDelivery = $tableExists('delivery_status_records');
+
+            // 1. Collect all linked bookings, allocations, payments/receipts, and sales drafts
+            $bookings = $db->fetchAll(
+                "SELECT `id`, `customer_id` FROM `pre_order_bookings` WHERE `company_id` = :cid AND `pre_order_id` = :poid",
+                ['cid' => $companyId, 'poid' => $preOrderId]
+            );
+            $bookingIds = array_map(static fn($r) => (int)$r['id'], $bookings);
+            $touchedCustomerIds = [];
+            foreach ($bookings as $b) {
+                if (!empty($b['customer_id'])) {
+                    $touchedCustomerIds[(int)$b['customer_id']] = true;
+                }
+            }
+
+            $allocations = $db->fetchAll(
+                "SELECT `id` FROM `pre_order_allocations` WHERE `company_id` = :cid AND `pre_order_id` = :poid",
+                ['cid' => $companyId, 'poid' => $preOrderId]
+            );
+            $allocationIds = array_map(static fn($r) => (int)$r['id'], $allocations);
+
+            $payments = $db->fetchAll(
+                "SELECT `id`, `receipt_id` FROM `pre_order_payments` WHERE `company_id` = :cid AND `pre_order_id` = :poid",
+                ['cid' => $companyId, 'poid' => $preOrderId]
+            );
+            $receiptIds = [];
+            foreach ($payments as $p) {
+                if (!empty($p['receipt_id'])) {
+                    $receiptIds[(int)$p['receipt_id']] = (int)$p['receipt_id'];
+                }
+            }
+
+            $draftItemRows = $db->fetchAll(
+                "SELECT DISTINCT `draft_id` FROM `pre_order_sales_draft_items` WHERE `company_id` = :cid AND `pre_order_id` = :poid",
+                ['cid' => $companyId, 'poid' => $preOrderId]
+            );
+            $exclusiveDraftIds = [];
+            $sharedOpenDraftIds = [];
+            $exclusiveSaleIds = [];
+
+            foreach ($draftItemRows as $dr) {
+                $draftId = (int)$dr['draft_id'];
+                $draft = $db->fetchOne(
+                    "SELECT * FROM `pre_order_sales_drafts` WHERE `id` = :id AND `company_id` = :cid FOR UPDATE",
+                    ['id' => $draftId, 'cid' => $companyId]
+                );
+                if (!$draft) {
+                    continue;
+                }
+                if (!empty($draft['customer_id'])) {
+                    $touchedCustomerIds[(int)$draft['customer_id']] = true;
+                }
+                $otherCount = (int)$db->fetchValue(
+                    "SELECT COUNT(*) FROM `pre_order_sales_draft_items`
+                     WHERE `company_id` = :cid AND `draft_id` = :did AND `pre_order_id` != :poid",
+                    ['cid' => $companyId, 'did' => $draftId, 'poid' => $preOrderId]
+                );
+                if ($otherCount === 0) {
+                    $exclusiveDraftIds[] = $draftId;
+                    if (!empty($draft['sale_id'])) {
+                        $exclusiveSaleIds[(int)$draft['sale_id']] = (int)$draft['sale_id'];
+                    }
+                } else {
+                    if (!empty($draft['sale_id'])) {
+                        $invNo = $draft['invoice_number'] ?: ('#' . $draft['sale_id']);
+                        throw new InvalidArgumentException(
+                            "Cannot delete Pre-Order {$po['voucher_number']} because finalised Sales Invoice {$invNo} combines items from multiple Pre-Orders. Cancel that invoice first."
+                        );
+                    }
+                    $sharedOpenDraftIds[] = $draftId;
+                }
+            }
+
+            // 2. Delete exclusive finalised Sales Invoices & all their accounting / stock / delivery links
+            foreach ($exclusiveSaleIds as $saleId) {
+                if ($hasSalesReturns) {
+                    $retRow = $db->fetchOne(
+                        "SELECT `return_number` FROM `sales_returns` WHERE `company_id` = :cid AND `original_sale_id` = :sid AND `status` != 'cancelled' LIMIT 1",
+                        ['cid' => $companyId, 'sid' => $saleId]
+                    );
+                    if ($retRow) {
+                        $retNo = $retRow['return_number'] ?? 'Return';
+                        throw new InvalidArgumentException(
+                            "Cannot delete Pre-Order {$po['voucher_number']} because Sales Return [{$retNo}] references its finalised invoice. Delete/cancel that return first."
+                        );
+                    }
+                }
+
+                $saleRow = $db->fetchOne(
+                    "SELECT `customer_id` FROM `sales` WHERE `id` = :id AND `company_id` = :cid LIMIT 1",
+                    ['id' => $saleId, 'cid' => $companyId]
+                );
+                if ($saleRow && !empty($saleRow['customer_id'])) {
+                    $touchedCustomerIds[(int)$saleRow['customer_id']] = true;
+                }
+
+                if ($hasDelivery) {
+                    $db->execute(
+                        "DELETE FROM `delivery_status_records` WHERE `company_id` = :cid AND `source_type` = 'sale' AND `source_id` = :sid",
+                        ['cid' => $companyId, 'sid' => $saleId]
+                    );
+                }
+                if ($hasReceiptAlloc) {
+                    $db->execute(
+                        "DELETE FROM `receipt_allocations` WHERE `company_id` = :cid AND `sale_id` = :sid",
+                        ['cid' => $companyId, 'sid' => $saleId]
+                    );
+                }
+                if ($hasSettlements) {
+                    $db->execute(
+                        "DELETE FROM `voucher_settlements` WHERE `company_id` = :cid AND `voucher_type` = 'sale' AND `voucher_id` = :sid",
+                        ['cid' => $companyId, 'sid' => $saleId]
+                    );
+                }
+                if ($hasBillAdj) {
+                    $db->execute(
+                        "DELETE FROM `voucher_bill_adjustments` WHERE `company_id` = :cid AND `voucher_type` = 'sale' AND `voucher_id` = :sid",
+                        ['cid' => $companyId, 'sid' => $saleId]
+                    );
+                }
+                $db->execute(
+                    "DELETE FROM `stock_movements` WHERE `company_id` = :cid AND `transaction_type` = 'sale' AND `transaction_id` = :sid",
+                    ['cid' => $companyId, 'sid' => $saleId]
+                );
+                $db->execute(
+                    "DELETE FROM `ledger_entries` WHERE `company_id` = :cid AND `voucher_type` = 'sale' AND `voucher_id` = :sid",
+                    ['cid' => $companyId, 'sid' => $saleId]
+                );
+                $db->execute(
+                    "DELETE FROM `sales_items` WHERE `company_id` = :cid AND `sale_id` = :sid",
+                    ['cid' => $companyId, 'sid' => $saleId]
+                );
+                $db->execute(
+                    "DELETE FROM `sales` WHERE `company_id` = :cid AND `id` = :sid",
+                    ['cid' => $companyId, 'sid' => $saleId]
+                );
+            }
+
+            // 3. Delete Sales Draft items for this Pre-Order, remove exclusive drafts, recompute shared drafts
+            $db->execute(
+                "DELETE FROM `pre_order_sales_draft_items` WHERE `company_id` = :cid AND `pre_order_id` = :poid",
+                ['cid' => $companyId, 'poid' => $preOrderId]
+            );
+            foreach ($exclusiveDraftIds as $draftId) {
+                $db->execute(
+                    "DELETE FROM `pre_order_sales_drafts` WHERE `company_id` = :cid AND `id` = :did",
+                    ['cid' => $companyId, 'did' => $draftId]
+                );
+            }
+            foreach ($sharedOpenDraftIds as $draftId) {
+                $sums = $db->fetchOne(
+                    "SELECT COALESCE(SUM(`quantity` * `rate`), 0) AS gross_amt,
+                            COALESCE(SUM(`taxable_amount`), 0) AS taxable_amt,
+                            COALESCE(SUM(`cgst_amount`), 0) AS cgst_amt,
+                            COALESCE(SUM(`sgst_amount`), 0) AS sgst_amt,
+                            COALESCE(SUM(`igst_amount`), 0) AS igst_amt,
+                            COALESCE(SUM(`cgst_amount` + `sgst_amount` + `igst_amount`), 0) AS tax_amt
+                     FROM `pre_order_sales_draft_items`
+                     WHERE `company_id` = :cid AND `draft_id` = :did",
+                    ['cid' => $companyId, 'did' => $draftId]
+                );
+                $preRound = round((float)($sums['taxable_amt'] ?? 0) + (float)($sums['tax_amt'] ?? 0), 2);
+                $grand = round($preRound);
+                $roff = round($grand - $preRound, 2);
+                $db->execute(
+                    "UPDATE `pre_order_sales_drafts`
+                     SET `gross_amount` = :gross, `taxable_amount` = :taxable,
+                         `cgst_amount` = :cgst, `sgst_amount` = :sgst, `igst_amount` = :igst,
+                         `total_tax_amount` = :ttax, `round_off` = :roff, `grand_total` = :grand,
+                         `advance_applied` = LEAST(`advance_applied`, :grand2),
+                         `updated_at` = NOW()
+                     WHERE `id` = :did AND `company_id` = :cid",
+                    [
+                        'gross' => round((float)($sums['gross_amt'] ?? 0), 2),
+                        'taxable' => round((float)($sums['taxable_amt'] ?? 0), 2),
+                        'cgst' => round((float)($sums['cgst_amt'] ?? 0), 2),
+                        'sgst' => round((float)($sums['sgst_amt'] ?? 0), 2),
+                        'igst' => round((float)($sums['igst_amt'] ?? 0), 2),
+                        'ttax' => round((float)($sums['tax_amt'] ?? 0), 2),
+                        'roff' => $roff,
+                        'grand' => $grand,
+                        'grand2' => $grand,
+                        'did' => $draftId,
+                        'cid' => $companyId,
+                    ]
+                );
+            }
+
+            // 4. Delete linked advance Receipt vouchers & their ledger entries
+            foreach ($receiptIds as $receiptId) {
+                if ($hasReceiptAlloc) {
+                    $db->execute(
+                        "DELETE FROM `receipt_allocations` WHERE `company_id` = :cid AND `receipt_id` = :rid",
+                        ['cid' => $companyId, 'rid' => $receiptId]
+                    );
+                }
+                $db->execute(
+                    "DELETE FROM `ledger_entries` WHERE `company_id` = :cid AND `voucher_type` = 'receipt' AND `voucher_id` = :rid",
+                    ['cid' => $companyId, 'rid' => $receiptId]
+                );
+                $db->execute(
+                    "DELETE FROM `receipts` WHERE `company_id` = :cid AND `id` = :rid",
+                    ['cid' => $companyId, 'rid' => $receiptId]
+                );
+            }
+            $db->execute(
+                "DELETE FROM `pre_order_payments` WHERE `company_id` = :cid AND `pre_order_id` = :poid",
+                ['cid' => $companyId, 'poid' => $preOrderId]
+            );
+
+            // 5. Delete Delivery Status records linked to this Pre-Order (history cascades via FK)
+            if ($hasDelivery) {
+                $db->execute(
+                    "DELETE FROM `delivery_status_records` WHERE `company_id` = :cid AND `source_type` = 'pre_order' AND `source_id` = :poid",
+                    ['cid' => $companyId, 'poid' => $preOrderId]
+                );
+                if (!empty($allocationIds)) {
+                    $inPlaceholders = implode(',', array_map('intval', $allocationIds));
+                    $db->execute(
+                        "DELETE FROM `delivery_status_records` WHERE `company_id` = :cid AND `source_type` = 'pre_order' AND `allocation_id` IN ({$inPlaceholders})",
+                        ['cid' => $companyId]
+                    );
+                }
+                if (!empty($bookingIds)) {
+                    $inBookings = implode(',', array_map('intval', $bookingIds));
+                    $db->execute(
+                        "DELETE FROM `delivery_status_records` WHERE `company_id` = :cid AND `source_type` = 'pre_order' AND `source_item_id` IN ({$inBookings})",
+                        ['cid' => $companyId]
+                    );
+                }
+            }
+
+            // 6. Delete Allocations, Activities, Bookings, and Pre-Order header
+            $db->execute(
+                "DELETE FROM `pre_order_allocations` WHERE `company_id` = :cid AND `pre_order_id` = :poid",
+                ['cid' => $companyId, 'poid' => $preOrderId]
+            );
+            $db->execute(
+                "DELETE FROM `pre_order_activities` WHERE `company_id` = :cid AND `pre_order_id` = :poid",
+                ['cid' => $companyId, 'poid' => $preOrderId]
+            );
+            $db->execute(
+                "DELETE FROM `pre_order_bookings` WHERE `company_id` = :cid AND `pre_order_id` = :poid",
+                ['cid' => $companyId, 'poid' => $preOrderId]
+            );
+            $db->execute(
+                "DELETE FROM `pre_orders` WHERE `id` = :id AND `company_id` = :cid",
+                ['id' => $preOrderId, 'cid' => $companyId]
+            );
+
+            // 7. Reconcile affected customer receivable balances
+            if (!empty($touchedCustomerIds) && class_exists(SettlementEngine::class)) {
+                foreach (array_keys($touchedCustomerIds) as $custId) {
+                    try {
+                        SettlementEngine::reconcileCustomerReceivables($companyId, (int)$custId, $db);
+                    } catch (\Throwable $e) {
+                        // Best-effort sync
+                    }
+                }
+            }
+
+            $summary = [
+                'voucher_number' => (string)$po['voucher_number'],
+                'item_name' => (string)$po['item_name'],
+                'bookings_deleted' => count($bookingIds),
+                'payments_deleted' => count($payments),
+                'receipts_deleted' => count($receiptIds),
+                'allocations_deleted' => count($allocationIds),
+                'drafts_deleted' => count($exclusiveDraftIds),
+                'sales_deleted' => count($exclusiveSaleIds),
+                'shared_drafts_updated' => count($sharedOpenDraftIds),
+            ];
+
+            AuditLog::log('Pre-Order Permanently Deleted', 'PreOrders', $preOrderId, $summary + ['deleted_by' => $userId ?: null]);
+            return $summary;
         });
     }
 

@@ -290,6 +290,32 @@ class PreOrderController extends Controller
     }
 
     /**
+     * POST /pre-orders/delete/{id} — Permanently delete Pre-Order & all related transactions
+     */
+    public function delete(int $id): void
+    {
+        $this->validateCsrf();
+        $companyId = $this->guardModuleEnabled();
+        if (!$companyId) return;
+
+        try {
+            $summary = PreOrderService::deletePreOrder($companyId, $id, (int)(Session::getUserId() ?? 0));
+            $parts = [];
+            if ($summary['bookings_deleted'] > 0) $parts[] = "{$summary['bookings_deleted']} booking(s)";
+            if ($summary['receipts_deleted'] > 0) $parts[] = "{$summary['receipts_deleted']} receipt(s)";
+            if ($summary['allocations_deleted'] > 0) $parts[] = "{$summary['allocations_deleted']} stock allocation(s)";
+            if ($summary['drafts_deleted'] > 0) $parts[] = "{$summary['drafts_deleted']} sales draft(s)";
+            if ($summary['sales_deleted'] > 0) $parts[] = "{$summary['sales_deleted']} sales invoice(s)";
+            $detail = !empty($parts) ? (' Removed: ' . implode(', ', $parts) . '.') : '';
+            $this->flash('success', "Pre-Order [{$summary['voucher_number']}] permanently deleted.{$detail}");
+            $this->redirect('/pre-orders');
+        } catch (\Throwable $e) {
+            $this->flash('danger', $e->getMessage());
+            $this->redirect('/pre-orders/view/' . $id);
+        }
+    }
+
+    /**
      * POST /pre-orders/{id}/bookings/store — Add customer booking inside existing Pre-Order
      */
     public function addBooking(int $id): void
