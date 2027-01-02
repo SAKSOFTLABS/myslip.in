@@ -1,20 +1,20 @@
 {
     "app": "MYSLIP Studio",
     "update_type": "patch",
-    "version": "2.1.3",
-    "display_version": "V2.1.3",
+    "version": "2.1.4",
+    "display_version": "V2.1.4",
     "released_at": "2027-01-02",
-    "patch_url": "https://myslip.in/updates/myslip-app-patch-2.1.3.zip",
-    "patch_sha256": "DEE4AB4B38333AF9F306E8AE20BCD80E1C7AE88989AF3F6EC2D435A8FFEAC408",
-    "patch_size_bytes": 3668087,
-    "download_url": "https://myslip.in/updates/myslip-app-patch-2.1.3.zip",
-    "sha256": "DEE4AB4B38333AF9F306E8AE20BCD80E1C7AE88989AF3F6EC2D435A8FFEAC408",
-    "size_bytes": 3668087,
+    "patch_url": "https://myslip.in/updates/myslip-app-patch-2.1.4.zip",
+    "patch_sha256": "4D71F4477859DF4DA6ABE2648B391454164C6C26585FD1E4137DF71F487D4BD0",
+    "patch_size_bytes": 3677433,
+    "download_url": "https://myslip.in/updates/myslip-app-patch-2.1.4.zip",
+    "sha256": "4D71F4477859DF4DA6ABE2648B391454164C6C26585FD1E4137DF71F487D4BD0",
+    "size_bytes": 3677433,
     "min_supported_version": "1.0.0",
     "mandatory": false,
     "release_notes": [
-        "Add Delete Pre-Order option across all statuses (Open, Allocated, Partially Converted, Converted, Cancelled) on both list and detail views",
-        "Cascading delete safely removes all related bookings, advance receipts, ledger entries, stock allocations, delivery status records, sales drafts, and exclusive finalised sales invoices",
-        "Includes V2.1.2 line-level barcode fix, Sales POS window, 80mm Thermal Auto-Cut, and all offline health/license/LAN routes"
+        "Apply existing 'Enable Item Picture Against Barcode' and 'Set Sale Price in Purchase' Global Settings to Opening Stock Entry",
+        "Reuse shared camera/local picture storage and Item Master sale price modal/grid logic across Purchase and Opening Stock",
+        "Includes V2.1.3 cascading Pre-Order delete, V2.1.2 line-level barcode fix, Sales POS, and all offline health/license/LAN routes"
     ]
 }

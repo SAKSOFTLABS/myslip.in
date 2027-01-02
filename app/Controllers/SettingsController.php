@@ -750,12 +750,19 @@ class SettingsController extends Controller
             : '1';
 
         $enableBarcode = GlobalSettingsService::isBarcodeEnabled((int)$companyId);
-        if ($enableBarcode) {
+        $enableItemPictureAgainstBarcode = GlobalSettingsService::isItemPictureAgainstBarcodeEnabled((int)$companyId);
+        $enableSetSalePrice = GlobalSettingsService::isSetSalePriceInPurchaseEnabled((int)$companyId);
+        $setSalePriceMode = GlobalSettingsService::getSetSalePriceDisplayMode((int)$companyId);
+        $needsBarcodeSeq = ($enableBarcode || $enableItemPictureAgainstBarcode);
+        if ($needsBarcodeSeq) {
             \App\Services\BarcodeService::ensureSchemaAndPermissions();
             \App\Services\BarcodeService::ensureLineLevelBarcodeColumns();
         }
-        $bcCfg = $enableBarcode ? \App\Services\BarcodeService::getConfig((int)$companyId) : \App\Services\BarcodeService::DEFAULT_CONFIG;
-        $bcPreview = $enableBarcode ? \App\Services\BarcodeService::previewNextBarcode((int)$companyId) : ['next_number' => 1000, 'barcode' => '1000'];
+        if ($enableItemPictureAgainstBarcode) {
+            \App\Services\BarcodePictureService::ensureSchema();
+        }
+        $bcCfg = $needsBarcodeSeq ? \App\Services\BarcodeService::getConfig((int)$companyId) : \App\Services\BarcodeService::DEFAULT_CONFIG;
+        $bcPreview = $needsBarcodeSeq ? \App\Services\BarcodeService::previewNextBarcode((int)$companyId) : ['next_number' => 1000, 'barcode' => '1000'];
 
         $this->view('settings.opening_stock.form', [
             'pageTitle' => 'New Opening Stock & Inventory Adjustment',
@@ -769,6 +776,9 @@ class SettingsController extends Controller
             'barcodeNextNumber' => (int)($bcPreview['next_number'] ?? $bcCfg['next_number'] ?? 1000),
             'barcodeUsePrefix' => !empty($bcCfg['use_prefix']),
             'barcodePrefix' => (string)($bcCfg['prefix'] ?? ''),
+            'enableItemPictureAgainstBarcode' => $enableItemPictureAgainstBarcode,
+            'enableSetSalePrice' => $enableSetSalePrice,
+            'setSalePriceMode' => $setSalePriceMode,
         ]);
     }
 
@@ -811,6 +821,11 @@ class SettingsController extends Controller
                         'total_value' => $lineTotal,
                         'barcode' => trim((string)($row['barcode'] ?? '')),
                         'unit_barcodes_json' => (string)($row['unit_barcodes_json'] ?? '[]'),
+                        'unit_pictures_json' => (string)($row['unit_pictures_json'] ?? '{}'),
+                        'sale_price' => $row['sale_price'] ?? null,
+                        'sale_markup_percent' => $row['sale_markup_percent'] ?? null,
+                        'sale_price_mode' => strtolower(trim((string)($row['sale_price_mode'] ?? 'manual'))),
+                        'sale_price_modified' => (string)($row['sale_price_modified'] ?? '0'),
                     ];
                 }
             }
@@ -822,7 +837,11 @@ class SettingsController extends Controller
         }
 
         GlobalSettingsService::ensureNumberingSeriesSchema();
-        $enableBarcode = GlobalSettingsService::isBarcodeEnabled((int)$companyId);
+        $enableItemPictureAgainstBarcode = GlobalSettingsService::isItemPictureAgainstBarcodeEnabled((int)$companyId);
+        $enableBarcode = GlobalSettingsService::isBarcodeEnabled((int)$companyId) || $enableItemPictureAgainstBarcode;
+        $allowGridSalePriceSync = GlobalSettingsService::isSetSalePriceInPurchaseEnabled((int)$companyId)
+            && GlobalSettingsService::getSetSalePriceDisplayMode((int)$companyId) === GlobalSettingsService::SALE_PRICE_MODE_GRID
+            && \App\Services\PermissionService::can(null, 'items.edit');
         $barcodeAllowDuplicate = false;
         if ($enableBarcode) {
             \App\Services\BarcodeService::ensureSchemaAndPermissions();
@@ -830,12 +849,15 @@ class SettingsController extends Controller
             $bcCfg = \App\Services\BarcodeService::getConfig((int)$companyId);
             $barcodeAllowDuplicate = !empty($bcCfg['allow_duplicate']);
         }
+        if ($enableItemPictureAgainstBarcode) {
+            \App\Services\BarcodePictureService::ensureSchema();
+        }
         $db = Database::getInstance();
         $createdEntryNumber = '';
 
         $db->transaction(function(Database $db) use (
             $companyId, $fyId, $userId, $entryDate, $notes, $validItems, $totalQty, $totalValue,
-            $enableBarcode, $barcodeAllowDuplicate, &$createdEntryNumber
+            $enableBarcode, $barcodeAllowDuplicate, $enableItemPictureAgainstBarcode, $allowGridSalePriceSync, &$createdEntryNumber
         ) {
             // Generate official entry number atomically via NumberingEngine
             $createdEntryNumber = NumberingEngine::getNextNumber((int)$companyId, (int)$fyId, 'opening_stock');
@@ -860,6 +882,7 @@ class SettingsController extends Controller
             );
             $entryId = (int)$db->lastInsertId();
             $usedEntryBarcodes = [];
+            $gridSalePriceUpdates = [];
 
             // 2. Insert item lines, allocate line-level unique barcodes, and record stock movements
             foreach ($validItems as $row) {
@@ -939,9 +962,12 @@ class SettingsController extends Controller
                 $osItemId = (int)$db->lastInsertId();
 
                 $recordedItemBarcodeId = null;
+                $rowSellingRate = ($allowGridSalePriceSync && isset($row['sale_price']) && is_numeric($row['sale_price']) && (float)$row['sale_price'] > 0)
+                    ? round((float)$row['sale_price'], 2)
+                    : (float)($itemRecord['selling_rate'] ?? 0);
                 if ($enableBarcode && !empty($rowUnitBarcodes)) {
-                    $rowSellingRate = (float)($itemRecord['selling_rate'] ?? 0);
                     $rowMrp = (float)($itemRecord['mrp'] ?? 0);
+                    $recordedUnits = [];
                     foreach ($rowUnitBarcodes as $uRow) {
                         $uQty = isset($uRow['unit_qty']) ? (float)$uRow['unit_qty'] : ($barcodeAllowDuplicate ? 1.0 : (float)$qty);
                         $uBcId = \App\Services\BarcodeService::recordItemBarcode(
@@ -963,6 +989,11 @@ class SettingsController extends Controller
                         if ($recordedItemBarcodeId === null && $uBcId !== null) {
                             $recordedItemBarcodeId = $uBcId;
                         }
+                        $recordedUnits[] = [
+                            'unit_seq' => (int)($uRow['unit_seq'] ?? 1),
+                            'barcode' => (string)$uRow['barcode'],
+                            'item_barcode_id' => $uBcId,
+                        ];
                     }
                     if (!$barcodeAllowDuplicate && !empty($rowPrimaryBarcode)) {
                         $db->execute(
@@ -970,6 +1001,33 @@ class SettingsController extends Controller
                             ['bc' => (string)$rowPrimaryBarcode, 'iid' => $itemId, 'cid' => (int)$companyId]
                         );
                     }
+                    if ($enableItemPictureAgainstBarcode) {
+                        $decodedPics = json_decode((string)($row['unit_pictures_json'] ?? '{}'), true);
+                        $rowUnitPictures = is_array($decodedPics) ? $decodedPics : [];
+                        if (!empty($rowUnitPictures)) {
+                            \App\Services\BarcodePictureService::persistOpeningStockItemPictures(
+                                $db,
+                                (int)$companyId,
+                                $entryId,
+                                $osItemId,
+                                $itemId,
+                                $recordedUnits,
+                                $rowUnitPictures,
+                                (int)$userId
+                            );
+                        }
+                    }
+                }
+                if ($allowGridSalePriceSync && ($row['sale_price_modified'] ?? '0') === '1') {
+                    $gridSalePriceUpdates[$itemId] = [
+                        'item_id' => $itemId,
+                        'quantity' => $qty,
+                        'rate' => $rate,
+                        'taxable_amount' => $lineTotal,
+                        'mode' => $row['sale_price_mode'] ?? 'manual',
+                        'markup_percent' => $row['sale_markup_percent'] ?? null,
+                        'sale_price' => $row['sale_price'] ?? null,
+                    ];
                 }
 
                 // Record Stock Movement ledger entry
@@ -1022,6 +1080,10 @@ class SettingsController extends Controller
                 }
             }
 
+            if ($allowGridSalePriceSync && !empty($gridSalePriceUpdates)) {
+                Item::applyGridSalePriceUpdates($db, (int)$companyId, (int)$userId, $createdEntryNumber, $gridSalePriceUpdates, 'Opening Stock Grid');
+            }
+
             AuditLog::log('Opening Stock Updated: ' . $createdEntryNumber, 'Inventory', $entryId);
         });
 
@@ -1046,9 +1108,31 @@ class SettingsController extends Controller
             return;
         }
 
+        $enableItemPictureAgainstBarcode = GlobalSettingsService::isItemPictureAgainstBarcodeEnabled((int)$companyId);
+        $enableBarcode = GlobalSettingsService::isBarcodeEnabled((int)$companyId) || $enableItemPictureAgainstBarcode;
+        $barcodesByLine = [];
+        if ($enableItemPictureAgainstBarcode && !empty($entry['items'])) {
+            \App\Services\BarcodePictureService::ensureSchema();
+            $unitRows = \App\Services\BarcodePictureService::getUnitBarcodesWithPicturesForOpeningStock((int)$companyId, (int)$id);
+            foreach ($unitRows as $ur) {
+                if (!empty($ur['picture_id']) && ($ur['storage_driver'] ?? '') === \App\Services\BarcodePictureService::DRIVER_OFFLINE_LOCAL) {
+                    $ur['image_url'] = url('/api/barcode-pictures/' . (int)$ur['picture_id'] . '/image');
+                }
+                $barcodesByLine[(int)$ur['opening_stock_item_id']][] = $ur;
+            }
+        } elseif ($enableBarcode && !empty($entry['items'])) {
+            \App\Services\BarcodeService::ensureLineLevelBarcodeColumns();
+            $barcodesByLine = \App\Services\BarcodeService::getOpeningStockBarcodesByLine(Database::getInstance(), (int)$companyId, (int)$id);
+        }
+        foreach ($entry['items'] as &$eIt) {
+            $eIt['unit_barcodes'] = $barcodesByLine[(int)$eIt['id']] ?? [];
+        }
+        unset($eIt);
+
         $this->view('settings.opening_stock.view', [
             'pageTitle' => 'Opening Stock Voucher: ' . $entry['entry_number'],
-            'entry' => $entry
+            'entry' => $entry,
+            'enableItemPictureAgainstBarcode' => $enableItemPictureAgainstBarcode,
         ]);
     }
 
@@ -1078,24 +1162,46 @@ class SettingsController extends Controller
         $groupModel = new ItemGroup();
         $groups = $groupModel->all([], 'name ASC');
 
+        $enableItemPictureAgainstBarcode = GlobalSettingsService::isItemPictureAgainstBarcodeEnabled((int)$companyId);
         $enableBarcode = GlobalSettingsService::isBarcodeEnabled((int)$companyId);
-        if ($enableBarcode) {
+        $enableSetSalePrice = GlobalSettingsService::isSetSalePriceInPurchaseEnabled((int)$companyId);
+        $setSalePriceMode = GlobalSettingsService::getSetSalePriceDisplayMode((int)$companyId);
+        $needsBarcodeSeq = ($enableBarcode || $enableItemPictureAgainstBarcode);
+        if ($needsBarcodeSeq) {
             \App\Services\BarcodeService::ensureSchemaAndPermissions();
             \App\Services\BarcodeService::ensureLineLevelBarcodeColumns();
-            if (!empty($entry['items'])) {
-                $byLine = \App\Services\BarcodeService::getOpeningStockBarcodesByLine(Database::getInstance(), (int)$companyId, (int)$id);
-                foreach ($entry['items'] as &$eIt) {
-                    $lineBcs = $byLine[(int)$eIt['id']] ?? [];
-                    $eIt['unit_barcodes'] = $lineBcs;
-                    if (empty($eIt['barcode']) && !empty($lineBcs[0]['barcode'])) {
-                        $eIt['barcode'] = (string)$lineBcs[0]['barcode'];
-                    }
-                }
-                unset($eIt);
-            }
         }
-        $bcCfg = $enableBarcode ? \App\Services\BarcodeService::getConfig((int)$companyId) : \App\Services\BarcodeService::DEFAULT_CONFIG;
-        $bcPreview = $enableBarcode ? \App\Services\BarcodeService::previewNextBarcode((int)$companyId) : ['next_number' => 1000, 'barcode' => '1000'];
+        if ($enableItemPictureAgainstBarcode && !empty($entry['items'])) {
+            \App\Services\BarcodePictureService::ensureSchema();
+            $unitRows = \App\Services\BarcodePictureService::getUnitBarcodesWithPicturesForOpeningStock((int)$companyId, (int)$id);
+            $byLine = [];
+            foreach ($unitRows as $ur) {
+                if (!empty($ur['picture_id']) && ($ur['storage_driver'] ?? '') === \App\Services\BarcodePictureService::DRIVER_OFFLINE_LOCAL) {
+                    $ur['image_url'] = url('/api/barcode-pictures/' . (int)$ur['picture_id'] . '/image');
+                }
+                $byLine[(int)$ur['opening_stock_item_id']][] = $ur;
+            }
+            foreach ($entry['items'] as &$eIt) {
+                $lineBcs = $byLine[(int)$eIt['id']] ?? [];
+                $eIt['unit_barcodes'] = $lineBcs;
+                if (empty($eIt['barcode']) && !empty($lineBcs[0]['barcode'])) {
+                    $eIt['barcode'] = (string)$lineBcs[0]['barcode'];
+                }
+            }
+            unset($eIt);
+        } elseif ($enableBarcode && !empty($entry['items'])) {
+            $byLine = \App\Services\BarcodeService::getOpeningStockBarcodesByLine(Database::getInstance(), (int)$companyId, (int)$id);
+            foreach ($entry['items'] as &$eIt) {
+                $lineBcs = $byLine[(int)$eIt['id']] ?? [];
+                $eIt['unit_barcodes'] = $lineBcs;
+                if (empty($eIt['barcode']) && !empty($lineBcs[0]['barcode'])) {
+                    $eIt['barcode'] = (string)$lineBcs[0]['barcode'];
+                }
+            }
+            unset($eIt);
+        }
+        $bcCfg = $needsBarcodeSeq ? \App\Services\BarcodeService::getConfig((int)$companyId) : \App\Services\BarcodeService::DEFAULT_CONFIG;
+        $bcPreview = $needsBarcodeSeq ? \App\Services\BarcodeService::previewNextBarcode((int)$companyId) : ['next_number' => 1000, 'barcode' => '1000'];
 
         $this->view('settings.opening_stock.form', [
             'pageTitle' => 'Edit Opening Stock: ' . $entry['entry_number'],
@@ -1109,6 +1215,9 @@ class SettingsController extends Controller
             'barcodeNextNumber' => (int)($bcPreview['next_number'] ?? $bcCfg['next_number'] ?? 1000),
             'barcodeUsePrefix' => !empty($bcCfg['use_prefix']),
             'barcodePrefix' => (string)($bcCfg['prefix'] ?? ''),
+            'enableItemPictureAgainstBarcode' => $enableItemPictureAgainstBarcode,
+            'enableSetSalePrice' => $enableSetSalePrice,
+            'setSalePriceMode' => $setSalePriceMode,
         ]);
     }
 
@@ -1159,6 +1268,11 @@ class SettingsController extends Controller
                         'total_value' => $lineTotal,
                         'barcode' => trim((string)($row['barcode'] ?? '')),
                         'unit_barcodes_json' => (string)($row['unit_barcodes_json'] ?? '[]'),
+                        'unit_pictures_json' => (string)($row['unit_pictures_json'] ?? '{}'),
+                        'sale_price' => $row['sale_price'] ?? null,
+                        'sale_markup_percent' => $row['sale_markup_percent'] ?? null,
+                        'sale_price_mode' => strtolower(trim((string)($row['sale_price_mode'] ?? 'manual'))),
+                        'sale_price_modified' => (string)($row['sale_price_modified'] ?? '0'),
                     ];
                 }
             }
@@ -1170,7 +1284,11 @@ class SettingsController extends Controller
             return;
         }
 
-        $enableBarcode = GlobalSettingsService::isBarcodeEnabled((int)$companyId);
+        $enableItemPictureAgainstBarcode = GlobalSettingsService::isItemPictureAgainstBarcodeEnabled((int)$companyId);
+        $enableBarcode = GlobalSettingsService::isBarcodeEnabled((int)$companyId) || $enableItemPictureAgainstBarcode;
+        $allowGridSalePriceSync = GlobalSettingsService::isSetSalePriceInPurchaseEnabled((int)$companyId)
+            && GlobalSettingsService::getSetSalePriceDisplayMode((int)$companyId) === GlobalSettingsService::SALE_PRICE_MODE_GRID
+            && \App\Services\PermissionService::can(null, 'items.edit');
         $barcodeAllowDuplicate = false;
         if ($enableBarcode) {
             \App\Services\BarcodeService::ensureSchemaAndPermissions();
@@ -1179,12 +1297,17 @@ class SettingsController extends Controller
             $barcodeAllowDuplicate = !empty($bcCfg['allow_duplicate']);
         }
         $db = Database::getInstance();
+        $oldPicturesById = [];
+        if ($enableItemPictureAgainstBarcode) {
+            \App\Services\BarcodePictureService::ensureSchema();
+            $oldPicturesById = \App\Services\BarcodePictureService::getExistingPicturesByIdForOpeningStock($db, (int)$companyId, (int)$id);
+        }
         $entryNumber = $entry['entry_number'];
 
         try {
         $db->transaction(function(Database $db) use (
             $companyId, $fyId, $userId, $id, $entry, $entryNumber, $entryDate, $notes, $validItems, $totalQty, $totalValue,
-            $enableBarcode, $barcodeAllowDuplicate
+            $enableBarcode, $barcodeAllowDuplicate, $enableItemPictureAgainstBarcode, $allowGridSalePriceSync, $oldPicturesById
         ) {
             // Snapshot existing lines & barcodes BEFORE replacing lines so we preserve
             // existing/referenced barcodes, keep original barcodes on qty increase, and block unsafe reductions.
@@ -1358,6 +1481,8 @@ class SettingsController extends Controller
             );
 
             $keptBarcodeIds = [];
+            $keptOsPicIds = [];
+            $gridSalePriceUpdates = [];
 
             // 4. Insert updated line items, reconcile barcodes in-place, record new stock movements, update catalog
             foreach ($validItems as $row) {
@@ -1412,8 +1537,11 @@ class SettingsController extends Controller
                 $osItemId = (int)$db->lastInsertId();
 
                 $recordedItemBarcodeId = null;
+                $recordedUnits = [];
+                $rowSellingRate = ($allowGridSalePriceSync && isset($row['sale_price']) && is_numeric($row['sale_price']) && (float)$row['sale_price'] > 0)
+                    ? round((float)$row['sale_price'], 2)
+                    : (float)($itemRecord['selling_rate'] ?? 0);
                 if ($enableBarcode && !empty($rowUnitBarcodes)) {
-                    $rowSellingRate = (float)($itemRecord['selling_rate'] ?? 0);
                     $rowMrp = (float)($itemRecord['mrp'] ?? 0);
                     foreach ($rowUnitBarcodes as $uRow) {
                         $uQty = isset($uRow['unit_qty']) ? (float)$uRow['unit_qty'] : ($barcodeAllowDuplicate ? 1.0 : (float)$qty);
@@ -1469,6 +1597,11 @@ class SettingsController extends Controller
                                 $recordedItemBarcodeId = $uBcId;
                             }
                         }
+                        $recordedUnits[] = [
+                            'unit_seq' => (int)($uRow['unit_seq'] ?? 1),
+                            'barcode' => (string)$uRow['barcode'],
+                            'item_barcode_id' => $uBcId,
+                        ];
                     }
                     if (!$barcodeAllowDuplicate && !empty($rowPrimaryBarcode)) {
                         $db->execute(
@@ -1476,6 +1609,37 @@ class SettingsController extends Controller
                             ['bc' => (string)$rowPrimaryBarcode, 'iid' => $itemId, 'cid' => (int)$companyId]
                         );
                     }
+                    if ($enableItemPictureAgainstBarcode && !empty($recordedUnits)) {
+                        $decodedPics = json_decode((string)($row['unit_pictures_json'] ?? '{}'), true);
+                        $rowUnitPictures = is_array($decodedPics) ? $decodedPics : [];
+                        if (!empty($rowUnitPictures)) {
+                            $newPicIds = \App\Services\BarcodePictureService::persistOpeningStockItemPictures(
+                                $db,
+                                (int)$companyId,
+                                (int)$id,
+                                $osItemId,
+                                $itemId,
+                                $recordedUnits,
+                                $rowUnitPictures,
+                                (int)$userId,
+                                $oldPicturesById
+                            );
+                            foreach ($newPicIds as $npid) {
+                                $keptOsPicIds[$npid] = true;
+                            }
+                        }
+                    }
+                }
+                if ($allowGridSalePriceSync && ($row['sale_price_modified'] ?? '0') === '1') {
+                    $gridSalePriceUpdates[$itemId] = [
+                        'item_id' => $itemId,
+                        'quantity' => $qty,
+                        'rate' => $rate,
+                        'taxable_amount' => $lineTotal,
+                        'mode' => $row['sale_price_mode'] ?? 'manual',
+                        'markup_percent' => $row['sale_markup_percent'] ?? null,
+                        'sale_price' => $row['sale_price'] ?? null,
+                    ];
                 }
 
                 StockEngine::recordMovement(
@@ -1542,6 +1706,26 @@ class SettingsController extends Controller
                 }
             }
 
+            // Re-point or clean removed Opening Stock pictures when picture feature is enabled
+            if ($enableItemPictureAgainstBarcode && !empty($oldPicturesById)) {
+                $keptRefs = [];
+                foreach ($oldPicturesById as $oldPicId => $oldPicRow) {
+                    if (isset($keptOsPicIds[$oldPicId])) {
+                        $keptRefs[] = (string)($oldPicRow['storage_ref'] ?? '');
+                    } else {
+                        $db->execute(
+                            "DELETE FROM `barcode_item_pictures` WHERE `id` = :id AND `company_id` = :cid",
+                            ['id' => (int)$oldPicId, 'cid' => (int)$companyId]
+                        );
+                    }
+                }
+                \App\Services\BarcodePictureService::cleanupOrphanedOfflineFiles((int)$companyId, array_values($oldPicturesById), $keptRefs);
+            }
+
+            if ($allowGridSalePriceSync && !empty($gridSalePriceUpdates)) {
+                Item::applyGridSalePriceUpdates($db, (int)$companyId, (int)$userId, $entryNumber, $gridSalePriceUpdates, 'Opening Stock Grid');
+            }
+
             AuditLog::log('Opening Stock Updated: ' . $entryNumber, 'Inventory', $id);
         });
 
@@ -1561,6 +1745,7 @@ class SettingsController extends Controller
     {
         $this->ensureOpeningStockTables();
         \App\Services\BarcodeService::ensureLineLevelBarcodeColumns();
+        \App\Services\BarcodePictureService::ensureSchema();
 
         $companyId = Session::getCompanyId();
         $entryModel = new OpeningStockEntry();
@@ -1574,9 +1759,10 @@ class SettingsController extends Controller
 
         $db = Database::getInstance();
         $entryNumber = $entry['entry_number'];
+        $deletedOsPics = [];
 
         try {
-            $db->transaction(function(Database $db) use ($companyId, $id, $entry, $entryNumber) {
+            $db->transaction(function(Database $db) use ($companyId, $id, $entry, $entryNumber, &$deletedOsPics) {
                 // Ensure no barcode generated by this opening stock entry is already sold / referenced
                 $existingByLine = \App\Services\BarcodeService::getOpeningStockBarcodesByLine($db, (int)$companyId, (int)$id);
                 foreach ($existingByLine as $bcList) {
@@ -1609,7 +1795,21 @@ class SettingsController extends Controller
                     }
                 }
 
-                // 2. Safely remove unreferenced barcodes and delete stock movement ledger records
+                // 2. Safely remove unreferenced barcodes, opening stock pictures, and stock movement ledger records
+                try {
+                    if (!empty($db->fetchAll("SHOW TABLES LIKE 'barcode_item_pictures'"))) {
+                        $deletedOsPics = $db->fetchAll(
+                            "SELECT * FROM `barcode_item_pictures` WHERE `company_id` = :cid AND `opening_stock_entry_id` = :eid",
+                            ['cid' => $companyId, 'eid' => $id]
+                        );
+                        $db->execute(
+                            "DELETE FROM `barcode_item_pictures` WHERE `company_id` = :cid AND `opening_stock_entry_id` = :eid",
+                            ['cid' => $companyId, 'eid' => $id]
+                        );
+                    }
+                } catch (\Throwable $picDelErr) {
+                    // Non-fatal
+                }
                 \App\Services\BarcodeService::deleteOpeningStockItemBarcodes($db, (int)$companyId, (int)$id);
                 $db->execute(
                     "DELETE FROM `stock_movements` 
@@ -1633,6 +1833,10 @@ class SettingsController extends Controller
 
                 AuditLog::log('Opening Stock Deleted: ' . $entryNumber, 'Inventory', $id);
             });
+
+            if (!empty($deletedOsPics)) {
+                \App\Services\BarcodePictureService::cleanupOrphanedOfflineFiles((int)$companyId, $deletedOsPics, []);
+            }
 
             $this->flash('success', "Opening Stock [{$entryNumber}] has been permanently deleted and stock reverted.");
         } catch (\Throwable $e) {

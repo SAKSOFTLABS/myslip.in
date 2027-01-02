@@ -110,8 +110,58 @@ class BarcodePictureService
             );
 
             self::$schemaChecked = true;
+            self::ensureOpeningStockPictureColumns();
         } catch (\Throwable $e) {
             error_log('BarcodePictureService::ensureSchema warning: ' . $e->getMessage());
+        }
+    }
+
+    private static ?bool $osColsChecked = null;
+
+    /**
+     * Idempotently extend `barcode_item_pictures` so Opening Stock entries share the exact same
+     * table, storage driver, and authenticated image endpoints as Purchase entries.
+     * Never runs DDL inside an active transaction.
+     */
+    public static function ensureOpeningStockPictureColumns(): void
+    {
+        if (self::$osColsChecked === true) {
+            return;
+        }
+        try {
+            $db = Database::getInstance();
+            if ($db->getConnection()->inTransaction()) {
+                return;
+            }
+            if (empty($db->fetchAll("SHOW TABLES LIKE 'barcode_item_pictures'"))) {
+                return;
+            }
+            $cols = $db->fetchAll("SHOW COLUMNS FROM `barcode_item_pictures`");
+            $colMap = [];
+            foreach ($cols as $c) {
+                $colMap[$c['Field']] = $c;
+            }
+            if (isset($colMap['purchase_id']) && strtoupper((string)($colMap['purchase_id']['Null'] ?? 'NO')) === 'NO') {
+                $db->execute("ALTER TABLE `barcode_item_pictures` MODIFY `purchase_id` INT UNSIGNED NULL DEFAULT NULL");
+            }
+            if (isset($colMap['purchase_item_id']) && strtoupper((string)($colMap['purchase_item_id']['Null'] ?? 'NO')) === 'NO') {
+                $db->execute("ALTER TABLE `barcode_item_pictures` MODIFY `purchase_item_id` INT UNSIGNED NULL DEFAULT NULL");
+            }
+            if (!isset($colMap['opening_stock_entry_id'])) {
+                $db->execute("ALTER TABLE `barcode_item_pictures` ADD COLUMN `opening_stock_entry_id` INT UNSIGNED NULL DEFAULT NULL AFTER `purchase_item_id`");
+            }
+            if (!isset($colMap['opening_stock_item_id'])) {
+                $db->execute("ALTER TABLE `barcode_item_pictures` ADD COLUMN `opening_stock_item_id` INT UNSIGNED NULL DEFAULT NULL AFTER `opening_stock_entry_id`");
+            }
+            if (empty($db->fetchAll("SHOW INDEX FROM `barcode_item_pictures` WHERE Key_name = 'idx_bip_comp_os'"))) {
+                $db->execute("ALTER TABLE `barcode_item_pictures` ADD KEY `idx_bip_comp_os` (`company_id`, `opening_stock_entry_id`, `opening_stock_item_id`)");
+            }
+            if (empty($db->fetchAll("SHOW INDEX FROM `barcode_item_pictures` WHERE Key_name = 'uk_bip_comp_osi_barcode'"))) {
+                $db->execute("ALTER TABLE `barcode_item_pictures` ADD UNIQUE KEY `uk_bip_comp_osi_barcode` (`company_id`, `opening_stock_item_id`, `barcode`)");
+            }
+            self::$osColsChecked = true;
+        } catch (\Throwable $e) {
+            error_log('BarcodePictureService::ensureOpeningStockPictureColumns warning: ' . $e->getMessage());
         }
     }
 
@@ -615,6 +665,222 @@ class BarcodePictureService
     }
 
     /**
+     * Persist barcode-wise item pictures for an Opening Stock Entry line using the exact same
+     * storage pipeline (Offline local server dir / Cloud browser OPFS/FSA/IDB) as Purchase Entry.
+     */
+    public static function persistOpeningStockItemPictures(
+        Database $db,
+        int $companyId,
+        int $entryId,
+        int $entryItemId,
+        int $itemId,
+        array $unitBarcodes,
+        array $unitPictures,
+        ?int $userId = null,
+        array $existingById = []
+    ): array {
+        if ($companyId <= 0 || $entryId <= 0 || $entryItemId <= 0 || empty($unitBarcodes) || empty($unitPictures)) {
+            return [];
+        }
+
+        $isOffline = self::isOfflineEdition();
+        $savedIds = [];
+        $offlineBaseDir = null;
+
+        foreach ($unitBarcodes as $unit) {
+            $seq = max(1, (int)($unit['unit_seq'] ?? 1));
+            $barcode = trim((string)($unit['barcode'] ?? ''));
+            $itemBarcodeId = !empty($unit['item_barcode_id']) ? (int)$unit['item_barcode_id'] : null;
+            if ($barcode === '') {
+                continue;
+            }
+
+            $pic = $unitPictures[$seq] ?? $unitPictures[$barcode] ?? null;
+            if (!is_array($pic)) {
+                continue;
+            }
+
+            $existingPicId = (int)($pic['picture_id'] ?? 0);
+            $stageToken = trim((string)($pic['stage_token'] ?? ''));
+            $clientStorageDriver = trim((string)($pic['storage_driver'] ?? ''));
+            $clientStorageRef = trim((string)($pic['storage_ref'] ?? ''));
+            $origName = mb_substr(preg_replace('/[^\w.\- ()]/u', '_', (string)($pic['original_filename'] ?? 'photo.jpg')) ?: 'photo.jpg', 0, 180);
+            $mime = (string)($pic['mime_type'] ?? 'image/jpeg');
+            if (!isset(self::ALLOWED_MIME_EXT[$mime])) {
+                $mime = 'image/jpeg';
+            }
+            $fileSize = max(0, (int)($pic['file_size'] ?? 0));
+            $deviceLabel = mb_substr(trim((string)($pic['device_label'] ?? '')), 0, 120);
+
+            $finalDriver = '';
+            $finalRef = '';
+
+            if ($existingPicId > 0 && isset($existingById[$existingPicId]) && $stageToken === '' && $clientStorageRef === '') {
+                $oldRow = $existingById[$existingPicId];
+                $finalDriver = (string)$oldRow['storage_driver'];
+                $finalRef = (string)$oldRow['storage_ref'];
+                $origName = (string)($oldRow['original_filename'] ?? $origName);
+                $mime = (string)($oldRow['mime_type'] ?? $mime);
+                $fileSize = (int)($oldRow['file_size'] ?? $fileSize);
+                $deviceLabel = (string)($oldRow['device_label'] ?? $deviceLabel);
+            } elseif ($existingPicId > 0 && isset($existingById[$existingPicId]) && $stageToken === '' && $clientStorageRef === (string)($existingById[$existingPicId]['storage_ref'] ?? '')) {
+                $oldRow = $existingById[$existingPicId];
+                $finalDriver = (string)$oldRow['storage_driver'];
+                $finalRef = (string)$oldRow['storage_ref'];
+                $origName = (string)($oldRow['original_filename'] ?? $origName);
+                $mime = (string)($oldRow['mime_type'] ?? $mime);
+                $fileSize = (int)($oldRow['file_size'] ?? $fileSize);
+                $deviceLabel = (string)($oldRow['device_label'] ?? $deviceLabel);
+            } elseif ($stageToken !== '' && $isOffline) {
+                $staged = self::resolveStagedFile($companyId, $stageToken);
+                if (!$staged) {
+                    continue;
+                }
+                if ($offlineBaseDir === null) {
+                    $offlineBaseDir = self::resolveOfflineBaseDir($companyId);
+                }
+                $compDir = $offlineBaseDir . DIRECTORY_SEPARATOR . 'company_' . $companyId;
+                self::ensureWritableDirectory($compDir);
+
+                $safeBc = preg_replace('/[^A-Za-z0-9_-]/', '_', $barcode) ?: 'bc';
+                $safeBc = substr($safeBc, 0, 40);
+                $uniqueFile = sprintf('os%d_oi%d_u%d_%s_%s.%s', $entryId, $entryItemId, $seq, $safeBc, bin2hex(random_bytes(6)), $staged['extension']);
+                $destPath = $compDir . DIRECTORY_SEPARATOR . $uniqueFile;
+
+                if (!@rename($staged['path'], $destPath)) {
+                    if (!@copy($staged['path'], $destPath)) {
+                        throw new RuntimeException("Failed to finalize image file for barcode {$barcode}.");
+                    }
+                    @unlink($staged['path']);
+                }
+
+                $finalDriver = self::DRIVER_OFFLINE_LOCAL;
+                $finalRef = 'company_' . $companyId . '/' . $uniqueFile;
+                $mime = $staged['mime_type'];
+                $fileSize = $staged['file_size'];
+            } elseif (
+                in_array($clientStorageDriver, [self::DRIVER_BROWSER_OPFS, self::DRIVER_BROWSER_FSA, self::DRIVER_BROWSER_IDB], true)
+                && $clientStorageRef !== ''
+                && !str_contains($clientStorageRef, '..')
+                && !str_contains($clientStorageRef, "\0")
+                && strlen($clientStorageRef) <= 240
+            ) {
+                $finalDriver = $clientStorageDriver;
+                $finalRef = $clientStorageRef;
+            } else {
+                continue;
+            }
+
+            $db->execute(
+                "INSERT INTO `barcode_item_pictures`
+                    (`company_id`, `purchase_id`, `purchase_item_id`, `opening_stock_entry_id`, `opening_stock_item_id`, `item_id`, `item_barcode_id`, `barcode`, `unit_sequence`,
+                     `storage_driver`, `storage_ref`, `original_filename`, `mime_type`, `file_size`, `device_label`, `created_by`, `created_at`, `updated_at`)
+                 VALUES
+                    (:cid, NULL, NULL, :oeid, :oiid, :iid, :ibid, :bc, :useq, :drv, :sref, :oname, :mime, :fsize, :dlabel, :cby, NOW(), NOW())
+                 ON DUPLICATE KEY UPDATE
+                    `item_barcode_id` = VALUES(`item_barcode_id`),
+                    `unit_sequence` = VALUES(`unit_sequence`),
+                    `storage_driver` = VALUES(`storage_driver`),
+                    `storage_ref` = VALUES(`storage_ref`),
+                    `original_filename` = VALUES(`original_filename`),
+                    `mime_type` = VALUES(`mime_type`),
+                    `file_size` = VALUES(`file_size`),
+                    `device_label` = VALUES(`device_label`),
+                    `updated_at` = NOW()",
+                [
+                    'cid'    => $companyId,
+                    'oeid'   => $entryId,
+                    'oiid'   => $entryItemId,
+                    'iid'    => $itemId,
+                    'ibid'   => $itemBarcodeId,
+                    'bc'     => $barcode,
+                    'useq'   => $seq,
+                    'drv'    => $finalDriver,
+                    'sref'   => $finalRef,
+                    'oname'  => $origName,
+                    'mime'   => $mime,
+                    'fsize'  => $fileSize,
+                    'dlabel' => $deviceLabel !== '' ? $deviceLabel : null,
+                    'cby'    => $userId,
+                ]
+            );
+
+            $insertedId = (int)$db->lastInsertId();
+            if ($insertedId > 0) {
+                $savedIds[] = $insertedId;
+            }
+        }
+
+        return $savedIds;
+    }
+
+    /**
+     * Load all existing picture rows for an Opening Stock Entry keyed by `id` (preserved on Edit).
+     */
+    public static function getExistingPicturesByIdForOpeningStock(Database $db, int $companyId, int $entryId): array
+    {
+        if ($companyId <= 0 || $entryId <= 0) {
+            return [];
+        }
+        try {
+            $rows = $db->fetchAll(
+                "SELECT * FROM `barcode_item_pictures` WHERE `company_id` = :cid AND `opening_stock_entry_id` = :eid",
+                ['cid' => $companyId, 'eid' => $entryId]
+            );
+            $map = [];
+            foreach ($rows as $r) {
+                $map[(int)$r['id']] = $r;
+            }
+            return $map;
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * Fetch all unit barcodes and their mapped pictures for an Opening Stock Entry.
+     */
+    public static function getUnitBarcodesWithPicturesForOpeningStock(int $companyId, int $entryId): array
+    {
+        if ($companyId <= 0 || $entryId <= 0) {
+            return [];
+        }
+        self::ensureSchema();
+        BarcodeService::ensureLineLevelBarcodeColumns();
+        $db = Database::getInstance();
+
+        $rows = $db->fetchAll(
+            "SELECT
+                ib.id AS item_barcode_id,
+                ib.opening_stock_entry_id,
+                ib.opening_stock_item_id,
+                ib.unit_seq,
+                ib.item_id,
+                ib.barcode,
+                ib.purchase_rate,
+                ib.selling_rate,
+                ib.mrp,
+                ib.initial_qty,
+                bip.id AS picture_id,
+                bip.unit_sequence,
+                bip.storage_driver,
+                bip.storage_ref,
+                bip.original_filename,
+                bip.mime_type,
+                bip.file_size,
+                bip.device_label
+             FROM `item_barcodes` ib
+             LEFT JOIN `barcode_item_pictures` bip
+               ON bip.company_id = ib.company_id
+              AND (bip.item_barcode_id = ib.id OR (bip.opening_stock_item_id = ib.opening_stock_item_id AND LOWER(TRIM(bip.barcode)) = LOWER(TRIM(ib.barcode))))
+             WHERE ib.company_id = :cid AND ib.opening_stock_entry_id = :eid
+             ORDER BY ib.opening_stock_item_id ASC, ib.unit_seq ASC, ib.id ASC",
+            ['cid' => $companyId, 'eid' => $entryId]
+        );
+        return $rows ?: [];
+    }
+
+    /**
      * Load all existing picture rows for a Purchase Bill keyed by `id` (used before replacing lines on Edit).
      */
     public static function getExistingPicturesByIdForPurchase(Database $db, int $companyId, int $purchaseId): array
@@ -778,9 +1044,15 @@ class BarcodePictureService
         self::ensureSchema();
         $db = Database::getInstance();
         $row = $db->fetchOne(
-            "SELECT bip.*, p.purchase_number, p.purchase_date, p.vendor_name, i.name AS item_name, i.code AS item_code
+            "SELECT bip.*,
+                    COALESCE(p.purchase_number, ose.entry_number) AS purchase_number,
+                    COALESCE(p.purchase_date, ose.entry_date) AS purchase_date,
+                    p.vendor_name,
+                    i.name AS item_name,
+                    i.code AS item_code
              FROM `barcode_item_pictures` bip
-             JOIN `purchases` p ON p.id = bip.purchase_id AND p.company_id = bip.company_id
+             LEFT JOIN `purchases` p ON p.id = bip.purchase_id AND p.company_id = bip.company_id
+             LEFT JOIN `opening_stock_entries` ose ON ose.id = bip.opening_stock_entry_id AND ose.company_id = bip.company_id
              JOIN `items` i ON i.id = bip.item_id AND i.company_id = bip.company_id
              WHERE bip.id = :id AND bip.company_id = :cid
              LIMIT 1",

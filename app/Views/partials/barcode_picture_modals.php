@@ -51,7 +51,7 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
                 </div>
             </div>
             <div class="modal-footer bg-white py-2 d-flex justify-content-between align-items-center">
-                <span class="small text-muted"><i class="bi bi-info-circle me-1"></i>Captured photos are permanently linked to each barcode when you save the Purchase Bill.</span>
+                <span class="small text-muted"><i class="bi bi-info-circle me-1"></i>Captured photos are permanently linked to each barcode when you save this <?= !empty($isOpeningStockEntry) ? 'Opening Stock Entry' : 'Purchase Bill' ?>.</span>
                 <button type="button" class="btn btn-sm btn-primary fw-bold px-4" data-bs-dismiss="modal">
                     <i class="bi bi-check2-circle me-1"></i> Done
                 </button>
@@ -162,6 +162,32 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
         csrfToken: <?= json_encode(\App\Core\Security::generateCsrfToken()) ?>
     };
 
+    const ADAPTER = Object.assign({
+        rowSelector: '#billingItemsBody tr.billing-row',
+        rowIdPrefix: 'row_',
+        itemIdSelector: '.item-id-input',
+        itemNameSelector: '.item-name-input',
+        itemSearchSelector: '.item-search-input',
+        qtySelector: '.item-qty',
+        unitSelector: '.item-unit-input',
+        unitIsText: false,
+        barcodeSelector: '.item-barcode-input',
+        cellSelector: 'td.item-cell',
+        globalBadgeId: 'purchasePicTotalBadge',
+        voucherLabel: 'Purchase Bill',
+        getCatalog: () => (Array.isArray(window.AVAILABLE_ITEMS) ? window.AVAILABLE_ITEMS : []),
+        getSeqConfig: () => (window.BARCODE_SEQ_CONFIG || { nextNumber: 1000, usePrefix: false, prefix: '' }),
+        setSeqConfig: (cfg) => { window.BARCODE_SEQ_CONFIG = cfg; },
+    }, window.BARCODE_PIC_ADAPTER || {});
+
+    const getRowEl = (rowId) => document.getElementById(`${ADAPTER.rowIdPrefix}${rowId}`);
+    const parseRowId = (r) => parseInt(String(r?.id || '').replace(ADAPTER.rowIdPrefix, ''), 10);
+    const getUnitLabel = (r) => {
+        const el = r?.querySelector(ADAPTER.unitSelector);
+        if (!el) return 'PCS';
+        return (ADAPTER.unitIsText ? el.textContent : el.value) || 'PCS';
+    };
+
     const MAX_UNITS_PER_ROW = 200;
 
     // Per-row state: rowId => { units: [ { unit_seq, barcode, barcode_auto, picture: { ... } | null } ] }
@@ -182,8 +208,8 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
 
     function getAllUsedUnitBarcodes(excludeRowId, excludeUnitIdx) {
         const used = new Set();
-        document.querySelectorAll('#billingItemsBody tr.billing-row').forEach(r => {
-            const rid = parseInt(r.id.replace('row_', ''), 10);
+        document.querySelectorAll(ADAPTER.rowSelector).forEach(r => {
+            const rid = parseRowId(r);
             const st = rowUnitsState.get(rid);
             if (st && Array.isArray(st.units)) {
                 st.units.forEach((u, idx) => {
@@ -192,7 +218,7 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
                     if (bc) used.add(bc);
                 });
             } else {
-                const rowBc = String(r.querySelector('.item-barcode-input')?.value || '').trim().toLowerCase();
+                const rowBc = String(r.querySelector(ADAPTER.barcodeSelector)?.value || '').trim().toLowerCase();
                 if (rowBc && rid !== excludeRowId) used.add(rowBc);
             }
         });
@@ -200,13 +226,13 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
     }
 
     function formatSeqBarcode(num) {
-        const cfg = window.BARCODE_SEQ_CONFIG || { nextNumber: 1000, usePrefix: false, prefix: '' };
+        const cfg = ADAPTER.getSeqConfig();
         const pfx = cfg.usePrefix ? String(cfg.prefix || '').trim() : '';
         return pfx + String(num);
     }
 
     function allocateNextUniqueUnitBarcode(excludeRowId, excludeUnitIdx) {
-        const cfg = window.BARCODE_SEQ_CONFIG || { nextNumber: 1000, usePrefix: false, prefix: '' };
+        const cfg = ADAPTER.getSeqConfig();
         let num = Math.max(1, parseInt(cfg.nextNumber || 1000, 10) || 1000);
         const used = getAllUsedUnitBarcodes(excludeRowId, excludeUnitIdx);
         let guard = 0;
@@ -217,12 +243,12 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
             guard++;
         }
         cfg.nextNumber = num + 1;
-        window.BARCODE_SEQ_CONFIG = cfg;
+        ADAPTER.setSeqConfig(cfg);
         return candidate;
     }
 
     function computeRowUnitCount(row) {
-        const rawQty = parseFloat(row.querySelector('.item-qty')?.value || '0') || 0;
+        const rawQty = parseFloat(row.querySelector(ADAPTER.qtySelector)?.value || '0') || 0;
         if (rawQty <= 0) return 0;
         // When "Allow Duplicate Barcodes" is disabled in Barcode Configuration,
         // keep ONE barcode for the entire line quantity (e.g. Qty 10 -> 1 barcode, 1 photo slot).
@@ -238,9 +264,9 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
      * Never overwrites existing unit barcodes or pictures when Qty increases/decreases.
      */
     function ensureRowUnits(rowId, preloadedUnits) {
-        const row = document.getElementById(`row_${rowId}`);
+        const row = getRowEl(rowId);
         if (!row) return [];
-        const itemId = parseInt(row.querySelector('.item-id-input')?.value || '0', 10);
+        const itemId = parseInt(row.querySelector(ADAPTER.itemIdSelector)?.value || '0', 10);
         if (!itemId) {
             rowUnitsState.delete(rowId);
             updateRowPictureBadge(rowId);
@@ -280,11 +306,12 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
         // AND not already claimed by another line in this Purchase Bill!) as Unit #1
         if (st.units.length === 0 && desired > 0) {
             const usedOther = getAllUsedUnitBarcodes(rowId, 0);
-            const rawRowBc = String(row.querySelector('.item-barcode-input')?.value || '').trim();
+            const rawRowBc = String(row.querySelector(ADAPTER.barcodeSelector)?.value || '').trim();
             const existingRowBc = (rawRowBc && !usedOther.has(rawRowBc.toLowerCase())) ? rawRowBc : '';
             let masterBc = '';
-            if (!CFG.allowDuplicateBarcode && Array.isArray(window.AVAILABLE_ITEMS)) {
-                const cat = window.AVAILABLE_ITEMS.find(it => parseInt(it.id, 10) === itemId);
+            const catalogArr = ADAPTER.getCatalog();
+            if (!CFG.allowDuplicateBarcode && Array.isArray(catalogArr)) {
+                const cat = catalogArr.find(it => parseInt(it.id, 10) === itemId);
                 const candMaster = String(cat?.barcode || '').trim();
                 if (candMaster && !usedOther.has(candMaster.toLowerCase())) {
                     masterBc = candMaster;
@@ -311,7 +338,7 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
         st.units.forEach((u, i) => { u.unit_seq = i + 1; });
 
         // Keep row's barcode input synced with Unit #1 (including when re-allocated to avoid cross-line duplicates)
-        const bcInput = row.querySelector('.item-barcode-input');
+        const bcInput = row.querySelector(ADAPTER.barcodeSelector);
         if (bcInput && st.units[0]) {
             const curVal = bcInput.value.trim();
             const usedOtherSync = getAllUsedUnitBarcodes(rowId, 0);
@@ -325,11 +352,11 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
     }
 
     function updateRowPictureBadge(rowId) {
-        const row = document.getElementById(`row_${rowId}`);
+        const row = getRowEl(rowId);
         if (row) {
             const btn = row.querySelector('.btn-row-add-picture');
             if (btn) {
-                const itemId = parseInt(row.querySelector('.item-id-input')?.value || '0', 10);
+                const itemId = parseInt(row.querySelector(ADAPTER.itemIdSelector)?.value || '0', 10);
                 if (!itemId) {
                     btn.classList.add('d-none');
                 } else {
@@ -350,14 +377,14 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
 
     function updateGlobalPictureBadge() {
         let totalPics = 0;
-        document.querySelectorAll('#billingItemsBody tr.billing-row').forEach(r => {
-            const rid = parseInt(r.id.replace('row_', ''), 10);
+        document.querySelectorAll(ADAPTER.rowSelector).forEach(r => {
+            const rid = parseRowId(r);
             const st = rowUnitsState.get(rid);
             if (st && Array.isArray(st.units)) {
                 totalPics += st.units.filter(u => !!u.picture).length;
             }
         });
-        const badge = document.getElementById('purchasePicTotalBadge');
+        const badge = document.getElementById(ADAPTER.globalBadgeId);
         if (badge) {
             badge.textContent = String(totalPics);
             badge.classList.toggle('d-none', totalPics === 0);
@@ -384,14 +411,14 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
         const summaryEl = document.getElementById('unitPicSummaryText');
         if (!container) return;
 
-        const rows = Array.from(document.querySelectorAll('#billingItemsBody tr.billing-row'));
+        const rows = Array.from(document.querySelectorAll(ADAPTER.rowSelector));
         const activeRows = [];
         let grandUnits = 0;
         let grandCaptured = 0;
 
         for (const r of rows) {
-            const rid = parseInt(r.id.replace('row_', ''), 10);
-            const itemId = parseInt(r.querySelector('.item-id-input')?.value || '0', 10);
+            const rid = parseRowId(r);
+            const itemId = parseInt(r.querySelector(ADAPTER.itemIdSelector)?.value || '0', 10);
             if (!itemId) continue;
             const units = ensureRowUnits(rid);
             if (!units.length) continue;
@@ -399,9 +426,9 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
             for (const u of units) {
                 await resolveCloudPreviewForUnit(u);
             }
-            const itemName = r.querySelector('.item-name-input')?.value || r.querySelector('.item-search-input')?.value || 'Item';
-            const qty = parseFloat(r.querySelector('.item-qty')?.value || '1') || 1;
-            const unitLabel = r.querySelector('.item-unit-input')?.value || 'PCS';
+            const itemName = r.querySelector(ADAPTER.itemNameSelector)?.value || r.querySelector(ADAPTER.itemSearchSelector)?.value || 'Item';
+            const qty = parseFloat(r.querySelector(ADAPTER.qtySelector)?.value || '1') || 1;
+            const unitLabel = getUnitLabel(r);
             grandUnits += units.length;
             grandCaptured += units.filter(u => !!u.picture).length;
             activeRows.push({ rowId: rid, itemName, qty, unitLabel, units });
@@ -412,11 +439,15 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
         }
 
         if (!activeRows.length) {
+            window.BARCODE_PIC_ADAPTER = window.BARCODE_PIC_ADAPTER || {};
+            if (typeof ADAPTER.getCatalog === 'function') {
+                // Ensure modal alert uses active voucher label
+            }
             container.innerHTML = `
                 <div class="text-center py-5 text-muted bg-white rounded-3 border">
                     <i class="bi bi-box-seam fs-1 d-block mb-2"></i>
-                    <div class="fw-semibold">No items added to Purchase Entry yet.</div>
-                    <div class="small">Select an item and quantity in the Purchase grid first, then click Add Picture.</div>
+                    <div class="fw-semibold">No items added to ${escapeHtml(ADAPTER.voucherLabel)} yet.</div>
+                    <div class="small">Select an item and quantity in the grid first, then click Add Picture.</div>
                 </div>`;
             return;
         }
@@ -518,14 +549,14 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
                 }
                 const used = getAllUsedUnitBarcodes(rid, uidx);
                 if (used.has(val.toLowerCase())) {
-                    alert(`Barcode "${val}" is already used by another unit in this Purchase Bill. Please enter a unique barcode.`);
+                    alert(`Barcode "${val}" is already used by another unit in this ${ADAPTER.voucherLabel}. Please enter a unique barcode.`);
                     this.value = st.units[uidx].barcode;
                     return;
                 }
                 st.units[uidx].barcode = val;
                 st.units[uidx].barcode_auto = 0;
                 if (uidx === 0) {
-                    const rowBc = document.querySelector(`#row_${rid} .item-barcode-input`);
+                    const rowBc = getRowEl(rid)?.querySelector(ADAPTER.barcodeSelector);
                     if (rowBc) rowBc.value = val;
                 }
             });
@@ -834,8 +865,8 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
         if (!unit) return;
 
         activeTarget = { rowId, unitIdx };
-        const row = document.getElementById(`row_${rowId}`);
-        const itemName = row ? (row.querySelector('.item-name-input')?.value || 'Item') : 'Item';
+        const row = getRowEl(rowId);
+        const itemName = row ? (row.querySelector(ADAPTER.itemNameSelector)?.value || 'Item') : 'Item';
         const metaEl = document.getElementById('camTargetMetaLabel');
         if (metaEl) {
             metaEl.textContent = `${itemName}  •  Unit #${unit.unit_seq}  •  Barcode: ${unit.barcode}`;
@@ -875,9 +906,9 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
      * right before submitting `#purchaseBillForm`.
      */
     window.syncPurchaseUnitPictureInputs = function () {
-        document.querySelectorAll('#billingItemsBody tr.billing-row').forEach(r => {
-            const rid = parseInt(r.id.replace('row_', ''), 10);
-            const itemId = parseInt(r.querySelector('.item-id-input')?.value || '0', 10);
+        document.querySelectorAll(ADAPTER.rowSelector).forEach(r => {
+            const rid = parseRowId(r);
+            const itemId = parseInt(r.querySelector(ADAPTER.itemIdSelector)?.value || '0', 10);
             if (!itemId) return;
             const units = ensureRowUnits(rid);
             let bcHidden = r.querySelector('.item-unit-barcodes-json');
@@ -887,14 +918,14 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
                 bcHidden.type = 'hidden';
                 bcHidden.name = `items[${rid}][unit_barcodes_json]`;
                 bcHidden.className = 'item-unit-barcodes-json';
-                r.querySelector('td.item-cell')?.appendChild(bcHidden);
+                r.querySelector(ADAPTER.cellSelector)?.appendChild(bcHidden);
             }
             if (!picHidden) {
                 picHidden = document.createElement('input');
                 picHidden.type = 'hidden';
                 picHidden.name = `items[${rid}][unit_pictures_json]`;
                 picHidden.className = 'item-unit-pictures-json';
-                r.querySelector('td.item-cell')?.appendChild(picHidden);
+                r.querySelector(ADAPTER.cellSelector)?.appendChild(picHidden);
             }
 
             bcHidden.value = JSON.stringify(units.map(u => ({

@@ -129,4 +129,83 @@ class Item extends Model
         }
         return $itemRow ?: null;
     }
+
+    /**
+     * Shared Item Master Sale Price updater used by both Purchase Entry Grid and Opening Stock Entry Grid.
+     * Enforces tenant isolation, authoritative server-side Cost Basis calculation, and audit logging.
+     */
+    public static function applyGridSalePriceUpdates(
+        \App\Core\Database $db,
+        int $companyId,
+        int $userId,
+        string $sourceVoucherNumber,
+        array $updates,
+        string $sourceLabel = 'Purchase Grid'
+    ): void {
+        foreach ($updates as $entry) {
+            $itemId = (int)($entry['item_id'] ?? 0);
+            if ($itemId <= 0) {
+                continue;
+            }
+
+            $item = $db->fetchOne(
+                "SELECT `id`, `name`, `selling_rate` FROM `items` WHERE `id` = :id AND `company_id` = :comp_id AND `is_deleted` = 0 LIMIT 1",
+                ['id' => $itemId, 'comp_id' => $companyId]
+            );
+            if (!$item) {
+                continue;
+            }
+
+            $qty = max(0.0, (float)($entry['quantity'] ?? 0));
+            $rate = max(0.0, (float)($entry['rate'] ?? 0));
+            $taxable = max(0.0, (float)($entry['taxable_amount'] ?? ($qty * $rate)));
+            $costBasis = $qty > 0.0 ? round($taxable / $qty, 2) : round($rate, 2);
+            $mode = (($entry['mode'] ?? '') === 'percentage') ? 'percentage' : 'manual';
+
+            if ($mode === 'percentage') {
+                $rawPct = $entry['markup_percent'] ?? null;
+                if ($rawPct === null || $rawPct === '' || !is_numeric($rawPct)) {
+                    continue;
+                }
+                $markupPercent = round((float)$rawPct, 2);
+                if ($markupPercent < -100.0) {
+                    continue;
+                }
+                $newSalePrice = max(0.0, round($costBasis * (1.0 + ($markupPercent / 100.0)), 2));
+            } else {
+                $rawPrice = $entry['sale_price'] ?? null;
+                if ($rawPrice === null || $rawPrice === '' || !is_numeric($rawPrice)) {
+                    continue;
+                }
+                $newSalePrice = round((float)$rawPrice, 2);
+                if ($newSalePrice < 0.0) {
+                    continue;
+                }
+                $markupPercent = $costBasis > 0.0
+                    ? round((($newSalePrice - $costBasis) / $costBasis) * 100.0, 2)
+                    : 0.00;
+            }
+
+            $oldSalePrice = round((float)($item['selling_rate'] ?? 0), 2);
+            if (abs($newSalePrice - $oldSalePrice) < 0.005) {
+                continue;
+            }
+
+            $db->execute(
+                "UPDATE `items` SET `selling_rate` = :sale_price, `updated_at` = NOW() WHERE `id` = :id AND `company_id` = :comp_id",
+                ['sale_price' => $newSalePrice, 'id' => $itemId, 'comp_id' => $companyId]
+            );
+
+            AuditLog::log('Item Sale Price Updated via ' . $sourceLabel, 'Items', $itemId, [
+                'item_name' => $item['name'] ?? '',
+                'voucher_number' => $sourceVoucherNumber,
+                'old_selling_rate' => $oldSalePrice,
+                'new_selling_rate' => $newSalePrice,
+                'cost_basis' => $costBasis,
+                'markup_percent' => $markupPercent,
+                'calculation_method' => $mode,
+                'updated_by' => $userId,
+            ]);
+        }
+    }
 }

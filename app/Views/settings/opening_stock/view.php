@@ -3,6 +3,9 @@ $entryNumber = $entry['entry_number'] ?? 'OPN-ENTRY';
 $entryDate = !empty($entry['entry_date']) ? date('d M Y', strtotime($entry['entry_date'])) : date('d M Y');
 $__osCompanyId = (int)(\App\Core\Session::getCompanyId() ?? 0);
 $__osCanPrintBarcode = $__osCompanyId > 0 && \App\Services\GlobalSettingsService::isBarcodeEnabled($__osCompanyId) && can('barcode.print');
+$__osPicEnabled = isset($enableItemPictureAgainstBarcode)
+    ? (bool)$enableItemPictureAgainstBarcode
+    : ($__osCompanyId > 0 && \App\Services\GlobalSettingsService::isItemPictureAgainstBarcodeEnabled($__osCompanyId));
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4 d-print-none">
@@ -82,10 +85,32 @@ $__osCanPrintBarcode = $__osCompanyId > 0 && \App\Services\GlobalSettingsService
                                 <td class="text-center fw-bold text-muted"><?= $idx + 1 ?></td>
                                 <td>
                                     <div class="fw-bold text-dark"><?= e($item['item_name']) ?></div>
-                                    <?php if (!empty($item['item_code']) || !empty($item['item_barcode'])): ?>
+                                    <?php if (!empty($item['item_code']) || !empty($item['barcode']) || !empty($item['item_barcode'])): ?>
                                         <div class="small text-muted font-monospace">
                                             <?= !empty($item['item_code']) ? 'Code: ' . e($item['item_code']) : '' ?>
-                                            <?= !empty($item['item_barcode']) ? ' | Barcode: ' . e($item['item_barcode']) : '' ?>
+                                            <?= !empty($item['barcode']) ? ' | Barcode: ' . e($item['barcode']) : (!empty($item['item_barcode']) ? ' | Barcode: ' . e($item['item_barcode']) : '') ?>
+                                        </div>
+                                    <?php endif; ?>
+                                    <?php if ($__osPicEnabled && !empty($item['unit_barcodes'])): ?>
+                                        <div class="d-flex flex-wrap gap-1 mt-1">
+                                            <?php foreach ($item['unit_barcodes'] as $__ub): ?>
+                                                <?php if (!empty($__ub['picture_id'])): ?>
+                                                    <button type="button"
+                                                            class="btn btn-xs btn-outline-primary py-0 px-2 font-monospace"
+                                                            style="font-size: 0.72rem;"
+                                                            onclick='viewOsBarcodePicture(<?= json_encode([
+                                                                'barcode' => (string)$__ub['barcode'],
+                                                                'item_name' => (string)$item['item_name'],
+                                                                'storage_driver' => (string)($__ub['storage_driver'] ?? ''),
+                                                                'storage_ref' => (string)($__ub['storage_ref'] ?? ''),
+                                                                'image_url' => (string)($__ub['image_url'] ?? ''),
+                                                            ]) ?>)'>
+                                                        <i class="bi bi-image me-1"></i><?= e($__ub['barcode']) ?> (View Picture)
+                                                    </button>
+                                                <?php else: ?>
+                                                    <span class="badge bg-light text-muted border font-monospace" style="font-size: 0.70rem;"><?= e($__ub['barcode']) ?></span>
+                                                <?php endif; ?>
+                                            <?php endforeach; ?>
                                         </div>
                                     <?php endif; ?>
                                 </td>
@@ -203,4 +228,56 @@ function openSavedOpeningStockBarcodes() {
 </script>
 <?php if ($__osCanPrintBarcode): ?>
 <?php require dirname(__DIR__, 2) . '/partials/barcode_print_modal.php'; ?>
+<?php endif; ?>
+<?php if ($__osPicEnabled): ?>
+<!-- View Opening Stock Barcode Picture Modal -->
+<div class="modal fade" id="osViewBarcodePictureModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-md">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header bg-dark text-white py-2">
+                <h6 class="modal-title fw-bold mb-0"><i class="bi bi-image me-2 text-info"></i><span id="osViewPicTitle">Barcode Picture</span></h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body text-center bg-light p-3">
+                <div id="osViewPicMeta" class="small text-muted mb-2 font-monospace"></div>
+                <img id="osViewPicImg" src="" alt="Barcode picture" class="img-fluid rounded border d-none" style="max-height: 420px; object-fit: contain;">
+                <div id="osViewPicErr" class="alert alert-warning small d-none mb-0"></div>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="<?= asset('js/barcode-picture-storage.js') ?>"></script>
+<script>
+async function viewOsBarcodePicture(info) {
+    const modalEl = document.getElementById('osViewBarcodePictureModal');
+    const imgEl = document.getElementById('osViewPicImg');
+    const errEl = document.getElementById('osViewPicErr');
+    const metaEl = document.getElementById('osViewPicMeta');
+    const titleEl = document.getElementById('osViewPicTitle');
+    imgEl.classList.add('d-none'); imgEl.src = '';
+    errEl.classList.add('d-none'); errEl.textContent = '';
+    titleEl.textContent = info.item_name || 'Barcode Picture';
+    metaEl.textContent = 'Barcode: ' + (info.barcode || '');
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+
+    if (info.image_url) {
+        imgEl.src = info.image_url;
+        imgEl.classList.remove('d-none');
+        return;
+    }
+    if (window.MyslipBarcodePictureStorage && info.storage_driver && info.storage_ref) {
+        const res = await window.MyslipBarcodePictureStorage.loadImage({
+            storage_driver: info.storage_driver,
+            storage_ref: info.storage_ref
+        });
+        if (res && res.ok && res.objectUrl) {
+            imgEl.src = res.objectUrl;
+            imgEl.classList.remove('d-none');
+            return;
+        }
+    }
+    errEl.textContent = 'Image is stored locally on the device where it was captured and is not available in this browser.';
+    errEl.classList.remove('d-none');
+}
+</script>
 <?php endif; ?>

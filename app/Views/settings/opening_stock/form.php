@@ -5,10 +5,26 @@ $availableUnits = $units ?? (new \App\Models\Unit())->getAvailableUnits($company
 $availableGroups = $groups ?? (new \App\Models\ItemGroup())->all([], 'name ASC');
 $existingItemsJson = !empty($entry['items']) ? json_encode($entry['items']) : '[]';
 $enableBarcode = isset($enableBarcode) ? (bool)$enableBarcode : \App\Services\GlobalSettingsService::isBarcodeEnabled((int)$companyId);
+$enableItemPictureAgainstBarcode = isset($enableItemPictureAgainstBarcode)
+    ? (bool)$enableItemPictureAgainstBarcode
+    : \App\Services\GlobalSettingsService::isItemPictureAgainstBarcodeEnabled((int)$companyId);
+$enableSetSalePrice = isset($enableSetSalePrice)
+    ? (bool)$enableSetSalePrice
+    : \App\Services\GlobalSettingsService::isSetSalePriceInPurchaseEnabled((int)$companyId);
+$setSalePriceMode = isset($setSalePriceMode)
+    ? (string)$setSalePriceMode
+    : \App\Services\GlobalSettingsService::getSetSalePriceDisplayMode((int)$companyId);
+$salePriceInPopup = $enableSetSalePrice && $setSalePriceMode !== \App\Services\GlobalSettingsService::SALE_PRICE_MODE_GRID;
+$salePriceInGrid = $enableSetSalePrice && $setSalePriceMode === \App\Services\GlobalSettingsService::SALE_PRICE_MODE_GRID;
+$canEditItemPrice = \App\Services\PermissionService::can(null, 'items.edit');
+$taxInclusiveActive = false;
+$isOpeningStockEntry = true;
+
+$barcodeEffective = ($enableBarcode || $enableItemPictureAgainstBarcode);
 $barcodeAllowDuplicate = isset($barcodeAllowDuplicate)
     ? (bool)$barcodeAllowDuplicate
-    : ($enableBarcode ? !empty(\App\Services\BarcodeService::getConfig((int)$companyId)['allow_duplicate']) : false);
-if ($enableBarcode && (!isset($barcodeNextNumber) || !isset($barcodePrefix))) {
+    : ($barcodeEffective ? !empty(\App\Services\BarcodeService::getConfig((int)$companyId)['allow_duplicate']) : false);
+if ($barcodeEffective && (!isset($barcodeNextNumber) || !isset($barcodePrefix))) {
     $_osBcCfg = \App\Services\BarcodeService::getConfig((int)$companyId);
     $_osBcPrev = \App\Services\BarcodeService::previewNextBarcode((int)$companyId);
     $barcodeNextNumber = (int)($_osBcPrev['next_number'] ?? $_osBcCfg['next_number'] ?? 1000);
@@ -19,7 +35,7 @@ if ($enableBarcode && (!isset($barcodeNextNumber) || !isset($barcodePrefix))) {
     $barcodeUsePrefix = !empty($barcodeUsePrefix);
     $barcodePrefix = (string)($barcodePrefix ?? '');
 }
-$canPrintBarcode = $enableBarcode && can('barcode.print');
+$canPrintBarcode = $barcodeEffective && can('barcode.print');
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -93,6 +109,11 @@ $canPrintBarcode = $enableBarcode && can('barcode.print');
                     <button type="button" class="btn btn-sm btn-outline-primary fw-bold" data-grid-add-row="true" onclick="addOpeningStockRow()">
                         <i class="bi bi-plus-circle me-1"></i> Add Item Line
                     </button>
+                    <?php if ($enableItemPictureAgainstBarcode): ?>
+                    <button type="button" class="btn btn-sm btn-outline-primary fw-bold" id="btnOsAddPicture" onclick="openPurchaseUnitPicturesModal()" title="Capture or upload individual photographs against each unit barcode">
+                        <i class="bi bi-camera-fill me-1"></i> Add Picture <span id="osPicTotalBadge" class="badge bg-primary text-white ms-1 d-none">0</span>
+                    </button>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
@@ -107,13 +128,17 @@ $canPrintBarcode = $enableBarcode && can('barcode.print');
                         <tr class="align-middle">
                             <th style="width: 45px;" class="text-center">#</th>
                             <th style="min-width: 240px;">Item Description</th>
-                            <?php if ($enableBarcode): ?>
+                            <?php if ($barcodeEffective): ?>
                             <th style="width: 170px;" class="text-center text-primary">Barcode</th>
                             <?php endif; ?>
                             <th style="width: 140px;" class="text-center bg-info-subtle text-info-emphasis">Current Stock</th>
                             <th style="width: 150px;" class="text-center text-primary">Opening Stock (+ Qty)</th>
                             <th style="width: 120px;" class="text-center">Unit</th>
                             <th style="width: 130px;" class="text-end">Cost Rate (₹)</th>
+                            <?php if ($salePriceInGrid): ?>
+                            <th style="width: 110px;" class="text-end text-success">Markup %</th>
+                            <th style="width: 130px;" class="text-end text-success">Sale Price (₹)</th>
+                            <?php endif; ?>
                             <th style="width: 140px;" class="text-center bg-success-subtle text-success-emphasis">New Total Stock</th>
                             <th style="width: 140px;" class="text-end">Total Value (₹)</th>
                             <th style="width: 50px;" class="text-center"><i class="bi bi-trash"></i></th>
@@ -269,12 +294,35 @@ $canPrintBarcode = $enableBarcode && can('barcode.print');
 // Catalog items loaded from backend
 let catalogItems = <?= json_encode($items ?? []) ?>;
 const existingEntryItems = <?= $existingItemsJson ?>;
-const OS_ENABLE_BARCODE = <?= $enableBarcode ? 'true' : 'false' ?>;
+const OS_ENABLE_BARCODE = <?= $barcodeEffective ? 'true' : 'false' ?>;
 const OS_BARCODE_ALLOW_DUPLICATE = <?= $barcodeAllowDuplicate ? 'true' : 'false' ?>;
+const OS_ENABLE_ITEM_PIC = <?= $enableItemPictureAgainstBarcode ? 'true' : 'false' ?>;
+const OS_ENABLE_SET_SALE_PRICE = <?= $enableSetSalePrice ? 'true' : 'false' ?>;
+const OS_SET_SALE_PRICE_MODE = <?= json_encode($setSalePriceMode) ?>;
+const OS_SALE_PRICE_IN_POPUP = <?= $salePriceInPopup ? 'true' : 'false' ?>;
+const OS_SALE_PRICE_IN_GRID = <?= $salePriceInGrid ? 'true' : 'false' ?>;
+const OS_CAN_EDIT_ITEM_PRICE = <?= $canEditItemPrice ? 'true' : 'false' ?>;
 window.OS_BARCODE_SEQ_CONFIG = {
     nextNumber: <?= (int)$barcodeNextNumber ?>,
     usePrefix: <?= $barcodeUsePrefix ? 'true' : 'false' ?>,
     prefix: <?= json_encode($barcodePrefix) ?>
+};
+window.BARCODE_PIC_ADAPTER = {
+    rowSelector: '#openingStockItemsBody tr',
+    rowIdPrefix: 'stockRow_',
+    itemIdSelector: '.row-item-id',
+    itemNameSelector: '.row-item-name',
+    itemSearchSelector: '.row-item-name',
+    qtySelector: '.row-add-qty',
+    unitSelector: '.row-unit-label',
+    unitIsText: true,
+    barcodeSelector: '.row-barcode-input',
+    cellSelector: 'td.os-item-cell',
+    globalBadgeId: 'osPicTotalBadge',
+    voucherLabel: 'Opening Stock Entry',
+    getCatalog: () => (Array.isArray(catalogItems) ? catalogItems : []),
+    getSeqConfig: () => (window.OS_BARCODE_SEQ_CONFIG || { nextNumber: 1000, usePrefix: false, prefix: '' }),
+    setSeqConfig: (cfg) => { window.OS_BARCODE_SEQ_CONFIG = cfg; },
 };
 let rowIndexCounter = 0;
 const openingStockHighlightedIdx = {};
@@ -436,7 +484,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 currentStock: prevStock,
                 addQty: qty,
                 unit: item.unit_name || 'PCS',
-                rate: rate
+                rate: rate,
+                sellingRate: parseFloat(item.selling_rate || item.item_selling_rate || 0) || 0
             });
         });
     } else {
@@ -611,14 +660,20 @@ function addOpeningStockRow(presetData = null) {
     const newStock = presetData ? (currentStock + (parseFloat(addQty) || 0)) : currentStock;
     const lineTotal = presetData ? ((parseFloat(addQty) || 0) * (parseFloat(rate) || 0)).toFixed(2) : '0.00';
 
+    const osSellingRate = presetData ? (parseFloat(presetData.sellingRate || 0) || 0) : 0;
+    const osMarkupPct = (parseFloat(rate) > 0 && osSellingRate > 0)
+        ? (((osSellingRate - parseFloat(rate)) / parseFloat(rate)) * 100).toFixed(2)
+        : '0.00';
+
     tr.innerHTML = `
         <td class="text-center fw-bold text-muted row-index">${tbody.children.length + 1}</td>
         
-        <td>
+        <td class="os-item-cell">
             <div class="position-relative">
                 <input type="hidden" name="items[${rowIndexCounter}][opening_stock_item_id]" class="row-os-item-id" value="${osItemId}">
                 <input type="hidden" name="items[${rowIndexCounter}][item_id]" class="row-item-id" value="${itemId}">
-                ${OS_ENABLE_BARCODE ? `<input type="hidden" name="items[${rowIndexCounter}][unit_barcodes_json]" class="row-unit-barcodes-json" value="[]">` : ''}
+                ${OS_ENABLE_BARCODE ? `<input type="hidden" name="items[${rowIndexCounter}][unit_barcodes_json]" class="item-unit-barcodes-json row-unit-barcodes-json" value="[]">` : ''}
+                ${OS_ENABLE_ITEM_PIC ? `<input type="hidden" name="items[${rowIndexCounter}][unit_pictures_json]" class="item-unit-pictures-json" value="{}">` : ''}
                 <div class="input-group input-group-sm">
                     <input type="text" 
                            class="form-control row-item-name" 
@@ -628,6 +683,14 @@ function addOpeningStockRow(presetData = null) {
                            oninput="handleItemSearch(this, ${rowIndexCounter})"
                            onfocus="handleItemSearch(this, ${rowIndexCounter})"
                            onkeydown="navigateOpeningStockDropdown(event, ${rowIndexCounter})">
+                    ${OS_SALE_PRICE_IN_POPUP ? `
+                    <button type="button" class="btn btn-outline-success btn-set-sale-price p-0 px-2 ${itemId ? '' : 'd-none'}" onclick="openOsSalePriceModalForRow(${rowIndexCounter})" title="Set / Update Sale Price">
+                        <i class="bi bi-tag-fill"></i>
+                    </button>` : ''}
+                    ${OS_ENABLE_ITEM_PIC ? `
+                    <button type="button" class="btn btn-outline-primary btn-row-add-picture p-0 px-2 ${itemId ? '' : 'd-none'}" onclick="openPurchaseUnitPicturesModal(${rowIndexCounter})" title="Add / Manage Barcode-wise Item Pictures">
+                        <i class="bi bi-camera-fill"></i> <span class="row-pic-count small fw-semibold">0/1</span>
+                    </button>` : ''}
                     ${itemId ? `<button type="button" class="btn btn-outline-secondary" onclick="clearRowItem(${rowIndexCounter})" title="Change Item"><i class="bi bi-x"></i></button>` : ''}
                 </div>
                 <div class="dropdown-menu w-100 shadow item-autocomplete-dropdown p-0" id="dropdown_${rowIndexCounter}" style="max-height: 250px; overflow-y: auto;"></div>
@@ -682,6 +745,21 @@ function addOpeningStockRow(presetData = null) {
                    placeholder="0.00"
                    oninput="recalcRow(${rowIndexCounter})">
         </td>
+        ${OS_SALE_PRICE_IN_GRID ? `
+        <td>
+            <div class="input-group input-group-sm">
+                <input type="number" name="items[${rowIndexCounter}][sale_markup_percent]" class="form-control text-end row-sale-pct" step="0.01" value="${osMarkupPct}" oninput="onOsRowSaleMarkupInput(${rowIndexCounter})" ${OS_CAN_EDIT_ITEM_PRICE ? '' : 'readonly title="Requires items.edit permission"'}>
+                <span class="input-group-text">%</span>
+            </div>
+            <input type="hidden" name="items[${rowIndexCounter}][sale_price_mode]" class="row-sale-price-mode" value="manual">
+            <input type="hidden" name="items[${rowIndexCounter}][sale_price_modified]" class="row-sale-price-modified" value="0">
+        </td>
+        <td>
+            <div class="input-group input-group-sm">
+                <span class="input-group-text text-success fw-semibold">₹</span>
+                <input type="number" name="items[${rowIndexCounter}][sale_price]" class="form-control text-end fw-bold text-success row-sale-price" step="0.01" min="0" value="${osSellingRate.toFixed(2)}" oninput="onOsRowSalePriceInput(${rowIndexCounter})" ${OS_CAN_EDIT_ITEM_PRICE ? '' : 'readonly title="Requires items.edit permission"'}>
+            </div>
+        </td>` : ''}
 
         <!-- New Total Stock (Read Only, Green Highlight) -->
         <td class="text-center bg-success-subtle">
@@ -711,6 +789,9 @@ function addOpeningStockRow(presetData = null) {
     if (OS_ENABLE_BARCODE && itemId) {
         osEnsureRowBarcodes(rowIndexCounter, (presetData && Array.isArray(presetData.unitBarcodes)) ? presetData.unitBarcodes : null);
     }
+    if (OS_ENABLE_ITEM_PIC && itemId && typeof window.onPurchaseRowUnitsChanged === 'function') {
+        window.onPurchaseRowUnitsChanged(rowIndexCounter, (presetData && Array.isArray(presetData.unitBarcodes)) ? presetData.unitBarcodes : null);
+    }
     recalcAllTotals();
 
     // Auto focus on name input if it's a freshly added blank row
@@ -723,7 +804,12 @@ function removeStockRow(rowId) {
     const row = document.getElementById(rowId);
     if (row) {
         const ridNum = parseInt(String(rowId).replace('stockRow_', ''), 10);
-        if (!isNaN(ridNum)) osRowUnitsState.delete(ridNum);
+        if (!isNaN(ridNum)) {
+            osRowUnitsState.delete(ridNum);
+            if (OS_ENABLE_ITEM_PIC && typeof window.onPurchaseRowRemoved === 'function') {
+                window.onPurchaseRowRemoved(ridNum);
+            }
+        }
         row.remove();
         renumberRows();
         recalcAllTotals();
@@ -960,7 +1046,25 @@ function selectRowItem(rowIndex, itemId) {
         const bcInp = row.querySelector('.row-barcode-input');
         if (bcInp) bcInp.value = '';
     }
+    if (OS_SALE_PRICE_IN_GRID) {
+        const spInp = row.querySelector('.row-sale-price');
+        const pctInp = row.querySelector('.row-sale-pct');
+        const modeInp = row.querySelector('.row-sale-price-mode');
+        const modInp = row.querySelector('.row-sale-price-modified');
+        const curSale = parseFloat(item.selling_rate || 0) || 0;
+        const costVal = parseFloat(rateInput.value || item.purchase_rate || 0) || 0;
+        if (spInp) spInp.value = (curSale > 0 ? curSale : costVal).toFixed(2);
+        if (pctInp) pctInp.value = (costVal > 0 && curSale > 0 ? (((curSale - costVal) / costVal) * 100) : 0).toFixed(2);
+        if (modeInp) modeInp.value = 'manual';
+        if (modInp) modInp.value = '0';
+        row.dataset.salePriceSource = 'manual';
+    }
+    const spBtn = row.querySelector('.btn-set-sale-price');
+    if (spBtn) spBtn.classList.remove('d-none');
     recalcRow(rowIndex);
+    if (OS_ENABLE_ITEM_PIC && typeof window.onPurchaseRowUnitsChanged === 'function') {
+        window.onPurchaseRowUnitsChanged(rowIndex);
+    }
     qtyInput.focus();
     qtyInput.select();
 }
@@ -980,6 +1084,21 @@ function clearRowItem(rowIndex) {
         if (jsonInp) jsonInp.value = '[]';
         const badge = row.querySelector('.row-bc-count-badge');
         if (badge) badge.classList.add('d-none');
+    }
+    if (OS_ENABLE_ITEM_PIC && typeof window.onPurchaseRowRemoved === 'function') {
+        window.onPurchaseRowRemoved(rowIndex);
+    }
+    const spBtn = row.querySelector('.btn-set-sale-price');
+    if (spBtn) spBtn.classList.add('d-none');
+    if (OS_SALE_PRICE_IN_GRID) {
+        const spInp = row.querySelector('.row-sale-price');
+        const pctInp = row.querySelector('.row-sale-pct');
+        const modeInp = row.querySelector('.row-sale-price-mode');
+        const modInp = row.querySelector('.row-sale-price-modified');
+        if (spInp) { spInp.value = '0.00'; spInp.classList.remove('border-warning', 'bg-warning-subtle'); }
+        if (pctInp) { pctInp.value = '0.00'; pctInp.classList.remove('border-warning', 'bg-warning-subtle'); }
+        if (modeInp) modeInp.value = 'manual';
+        if (modInp) modInp.value = '0';
     }
     row.querySelector('.row-current-stock').value = '0.000';
     row.querySelector('.row-add-qty').value = '';
@@ -1006,6 +1125,12 @@ function recalcRow(rowIndex) {
 
     if (OS_ENABLE_BARCODE) {
         osEnsureRowBarcodes(rowIndex);
+    }
+    if (OS_ENABLE_ITEM_PIC && typeof window.onPurchaseRowUnitsChanged === 'function') {
+        window.onPurchaseRowUnitsChanged(rowIndex);
+    }
+    if (OS_SALE_PRICE_IN_GRID) {
+        syncOsGridSalePrice(row, rate);
     }
 
     recalcAllTotals();
@@ -1102,6 +1227,9 @@ function openQuickModalWithName(name, rowIndex = 0) {
 }
 
 function submitOpeningStockForm() {
+    if (OS_ENABLE_ITEM_PIC && typeof window.syncPurchaseUnitPictureInputs === 'function') {
+        window.syncPurchaseUnitPictureInputs();
+    }
     const tbody = document.getElementById('openingStockItemsBody');
     const rows = tbody.querySelectorAll('tr');
 
@@ -1111,7 +1239,7 @@ function submitOpeningStockForm() {
         const qty = parseFloat(r.querySelector('.row-add-qty').value) || 0;
         if (itemId && qty > 0) {
             validCount++;
-            if (OS_ENABLE_BARCODE) {
+            if (OS_ENABLE_BARCODE && !OS_ENABLE_ITEM_PIC) {
                 const ridNum = parseInt(String(r.id || '').replace('stockRow_', ''), 10);
                 if (!isNaN(ridNum)) osEnsureRowBarcodes(ridNum);
             }
@@ -1125,6 +1253,241 @@ function submitOpeningStockForm() {
 
     document.getElementById('openingStockForm').submit();
 }
+
+// ==================== SHARED SET SALE PRICE LOGIC (Matches Purchase Entry) ====================
+function osCalcSalePriceTwoWay(costBasis, source, markupPercent, salePrice) {
+    const cost = Math.max(0, Math.round((parseFloat(costBasis) || 0) * 100) / 100);
+    if (source === 'percentage') {
+        const pct = Number.isFinite(parseFloat(markupPercent)) ? Math.round(parseFloat(markupPercent) * 100) / 100 : 0;
+        const sp = Math.max(0, Math.round(cost * (1 + pct / 100) * 100) / 100);
+        return { costBasis: cost, markupPercent: pct, salePrice: sp, belowCost: cost > 0 && sp < cost };
+    }
+    const sp = Number.isFinite(parseFloat(salePrice)) ? Math.max(0, Math.round(parseFloat(salePrice) * 100) / 100) : 0;
+    const pct = cost > 0 ? Math.round(((sp - cost) / cost) * 10000) / 100 : 0;
+    return { costBasis: cost, markupPercent: pct, salePrice: sp, belowCost: cost > 0 && sp < cost };
+}
+
+function onOsRowSaleMarkupInput(rowIdx) {
+    const row = document.getElementById('stockRow_' + rowIdx);
+    if (!row) return;
+    row.dataset.salePriceSource = 'percentage';
+    const modeInp = row.querySelector('.row-sale-price-mode');
+    const modInp = row.querySelector('.row-sale-price-modified');
+    if (modeInp) modeInp.value = 'percentage';
+    if (modInp) modInp.value = '1';
+    syncOsGridSalePrice(row, parseFloat(row.querySelector('.row-rate')?.value || 0) || 0, 'percentage');
+}
+
+function onOsRowSalePriceInput(rowIdx) {
+    const row = document.getElementById('stockRow_' + rowIdx);
+    if (!row) return;
+    row.dataset.salePriceSource = 'manual';
+    const modeInp = row.querySelector('.row-sale-price-mode');
+    const modInp = row.querySelector('.row-sale-price-modified');
+    if (modeInp) modeInp.value = 'manual';
+    if (modInp) modInp.value = '1';
+    syncOsGridSalePrice(row, parseFloat(row.querySelector('.row-rate')?.value || 0) || 0, 'manual');
+}
+
+function syncOsGridSalePrice(row, costBasis, forceSource) {
+    const pctInp = row.querySelector('.row-sale-pct');
+    const spInp = row.querySelector('.row-sale-price');
+    if (!pctInp || !spInp) return;
+    const src = forceSource || row.dataset.salePriceSource || row.querySelector('.row-sale-price-mode')?.value || 'manual';
+    let res;
+    if (src === 'percentage') {
+        res = osCalcSalePriceTwoWay(costBasis, 'percentage', pctInp.value, spInp.value);
+        spInp.value = res.salePrice.toFixed(2);
+    } else {
+        res = osCalcSalePriceTwoWay(costBasis, 'manual', pctInp.value, spInp.value);
+        pctInp.value = res.markupPercent.toFixed(2);
+    }
+    pctInp.classList.toggle('border-warning', res.belowCost);
+    pctInp.classList.toggle('bg-warning-subtle', res.belowCost);
+    spInp.classList.toggle('border-warning', res.belowCost);
+    spInp.classList.toggle('bg-warning-subtle', res.belowCost);
+}
+
+(function () {
+    const modalEl = document.getElementById('updateSalePriceModal');
+    const formEl = document.getElementById('updateSalePriceForm');
+    if (!modalEl || !formEl) return;
+
+    const alertEl = document.getElementById('spAlert');
+    const belowCostEl = document.getElementById('spBelowCostWarning');
+    const pctInput = document.getElementById('spMarkupPercent');
+    const priceInput = document.getElementById('spSalePrice');
+    const methodPctRadio = document.getElementById('spMethodPercentage');
+    const methodManualRadio = document.getElementById('spMethodManual');
+    const saveBtn = document.getElementById('btnSaveSalePrice');
+
+    let currentCostBasis = 0;
+    let activeRowIdx = 0;
+    let openedFromRateEnter = false;
+
+    const toggleWarn = (sp) => {
+        if (belowCostEl) belowCostEl.classList.toggle('d-none', !(currentCostBasis > 0 && Number.isFinite(sp) && sp < currentCostBasis));
+    };
+    pctInput.addEventListener('input', function () {
+        if (methodPctRadio) methodPctRadio.checked = true;
+        const r = osCalcSalePriceTwoWay(currentCostBasis, 'percentage', pctInput.value, priceInput.value);
+        priceInput.value = r.salePrice.toFixed(2);
+        toggleWarn(r.salePrice);
+    });
+    priceInput.addEventListener('input', function () {
+        if (methodManualRadio) methodManualRadio.checked = true;
+        const r = osCalcSalePriceTwoWay(currentCostBasis, 'manual', pctInput.value, priceInput.value);
+        pctInput.value = r.markupPercent.toFixed(2);
+        toggleWarn(r.salePrice);
+    });
+
+    window.openOsSalePriceModalForRow = function (rowIdx, opts) {
+        if (!OS_SALE_PRICE_IN_POPUP) return;
+        const row = document.getElementById('stockRow_' + rowIdx);
+        if (!row) return;
+        const itemId = parseInt(row.querySelector('.row-item-id')?.value || '0', 10);
+        if (!itemId) {
+            if (typeof showToast === 'function') showToast('Please select an item first before setting its Sale Price.', 'warning');
+            return;
+        }
+        const itemObj = catalogItems.find(i => parseInt(i.id, 10) === itemId) || {};
+        const qty = parseFloat(row.querySelector('.row-add-qty')?.value || '1') || 1;
+        const rate = parseFloat(row.querySelector('.row-rate')?.value || '0') || 0;
+        const currentSale = parseFloat(itemObj.selling_rate || 0) || 0;
+        const unitLabel = row.querySelector('.row-unit-label')?.textContent || itemObj.unit_name || 'PCS';
+
+        activeRowIdx = rowIdx;
+        openedFromRateEnter = !!(opts && opts.fromRateEnter === true);
+        currentCostBasis = Math.max(0, Math.round(rate * 100) / 100);
+
+        alertEl?.classList.add('d-none');
+        document.getElementById('spItemId').value = String(itemId);
+        document.getElementById('spRawQty').value = String(qty);
+        document.getElementById('spRawRate').value = String(rate);
+        document.getElementById('spRawDiscPct').value = '0';
+        document.getElementById('spRawDiscAmt').value = '0';
+        document.getElementById('spRawDiscMode').value = 'percent';
+        document.getElementById('spRawGstRate').value = '0';
+        document.getElementById('spRawTaxIncl').value = '0';
+        document.getElementById('spCostBasisInput').value = currentCostBasis.toFixed(2);
+
+        const qLbl = document.getElementById('spQtyLabel');
+        const rLbl = document.getElementById('spRateLabel');
+        const cLbl = document.getElementById('spCostBasisLabel');
+        if (qLbl) qLbl.textContent = 'Opening Qty:';
+        if (rLbl) rLbl.textContent = 'Cost Rate:';
+        if (cLbl) cLbl.textContent = 'Cost Basis (Per Unit)';
+        document.getElementById('spDiscountWrap')?.classList.add('d-none');
+        document.getElementById('spGstWrap')?.classList.add('d-none');
+        document.getElementById('spCostWithGstRow')?.classList.add('d-none');
+        document.getElementById('spCostBasisNote').textContent = 'Per-unit opening stock cost rate';
+
+        document.getElementById('spItemNameDisplay').textContent = itemObj.name || row.querySelector('.row-item-name')?.value || 'Item';
+        document.getElementById('spCurrentSaleBadge').textContent = `Current Sale: ₹${currentSale.toFixed(2)}`;
+        document.getElementById('spQtyDisplay').textContent = `${qty} ${unitLabel}`;
+        document.getElementById('spRateDisplay').textContent = `₹${rate.toFixed(2)}`;
+        document.getElementById('spCostBasisDisplay').textContent = `₹${currentCostBasis.toFixed(2)}`;
+
+        if (currentSale > 0) {
+            const initRes = osCalcSalePriceTwoWay(currentCostBasis, 'manual', 0, currentSale);
+            priceInput.value = initRes.salePrice.toFixed(2);
+            pctInput.value = initRes.markupPercent.toFixed(2);
+            toggleWarn(initRes.salePrice);
+        } else {
+            pctInput.value = '0.00';
+            priceInput.value = currentCostBasis.toFixed(2);
+            toggleWarn(currentCostBasis);
+        }
+        if (methodPctRadio) methodPctRadio.checked = true;
+        window.bootstrap?.Modal?.getOrCreateInstance(modalEl)?.show();
+    };
+
+    modalEl.addEventListener('shown.bs.modal', function () {
+        const el = (methodManualRadio && methodManualRadio.checked) ? priceInput : pctInput;
+        el.focus(); try { el.select(); } catch (_) {}
+    });
+    modalEl.addEventListener('hidden.bs.modal', function () {
+        const fromEnter = openedFromRateEnter;
+        openedFromRateEnter = false;
+        if (activeRowIdx > 0) {
+            const row = document.getElementById('stockRow_' + activeRowIdx);
+            const rateEl = row ? row.querySelector('.row-rate') : null;
+            if (fromEnter && rateEl && typeof window.focusNextFormField === 'function') {
+                window.focusNextFormField(rateEl);
+            } else if (rateEl) {
+                rateEl.focus();
+            }
+        }
+    });
+
+    document.getElementById('openingStockItemsBody')?.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+        if (!OS_SALE_PRICE_IN_POPUP || modalEl.classList.contains('show')) return;
+        if (!e.target?.classList?.contains('row-rate')) return;
+        const row = e.target.closest('tr');
+        if (!row) return;
+        const itemId = parseInt(row.querySelector('.row-item-id')?.value || '0', 10);
+        const rateVal = parseFloat(e.target.value || '0') || 0;
+        if (itemId <= 0 || rateVal <= 0) return;
+        const key = `${itemId}:${rateVal.toFixed(2)}`;
+        if (row.dataset.salePricePromptedKey === key) return;
+        e.preventDefault(); e.stopPropagation();
+        row.dataset.salePricePromptedKey = key;
+        const rid = parseInt(String(row.id || '').replace('stockRow_', ''), 10);
+        if (!isNaN(rid) && rid > 0) window.openOsSalePriceModalForRow(rid, { fromRateEnter: true });
+    });
+
+    formEl.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        if (formEl.dataset.submitting === '1') return;
+        alertEl?.classList.add('d-none');
+        if (!OS_CAN_EDIT_ITEM_PRICE) {
+            alertEl.textContent = 'You do not have permission (items.edit) to update Item Master sale prices.';
+            alertEl.classList.remove('d-none');
+            return;
+        }
+        formEl.dataset.submitting = '1';
+        const origHtml = saveBtn.innerHTML;
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Saving...';
+        try {
+            const resp = await fetch('<?= url('/items/update-sale-price') ?>', {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+                body: new FormData(formEl)
+            });
+            const res = await resp.json();
+            if (!resp.ok || !res.success || !res.data) {
+                alertEl.textContent = (res && res.message) ? res.message : 'Failed to update Sale Price.';
+                alertEl.classList.remove('d-none');
+                return;
+            }
+            const updatedId = parseInt(res.data.id, 10);
+            const updatedPrice = parseFloat(res.data.selling_rate || 0);
+            const catItem = catalogItems.find(it => parseInt(it.id, 10) === updatedId);
+            if (catItem) catItem.selling_rate = updatedPrice;
+            document.querySelectorAll('#openingStockItemsBody tr').forEach(r => {
+                if (parseInt(r.querySelector('.row-item-id')?.value || '0', 10) === updatedId) {
+                    const btn = r.querySelector('.btn-set-sale-price');
+                    if (btn) {
+                        btn.classList.remove('btn-outline-success');
+                        btn.classList.add('btn-success', 'text-white');
+                        btn.title = `Sale Price Updated: ₹${updatedPrice.toFixed(2)} — Click to Edit`;
+                    }
+                }
+            });
+            window.bootstrap?.Modal?.getInstance(modalEl)?.hide();
+            if (typeof showToast === 'function') showToast(res.message || `Sale Price updated to ₹${updatedPrice.toFixed(2)}.`, 'success');
+        } catch (err) {
+            alertEl.textContent = 'Network or server error occurred. Please try again.';
+            alertEl.classList.remove('d-none');
+        } finally {
+            formEl.dataset.submitting = '';
+            saveBtn.disabled = false;
+            saveBtn.innerHTML = origHtml;
+        }
+    });
+})();
 
 // Close autocomplete dropdowns on clicking outside
 document.addEventListener('click', function(e) {
@@ -1204,4 +1567,12 @@ function openOpeningStockBarcodePrint() {
 }
 <?php endif; ?>
 </script>
+<?php if ($canPrintBarcode): ?>
 <?php require dirname(__DIR__, 2) . '/partials/barcode_print_modal.php'; ?>
+<?php endif; ?>
+<?php if ($salePriceInPopup): ?>
+<?php require dirname(__DIR__, 2) . '/partials/update_sale_price_modal.php'; ?>
+<?php endif; ?>
+<?php if ($enableItemPictureAgainstBarcode): ?>
+<?php require dirname(__DIR__, 2) . '/partials/barcode_picture_modals.php'; ?>
+<?php endif; ?>

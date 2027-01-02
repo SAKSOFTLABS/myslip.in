@@ -107,6 +107,7 @@ class OpeningStockEntry extends Model
                     i.code as item_code, 
                     i.barcode as item_barcode,
                     i.purchase_rate as item_purchase_rate,
+                    i.selling_rate as item_selling_rate,
                     u.short_name as unit_name,
                     u.name as unit_full_name
              FROM `opening_stock_entry_items` osei 
