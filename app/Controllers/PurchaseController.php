@@ -91,6 +91,9 @@ class PurchaseController extends Controller
         $barcodeAutoPerRow = BarcodeService::isPurchaseAutoRowBarcodeEnabled((int)$companyId);
         $enableItemPictureAgainstBarcode = GlobalSettingsService::isItemPictureAgainstBarcodeEnabled((int)$companyId);
         $needsBarcodeSeq = ($barcodeAutoPerRow || $enableItemPictureAgainstBarcode);
+        if ($needsBarcodeSeq || GlobalSettingsService::isBarcodeEnabled((int)$companyId)) {
+            BarcodeService::ensureLineLevelBarcodeColumns();
+        }
         $bcCfg = $needsBarcodeSeq ? BarcodeService::getConfig((int)$companyId) : BarcodeService::DEFAULT_CONFIG;
         $barcodeAllowDuplicate = !empty($bcCfg['allow_duplicate']);
         $bcPreview = $needsBarcodeSeq ? BarcodeService::previewNextBarcode((int)$companyId) : ['number' => 1000, 'barcode' => '1000'];
@@ -220,9 +223,13 @@ class PurchaseController extends Controller
         $hasTaxInclusiveCol = GlobalSettingsService::ensureTransactionTaxInclusiveColumn('purchases');
         $autoRowBarcode = BarcodeService::isPurchaseAutoRowBarcodeEnabled((int)$companyId);
         $enableItemPictureAgainstBarcode = GlobalSettingsService::isItemPictureAgainstBarcodeEnabled((int)$companyId);
-        $barcodeAllowDuplicate = $enableItemPictureAgainstBarcode ? !empty(BarcodeService::getConfig((int)$companyId)['allow_duplicate']) : $autoRowBarcode;
-        if ($autoRowBarcode || $enableItemPictureAgainstBarcode || GlobalSettingsService::isBarcodeEnabled((int)$companyId)) {
+        $enableBarcodeModule = GlobalSettingsService::isBarcodeEnabled((int)$companyId);
+        $barcodeAllowDuplicate = ($enableBarcodeModule || $enableItemPictureAgainstBarcode)
+            ? !empty(BarcodeService::getConfig((int)$companyId)['allow_duplicate'])
+            : false;
+        if ($autoRowBarcode || $enableItemPictureAgainstBarcode || $enableBarcodeModule) {
             BarcodeService::ensureSchemaAndPermissions();
+            BarcodeService::ensureLineLevelBarcodeColumns();
         }
         if ($enableItemPictureAgainstBarcode) {
             BarcodePictureService::ensureSchema();
@@ -235,7 +242,7 @@ class PurchaseController extends Controller
                 $companyId, $fyId, $userId, $gstEnabled, $effectiveRegime, $isCompositionPurchase, $itcEligible,
                 $isReverseCharge, $inputRcmTaxAmount, $vendorId, $vendor, $supplierInvoiceNo,
                 $purchaseDate, $dueDate, $paymentMode, $notes, $isInterstate, $rawItems, $vendorStateCode,
-                $taxInclusive, $hasTaxInclusiveCol, $autoRowBarcode, $barcodeAllowDuplicate, $enableItemPictureAgainstBarcode, $hasPurchaseBarcodeCol,
+                $taxInclusive, $hasTaxInclusiveCol, $autoRowBarcode, $barcodeAllowDuplicate, $enableItemPictureAgainstBarcode, $enableBarcodeModule, $hasPurchaseBarcodeCol,
                 $useSplitSettlement, $rawSettlements, $rawBillAdjustments
             ) {
                 $purchaseNumber = NumberingEngine::getNextNumber($companyId, $fyId, 'purchase');
@@ -301,75 +308,42 @@ class PurchaseController extends Controller
                     $rowUnitBarcodes = [];
                     $rowUnitPictures = [];
 
-                    if ($enableItemPictureAgainstBarcode) {
+                    if ($enableItemPictureAgainstBarcode || $autoRowBarcode) {
                         $decodedUnits = json_decode((string)($raw['unit_barcodes_json'] ?? '[]'), true);
                         $decodedUnits = is_array($decodedUnits) ? $decodedUnits : [];
-                        $decodedPics = json_decode((string)($raw['unit_pictures_json'] ?? '{}'), true);
-                        $rowUnitPictures = is_array($decodedPics) ? $decodedPics : [];
-
-                        if ($barcodeAllowDuplicate) {
-                            // Duplicate Barcodes ENABLED -> 1 unique barcode per physical unit
-                            $unitCount = max(1, min(200, (int)ceil($qty)));
-                            for ($uIdx = 0; $uIdx < $unitCount; $uIdx++) {
-                                $uEntry = isset($decodedUnits[$uIdx]) && is_array($decodedUnits[$uIdx]) ? $decodedUnits[$uIdx] : [];
-                                $prefBc = trim((string)($uEntry['barcode'] ?? ($uIdx === 0 ? $submittedBarcode : '')));
-                                if ($prefBc !== '' && isset($usedBillBarcodes[strtolower($prefBc)])) {
-                                    $prefBc = '';
-                                }
-                                $genBc = BarcodeService::claimOrGenerateRowBarcode((int)$companyId, $prefBc !== '' ? $prefBc : null, isset($id) ? (int)$id : null);
-                                $finalBc = $genBc['barcode'];
-                                while (isset($usedBillBarcodes[strtolower($finalBc)])) {
-                                    $genBc = BarcodeService::generateNextBarcode((int)$companyId);
-                                    $finalBc = $genBc['barcode'];
-                                }
-                                $usedBillBarcodes[strtolower($finalBc)] = true;
-                                $rowUnitBarcodes[] = [
-                                    'unit_seq' => $uIdx + 1,
-                                    'barcode' => $finalBc,
-                                    'unit_qty' => 1.0,
-                                ];
-                            }
-                        } else {
-                            // Duplicate Barcodes DISABLED -> ONE barcode for the entire line quantity (e.g. Qty 10 = 1 barcode)
-                            $uEntry = isset($decodedUnits[0]) && is_array($decodedUnits[0]) ? $decodedUnits[0] : [];
-                            $itemMasterBc = trim((string)($itemRecord['barcode'] ?? ''));
-                            $prefBc = trim((string)($uEntry['barcode'] ?? $submittedBarcode));
-                            if ($prefBc === '' && $itemMasterBc !== '') {
-                                $prefBc = $itemMasterBc;
-                            }
-                            if ($prefBc !== '' && strcasecmp($prefBc, $itemMasterBc) === 0) {
-                                $finalBc = $itemMasterBc;
-                            } elseif ($prefBc !== '') {
-                                $valChk = BarcodeService::validateBarcodeForItem((int)$companyId, $prefBc, $itemId);
-                                if ($valChk['valid']) {
-                                    $finalBc = $valChk['normalized'];
-                                    // Advance sequence if it matched the previewed sequence number
-                                    $genBc = BarcodeService::claimOrGenerateRowBarcode((int)$companyId, $finalBc, isset($id) ? (int)$id : null);
-                                    if (!empty($genBc['barcode']) && strcasecmp($genBc['barcode'], $finalBc) === 0) {
-                                        $finalBc = $genBc['barcode'];
-                                    }
-                                } else {
-                                    $genBc = BarcodeService::generateNextBarcode((int)$companyId);
-                                    $finalBc = $genBc['barcode'];
-                                }
-                            } else {
-                                $genBc = BarcodeService::generateNextBarcode((int)$companyId);
-                                $finalBc = $genBc['barcode'];
-                            }
-                            $rowUnitBarcodes[] = [
-                                'unit_seq' => 1,
-                                'barcode' => $finalBc,
-                                'unit_qty' => (float)$qty,
-                            ];
+                        if ($enableItemPictureAgainstBarcode) {
+                            $decodedPics = json_decode((string)($raw['unit_pictures_json'] ?? '{}'), true);
+                            $rowUnitPictures = is_array($decodedPics) ? $decodedPics : [];
                         }
+                        $rowUnitBarcodes = BarcodeService::allocateLineBarcodes(
+                            $db,
+                            (int)$companyId,
+                            $itemId,
+                            (string)($itemRecord['barcode'] ?? ''),
+                            $qty,
+                            $submittedBarcode,
+                            $decodedUnits,
+                            $barcodeAllowDuplicate,
+                            $usedBillBarcodes,
+                            null,
+                            null
+                        );
                         $rowBarcode = $rowUnitBarcodes[0]['barcode'] ?? $submittedBarcode;
-                    } elseif ($autoRowBarcode) {
-                        if ($isAutoRowBarcode || $submittedBarcode === '') {
-                            $genBc = BarcodeService::claimOrGenerateRowBarcode((int)$companyId, $submittedBarcode, isset($id) ? (int)$id : null);
-                            $rowBarcode = $genBc['barcode'];
-                        } else {
-                            $rowBarcode = $submittedBarcode;
-                        }
+                    } elseif ($enableBarcodeModule && $submittedBarcode !== '') {
+                        $rowUnitBarcodes = BarcodeService::allocateLineBarcodes(
+                            $db,
+                            (int)$companyId,
+                            $itemId,
+                            (string)($itemRecord['barcode'] ?? ''),
+                            $qty,
+                            $submittedBarcode,
+                            [],
+                            false,
+                            $usedBillBarcodes,
+                            null,
+                            null
+                        );
+                        $rowBarcode = $rowUnitBarcodes[0]['barcode'] ?? $submittedBarcode;
                     } elseif ($submittedBarcode !== '') {
                         $rowBarcode = $submittedBarcode;
                     }
@@ -552,7 +526,7 @@ class PurchaseController extends Controller
                     $purchaseItemId = $db->lastInsertId();
 
                     $recordedItemBarcodeId = null;
-                    if ($enableItemPictureAgainstBarcode && !empty($rowUnitBarcodes)) {
+                    if (!empty($rowUnitBarcodes)) {
                         $recordedUnits = [];
                         foreach ($rowUnitBarcodes as $uRow) {
                             $uQty = isset($uRow['unit_qty']) ? (float)$uRow['unit_qty'] : ($barcodeAllowDuplicate ? 1.0 : (float)$pItem['quantity']);
@@ -567,7 +541,8 @@ class PurchaseController extends Controller
                                 $rowSellingRate > 0 ? $rowSellingRate : null,
                                 $rowMrp > 0 ? $rowMrp : null,
                                 (int)$fyId,
-                                $uQty
+                                $uQty,
+                                (int)($uRow['unit_seq'] ?? 1)
                             );
                             if ($recordedItemBarcodeId === null && $uBcId !== null) {
                                 $recordedItemBarcodeId = $uBcId;
@@ -584,7 +559,7 @@ class PurchaseController extends Controller
                                 ['bc' => (string)$rowBarcode, 'iid' => (int)$pItem['item_id'], 'cid' => (int)$companyId]
                             );
                         }
-                        if (!empty($rowUnitPictures)) {
+                        if ($enableItemPictureAgainstBarcode && !empty($rowUnitPictures)) {
                             BarcodePictureService::persistPurchaseItemPictures(
                                 $db,
                                 (int)$companyId,
@@ -608,7 +583,8 @@ class PurchaseController extends Controller
                             $rowSellingRate > 0 ? $rowSellingRate : null,
                             $rowMrp > 0 ? $rowMrp : null,
                             (int)$fyId,
-                            (float)$pItem['quantity']
+                            (float)$pItem['quantity'],
+                            1
                         );
                     }
 
@@ -883,6 +859,9 @@ class PurchaseController extends Controller
         $barcodeAutoPerRow = BarcodeService::isPurchaseAutoRowBarcodeEnabled((int)$companyId);
         $enableItemPictureAgainstBarcode = GlobalSettingsService::isItemPictureAgainstBarcodeEnabled((int)$companyId);
         $needsBarcodeSeq = ($barcodeAutoPerRow || $enableItemPictureAgainstBarcode);
+        if ($needsBarcodeSeq || GlobalSettingsService::isBarcodeEnabled((int)$companyId)) {
+            BarcodeService::ensureLineLevelBarcodeColumns();
+        }
         $bcCfg = $needsBarcodeSeq ? BarcodeService::getConfig((int)$companyId) : BarcodeService::DEFAULT_CONFIG;
         $barcodeAllowDuplicate = !empty($bcCfg['allow_duplicate']);
         $bcPreview = $needsBarcodeSeq ? BarcodeService::previewNextBarcode((int)$companyId) : ['number' => 1000, 'barcode' => '1000'];
@@ -907,6 +886,12 @@ class PurchaseController extends Controller
                 }
                 $byPi[$piId][] = $ur;
             }
+            foreach ($purchase['items'] as &$pIt) {
+                $pIt['unit_barcodes'] = $byPi[(int)$pIt['id']] ?? [];
+            }
+            unset($pIt);
+        } elseif (($barcodeAutoPerRow || GlobalSettingsService::isBarcodeEnabled((int)$companyId)) && !empty($purchase['items'])) {
+            $byPi = BarcodeService::getPurchaseBarcodesByLine(Database::getInstance(), (int)$companyId, (int)$id);
             foreach ($purchase['items'] as &$pIt) {
                 $pIt['unit_barcodes'] = $byPi[(int)$pIt['id']] ?? [];
             }
@@ -1061,9 +1046,13 @@ class PurchaseController extends Controller
         $taxInclusive = $gstEnabled && !empty($purchase['tax_inclusive']);
         $autoRowBarcode = BarcodeService::isPurchaseAutoRowBarcodeEnabled((int)$companyId);
         $enableItemPictureAgainstBarcode = GlobalSettingsService::isItemPictureAgainstBarcodeEnabled((int)$companyId);
-        $barcodeAllowDuplicate = $enableItemPictureAgainstBarcode ? !empty(BarcodeService::getConfig((int)$companyId)['allow_duplicate']) : $autoRowBarcode;
-        if ($autoRowBarcode || $enableItemPictureAgainstBarcode || GlobalSettingsService::isBarcodeEnabled((int)$companyId)) {
+        $enableBarcodeModule = GlobalSettingsService::isBarcodeEnabled((int)$companyId);
+        $barcodeAllowDuplicate = ($enableBarcodeModule || $enableItemPictureAgainstBarcode)
+            ? !empty(BarcodeService::getConfig((int)$companyId)['allow_duplicate'])
+            : false;
+        if ($autoRowBarcode || $enableItemPictureAgainstBarcode || $enableBarcodeModule) {
             BarcodeService::ensureSchemaAndPermissions();
+            BarcodeService::ensureLineLevelBarcodeColumns();
         }
         if ($enableItemPictureAgainstBarcode) {
             BarcodePictureService::ensureSchema();
@@ -1077,10 +1066,37 @@ class PurchaseController extends Controller
                 $companyId, $fyId, $purchaseFyId, $userId, $gstEnabled, $effectiveRegime, $isCompositionPurchase, $itcEligible,
                 $isReverseCharge, $inputRcmTaxAmount, $id, $purchase, $vendorId, $vendor, $supplierInvoiceNo,
                 $purchaseDate, $dueDate, $paymentMode, $notes, $isInterstate, $rawItems, $vendorStateCode,
-                $taxInclusive, $autoRowBarcode, $barcodeAllowDuplicate, $enableItemPictureAgainstBarcode, $hasPurchaseBarcodeCol,
+                $taxInclusive, $autoRowBarcode, $barcodeAllowDuplicate, $enableItemPictureAgainstBarcode, $enableBarcodeModule, $hasPurchaseBarcodeCol,
                 $useSplitSettlement, $rawSettlements, $oldPicturesById, $rawBillAdjustments, $existingPurSnapshotsById
             ) {
                 $purchaseNumber = $purchase['purchase_number'];
+
+                // Snapshot existing purchase lines & barcodes BEFORE replacing lines so we preserve
+                // existing/referenced barcodes, keep original barcodes on qty increase, and block unsafe reductions.
+                $oldPurchaseItems = $db->fetchAll(
+                    "SELECT `id`, `item_id`, `item_name`, `quantity` FROM `purchase_items` WHERE `company_id` = :cid AND `purchase_id` = :pid ORDER BY `id` ASC",
+                    ['cid' => $companyId, 'pid' => $id]
+                );
+                $oldPurchaseItemsById = [];
+                $unmatchedOldLineIdsByItem = [];
+                foreach ($oldPurchaseItems as $opi) {
+                    $oid = (int)$opi['id'];
+                    $oldPurchaseItemsById[$oid] = $opi;
+                    $unmatchedOldLineIdsByItem[(int)$opi['item_id']][] = $oid;
+                }
+                $existingBarcodesByLine = BarcodeService::getPurchaseBarcodesByLine($db, (int)$companyId, (int)$id);
+                $existingBarcodesByCode = [];
+                $existingBarcodeById = [];
+                foreach ($existingBarcodesByLine as $lineId => $bcList) {
+                    foreach ($bcList as $bcRow) {
+                        $existingBarcodeById[(int)$bcRow['id']] = $bcRow;
+                        $bcKey = strtolower(trim((string)($bcRow['barcode'] ?? '')));
+                        if ($bcKey !== '') {
+                            $existingBarcodesByCode[$bcKey] = $bcRow;
+                        }
+                    }
+                }
+                $claimedOldLineIds = [];
 
                 $allowItemDiscount = GlobalSettingsService::isPurchaseItemDiscountEnabled((int)$companyId);
                 $allowItemDiscountPct = GlobalSettingsService::isPurchaseItemDiscountPercentEnabled((int)$companyId);
@@ -1139,79 +1155,96 @@ class PurchaseController extends Controller
 
                     $submittedBarcode = trim((string)($raw['barcode'] ?? ''));
                     $isAutoRowBarcode = !empty($raw['barcode_auto']) && (string)$raw['barcode_auto'] === '1';
+                    $decodedUnits = json_decode((string)($raw['unit_barcodes_json'] ?? '[]'), true);
+                    $decodedUnits = is_array($decodedUnits) ? $decodedUnits : [];
                     $rowBarcode = null;
                     $rowUnitBarcodes = [];
                     $rowUnitPictures = [];
 
-                    if ($enableItemPictureAgainstBarcode) {
-                        $decodedUnits = json_decode((string)($raw['unit_barcodes_json'] ?? '[]'), true);
-                        $decodedUnits = is_array($decodedUnits) ? $decodedUnits : [];
-                        $decodedPics = json_decode((string)($raw['unit_pictures_json'] ?? '{}'), true);
-                        $rowUnitPictures = is_array($decodedPics) ? $decodedPics : [];
+                    // Match submitted row to its original purchase_item_id deterministically
+                    $reqOldLineId = (int)($raw['purchase_item_id'] ?? 0);
+                    $matchedOldLineId = 0;
+                    if ($reqOldLineId > 0 && isset($oldPurchaseItemsById[$reqOldLineId]) && !isset($claimedOldLineIds[$reqOldLineId]) && (int)$oldPurchaseItemsById[$reqOldLineId]['item_id'] === $itemId) {
+                        $matchedOldLineId = $reqOldLineId;
+                    } elseif ($submittedBarcode !== '' && isset($existingBarcodesByCode[strtolower($submittedBarcode)])) {
+                        $candRow = $existingBarcodesByCode[strtolower($submittedBarcode)];
+                        $candLineId = (int)($candRow['purchase_item_id'] ?? 0);
+                        if ($candLineId > 0 && !isset($claimedOldLineIds[$candLineId]) && (int)($candRow['item_id'] ?? 0) === $itemId) {
+                            $matchedOldLineId = $candLineId;
+                        }
+                    }
+                    if ($matchedOldLineId === 0 && !empty($unmatchedOldLineIdsByItem[$itemId])) {
+                        foreach ($unmatchedOldLineIdsByItem[$itemId] as $candId) {
+                            if (!isset($claimedOldLineIds[$candId])) {
+                                $matchedOldLineId = $candId;
+                                break;
+                            }
+                        }
+                    }
+                    if ($matchedOldLineId > 0) {
+                        $claimedOldLineIds[$matchedOldLineId] = true;
+                    }
+                    $oldLineRows = $matchedOldLineId > 0 ? ($existingBarcodesByLine[$matchedOldLineId] ?? []) : [];
+                    $referencedOldRows = array_values(array_filter($oldLineRows, fn($r) => !empty($r['is_referenced'])));
+                    $unreferencedOldRows = array_values(array_filter($oldLineRows, fn($r) => empty($r['is_referenced'])));
 
-                        if ($barcodeAllowDuplicate) {
-                            // Duplicate Barcodes ENABLED -> 1 unique barcode per physical unit
-                            $unitCount = max(1, min(200, (int)ceil($qty)));
-                            for ($uIdx = 0; $uIdx < $unitCount; $uIdx++) {
-                                $uEntry = isset($decodedUnits[$uIdx]) && is_array($decodedUnits[$uIdx]) ? $decodedUnits[$uIdx] : [];
-                                $prefBc = trim((string)($uEntry['barcode'] ?? ($uIdx === 0 ? $submittedBarcode : '')));
-                                if ($prefBc !== '' && isset($usedBillBarcodes[strtolower($prefBc)])) {
-                                    $prefBc = '';
-                                }
-                                $genBc = BarcodeService::claimOrGenerateRowBarcode((int)$companyId, $prefBc !== '' ? $prefBc : null, isset($id) ? (int)$id : null);
-                                $finalBc = $genBc['barcode'];
-                                while (isset($usedBillBarcodes[strtolower($finalBc)])) {
-                                    $genBc = BarcodeService::generateNextBarcode((int)$companyId);
-                                    $finalBc = $genBc['barcode'];
-                                }
-                                $usedBillBarcodes[strtolower($finalBc)] = true;
-                                $rowUnitBarcodes[] = [
-                                    'unit_seq' => $uIdx + 1,
-                                    'barcode' => $finalBc,
-                                    'unit_qty' => 1.0,
-                                ];
-                            }
-                        } else {
-                            // Duplicate Barcodes DISABLED -> ONE barcode for the entire line quantity (e.g. Qty 10 = 1 barcode)
-                            $uEntry = isset($decodedUnits[0]) && is_array($decodedUnits[0]) ? $decodedUnits[0] : [];
-                            $itemMasterBc = trim((string)($itemRecord['barcode'] ?? ''));
-                            $prefBc = trim((string)($uEntry['barcode'] ?? $submittedBarcode));
-                            if ($prefBc === '' && $itemMasterBc !== '') {
-                                $prefBc = $itemMasterBc;
-                            }
-                            if ($prefBc !== '' && strcasecmp($prefBc, $itemMasterBc) === 0) {
-                                $finalBc = $itemMasterBc;
-                            } elseif ($prefBc !== '') {
-                                $valChk = BarcodeService::validateBarcodeForItem((int)$companyId, $prefBc, $itemId);
-                                if ($valChk['valid']) {
-                                    $finalBc = $valChk['normalized'];
-                                    // Advance sequence if it matched the previewed sequence number
-                                    $genBc = BarcodeService::claimOrGenerateRowBarcode((int)$companyId, $finalBc, isset($id) ? (int)$id : null);
-                                    if (!empty($genBc['barcode']) && strcasecmp($genBc['barcode'], $finalBc) === 0) {
-                                        $finalBc = $genBc['barcode'];
-                                    }
+                    if ($enableItemPictureAgainstBarcode || $autoRowBarcode) {
+                        if ($enableItemPictureAgainstBarcode) {
+                            $decodedPics = json_decode((string)($raw['unit_pictures_json'] ?? '{}'), true);
+                            $rowUnitPictures = is_array($decodedPics) ? $decodedPics : [];
+                        }
+                        if ($barcodeAllowDuplicate && (int)ceil($qty) < count($referencedOldRows)) {
+                            throw new Exception("Cannot reduce quantity for \"{$itemName}\" to {$qty} because " . count($referencedOldRows) . " barcode(s) on this line have already been sold or referenced by another transaction.");
+                        }
+                        // Build preferred barcodes: preserve referenced barcodes first, then existing unreferenced barcodes (keeps originals on qty increase!)
+                        $preferredUnits = [];
+                        $orderedExisting = array_merge($referencedOldRows, $unreferencedOldRows);
+                        $desiredCount = $barcodeAllowDuplicate ? max(1, min(200, (int)ceil($qty))) : 1;
+                        for ($uIdx = 0; $uIdx < $desiredCount; $uIdx++) {
+                            if (isset($orderedExisting[$uIdx])) {
+                                $exRow = $orderedExisting[$uIdx];
+                                if (!empty($exRow['is_referenced'])) {
+                                    $preferredUnits[$uIdx] = ['barcode' => (string)$exRow['barcode']];
                                 } else {
-                                    $genBc = BarcodeService::generateNextBarcode((int)$companyId);
-                                    $finalBc = $genBc['barcode'];
+                                    $subBc = trim((string)($decodedUnits[$uIdx]['barcode'] ?? ($uIdx === 0 ? $submittedBarcode : '')));
+                                    $preferredUnits[$uIdx] = ['barcode' => $subBc !== '' ? $subBc : (string)$exRow['barcode']];
                                 }
-                            } else {
-                                $genBc = BarcodeService::generateNextBarcode((int)$companyId);
-                                $finalBc = $genBc['barcode'];
+                            } elseif (isset($decodedUnits[$uIdx])) {
+                                $preferredUnits[$uIdx] = $decodedUnits[$uIdx];
                             }
-                            $rowUnitBarcodes[] = [
-                                'unit_seq' => 1,
-                                'barcode' => $finalBc,
-                                'unit_qty' => (float)$qty,
-                            ];
                         }
+                        $rowUnitBarcodes = BarcodeService::allocateLineBarcodes(
+                            $db,
+                            (int)$companyId,
+                            $itemId,
+                            (string)($itemRecord['barcode'] ?? ''),
+                            $qty,
+                            $submittedBarcode,
+                            $preferredUnits,
+                            $barcodeAllowDuplicate,
+                            $usedBillBarcodes,
+                            (int)$id,
+                            null
+                        );
                         $rowBarcode = $rowUnitBarcodes[0]['barcode'] ?? $submittedBarcode;
-                    } elseif ($autoRowBarcode) {
-                        if ($isAutoRowBarcode || $submittedBarcode === '') {
-                            $genBc = BarcodeService::claimOrGenerateRowBarcode((int)$companyId, $submittedBarcode, isset($id) ? (int)$id : null);
-                            $rowBarcode = $genBc['barcode'];
-                        } else {
-                            $rowBarcode = $submittedBarcode;
-                        }
+                    } elseif ($enableBarcodeModule && ($submittedBarcode !== '' || !empty($referencedOldRows) || !empty($oldLineRows))) {
+                        $prefBc = !empty($referencedOldRows)
+                            ? (string)$referencedOldRows[0]['barcode']
+                            : ($submittedBarcode !== '' ? $submittedBarcode : (string)($oldLineRows[0]['barcode'] ?? ''));
+                        $rowUnitBarcodes = BarcodeService::allocateLineBarcodes(
+                            $db,
+                            (int)$companyId,
+                            $itemId,
+                            (string)($itemRecord['barcode'] ?? ''),
+                            $qty,
+                            $prefBc,
+                            [],
+                            false,
+                            $usedBillBarcodes,
+                            (int)$id,
+                            null
+                        );
+                        $rowBarcode = $rowUnitBarcodes[0]['barcode'] ?? $prefBc;
                     } elseif ($submittedBarcode !== '') {
                         $rowBarcode = $submittedBarcode;
                     }
@@ -1313,7 +1346,17 @@ class PurchaseController extends Controller
                 // Reconcile any Pre-Order allocations before replacing purchase line items
                 PreOrderService::reconcilePurchaseReversal($db, (int)$companyId, (int)$id, (int)$userId);
 
-                // Clear old stock movements, ledger entries, item barcodes, and purchase items
+                // Verify no removed line has already-sold / referenced barcodes
+                foreach ($oldPurchaseItemsById as $oid => $opi) {
+                    if (isset($claimedOldLineIds[$oid])) continue;
+                    foreach ($existingBarcodesByLine[$oid] ?? [] as $bcRow) {
+                        if (!empty($bcRow['is_referenced'])) {
+                            throw new Exception("Cannot remove line \"{$opi['item_name']}\" because barcode \"{$bcRow['barcode']}\" has already been sold or referenced by another transaction.");
+                        }
+                    }
+                }
+
+                // Clear old stock movements, ledger entries, and purchase items (item_barcodes are reconciled in-place!)
                 $db->execute(
                     "DELETE FROM `stock_movements` 
                      WHERE `company_id` = :comp_id AND `transaction_type` = 'purchase' AND `transaction_id` = :id",
@@ -1324,12 +1367,12 @@ class PurchaseController extends Controller
                      WHERE `company_id` = :comp_id AND `voucher_type` = 'purchase' AND `voucher_id` = :id",
                     ['comp_id' => $companyId, 'id' => $id]
                 );
-                BarcodeService::deletePurchaseItemBarcodes($db, (int)$companyId, (int)$id);
                 $db->execute(
                     "DELETE FROM `purchase_items` 
                      WHERE `company_id` = :comp_id AND `purchase_id` = :id",
                     ['comp_id' => $companyId, 'id' => $id]
                 );
+                $keptBarcodeIds = [];
 
                 // Update Purchase Header
                 $sqlPur = "UPDATE `purchases` SET 
@@ -1430,25 +1473,59 @@ class PurchaseController extends Controller
                     $purchaseItemId = $db->lastInsertId();
 
                     $recordedItemBarcodeId = null;
-                    if ($enableItemPictureAgainstBarcode && !empty($rowUnitBarcodes)) {
+                    if (!empty($rowUnitBarcodes)) {
                         $recordedUnits = [];
                         foreach ($rowUnitBarcodes as $uRow) {
                             $uQty = isset($uRow['unit_qty']) ? (float)$uRow['unit_qty'] : ($barcodeAllowDuplicate ? 1.0 : (float)$pItem['quantity']);
-                            $uBcId = BarcodeService::recordItemBarcode(
-                                $db,
-                                (int)$companyId,
-                                (int)$pItem['item_id'],
-                                (string)$uRow['barcode'],
-                                (int)$id,
-                                (int)$purchaseItemId,
-                                (float)$pItem['rate'],
-                                $rowSellingRate > 0 ? $rowSellingRate : null,
-                                $rowMrp > 0 ? $rowMrp : null,
-                                (int)$purchaseFyId,
-                                $uQty
-                            );
-                            if ($recordedItemBarcodeId === null && $uBcId !== null) {
-                                $recordedItemBarcodeId = $uBcId;
+                            $bcKey = strtolower(trim((string)$uRow['barcode']));
+                            $existingMatch = $existingBarcodesByCode[$bcKey] ?? null;
+                            if (
+                                $existingMatch &&
+                                (int)$existingMatch['item_id'] === (int)$pItem['item_id'] &&
+                                !isset($keptBarcodeIds[(int)$existingMatch['id']])
+                            ) {
+                                $uBcId = (int)$existingMatch['id'];
+                                $db->execute(
+                                    "UPDATE `item_barcodes`
+                                     SET `purchase_item_id` = :piid,
+                                         `unit_seq` = :useq,
+                                         `purchase_rate` = :prate,
+                                         `selling_rate` = :srate,
+                                         `mrp` = :mrp,
+                                         `initial_qty` = :iqty
+                                     WHERE `id` = :id AND `company_id` = :cid",
+                                    [
+                                        'piid' => (int)$purchaseItemId,
+                                        'useq' => (int)($uRow['unit_seq'] ?? 1),
+                                        'prate' => (float)$pItem['rate'],
+                                        'srate' => $rowSellingRate > 0 ? $rowSellingRate : null,
+                                        'mrp' => $rowMrp > 0 ? $rowMrp : null,
+                                        'iqty' => $uQty,
+                                        'id' => $uBcId,
+                                        'cid' => (int)$companyId,
+                                    ]
+                                );
+                            } else {
+                                $uBcId = BarcodeService::recordItemBarcode(
+                                    $db,
+                                    (int)$companyId,
+                                    (int)$pItem['item_id'],
+                                    (string)$uRow['barcode'],
+                                    (int)$id,
+                                    (int)$purchaseItemId,
+                                    (float)$pItem['rate'],
+                                    $rowSellingRate > 0 ? $rowSellingRate : null,
+                                    $rowMrp > 0 ? $rowMrp : null,
+                                    (int)$purchaseFyId,
+                                    $uQty,
+                                    (int)($uRow['unit_seq'] ?? 1)
+                                );
+                            }
+                            if ($uBcId !== null) {
+                                $keptBarcodeIds[$uBcId] = true;
+                                if ($recordedItemBarcodeId === null) {
+                                    $recordedItemBarcodeId = $uBcId;
+                                }
                             }
                             $recordedUnits[] = [
                                 'unit_seq' => (int)$uRow['unit_seq'],
@@ -1462,7 +1539,7 @@ class PurchaseController extends Controller
                                 ['bc' => (string)$rowBarcode, 'iid' => (int)$pItem['item_id'], 'cid' => (int)$companyId]
                             );
                         }
-                        if (!empty($rowUnitPictures)) {
+                        if ($enableItemPictureAgainstBarcode && !empty($rowUnitPictures)) {
                             BarcodePictureService::persistPurchaseItemPictures(
                                 $db,
                                 (int)$companyId,
@@ -1487,8 +1564,12 @@ class PurchaseController extends Controller
                             $rowSellingRate > 0 ? $rowSellingRate : null,
                             $rowMrp > 0 ? $rowMrp : null,
                             (int)$purchaseFyId,
-                            (float)$pItem['quantity']
+                            (float)$pItem['quantity'],
+                            1
                         );
+                        if ($recordedItemBarcodeId !== null) {
+                            $keptBarcodeIds[$recordedItemBarcodeId] = true;
+                        }
                     }
 
                     $movementCostBase = $isCompositionPurchase ? (float)$pItem['total_amount'] : (float)$pItem['taxable_amount'];
@@ -1520,6 +1601,22 @@ class PurchaseController extends Controller
                         "UPDATE `items` SET `purchase_rate` = :rate WHERE `id` = :item_id AND `company_id` = :comp_id AND (`purchase_rate` IS NULL OR `purchase_rate` <= 0)",
                         ['rate' => $pItem['rate'], 'item_id' => $pItem['item_id'], 'comp_id' => $companyId]
                     );
+                }
+
+                // Safely remove ONLY unreferenced old barcodes that are no longer assigned to any line on this bill
+                if (!empty($existingBarcodeById)) {
+                    foreach ($existingBarcodeById as $oldBcId => $oldBcRow) {
+                        if (isset($keptBarcodeIds[$oldBcId])) {
+                            continue;
+                        }
+                        if (!empty($oldBcRow['is_referenced'])) {
+                            throw new Exception("Cannot remove barcode \"{$oldBcRow['barcode']}\" because it has already been sold or referenced by another transaction.");
+                        }
+                        $db->execute(
+                            "DELETE FROM `item_barcodes` WHERE `id` = :id AND `company_id` = :cid",
+                            ['id' => (int)$oldBcId, 'cid' => (int)$companyId]
+                        );
+                    }
                 }
 
                 if ($allowGridSalePriceSync && !empty($gridSalePriceUpdates)) {

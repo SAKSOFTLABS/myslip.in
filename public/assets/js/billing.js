@@ -712,6 +712,12 @@ function getUsedPurchaseRowBarcodes(excludeRowId = null) {
         const val = (r.querySelector('.item-barcode-input')?.value || '').trim();
         if (val) used.add(val.toLowerCase());
     });
+    if (typeof window.getPurchaseRowAllocatedBarcodes === 'function') {
+        window.getPurchaseRowAllocatedBarcodes(excludeRowId).forEach(bc => {
+            const norm = String(bc || '').trim().toLowerCase();
+            if (norm) used.add(norm);
+        });
+    }
     return used;
 }
 
@@ -744,6 +750,12 @@ function resequenceUnsavedPurchaseRowBarcodes() {
             if (v) fixed.add(v.toLowerCase());
         }
     });
+    if (typeof window.getPurchaseRowAllocatedBarcodes === 'function') {
+        window.getPurchaseRowAllocatedBarcodes(null).forEach(bc => {
+            const norm = String(bc || '').trim().toLowerCase();
+            if (norm) fixed.add(norm);
+        });
+    }
 
     rows.forEach(r => {
         const itemId = (r.querySelector('.item-id-input')?.value || '').trim();
@@ -800,6 +812,7 @@ function addBillingRow(itemData = null, options = null) {
     row.innerHTML = `
         <td class="text-center row-index">${tbody.children.length + 1}</td>
         <td class="position-relative item-cell">
+            ${window.IS_PURCHASE === true ? `<input type="hidden" name="items[${itemRowCount}][purchase_item_id]" class="item-purchase-line-id" value="">` : ''}
             <input type="hidden" name="items[${itemRowCount}][item_id]" class="item-select item-id-input" value="">
             <input type="hidden" name="items[${itemRowCount}][item_name]" class="item-name-input" value="">
             ${showPurchaseBarcodeCol ? '' : `<input type="hidden" name="items[${itemRowCount}][barcode]" class="item-barcode-input" value="">`}
@@ -1377,6 +1390,9 @@ function populateRowWithItem(rowId, itemData) {
 
     if (itemId && row.querySelector('.item-id-input')) {
         row.querySelector('.item-id-input').value = itemId;
+    }
+    if (window.IS_PURCHASE === true && itemData.purchase_id && itemData.id && row.querySelector('.item-purchase-line-id')) {
+        row.querySelector('.item-purchase-line-id').value = itemData.id;
     }
     if (itemData.item_name) {
         if (row.querySelector('.item-name-input')) row.querySelector('.item-name-input').value = itemData.item_name;

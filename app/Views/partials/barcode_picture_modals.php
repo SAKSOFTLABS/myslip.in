@@ -276,13 +276,19 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
         }
 
         const desired = computeRowUnitCount(row);
-        // Preserve row's primary barcode input (or Item Master barcode when duplicate barcodes are disabled) as Unit #1
+        // Preserve row's primary barcode input (or Item Master barcode when duplicate barcodes are disabled
+        // AND not already claimed by another line in this Purchase Bill!) as Unit #1
         if (st.units.length === 0 && desired > 0) {
-            const existingRowBc = String(row.querySelector('.item-barcode-input')?.value || '').trim();
+            const usedOther = getAllUsedUnitBarcodes(rowId, 0);
+            const rawRowBc = String(row.querySelector('.item-barcode-input')?.value || '').trim();
+            const existingRowBc = (rawRowBc && !usedOther.has(rawRowBc.toLowerCase())) ? rawRowBc : '';
             let masterBc = '';
             if (!CFG.allowDuplicateBarcode && Array.isArray(window.AVAILABLE_ITEMS)) {
                 const cat = window.AVAILABLE_ITEMS.find(it => parseInt(it.id, 10) === itemId);
-                masterBc = String(cat?.barcode || '').trim();
+                const candMaster = String(cat?.barcode || '').trim();
+                if (candMaster && !usedOther.has(candMaster.toLowerCase())) {
+                    masterBc = candMaster;
+                }
             }
             const firstBc = existingRowBc || masterBc || allocateNextUniqueUnitBarcode(rowId, 0);
             st.units.push({ unit_seq: 1, barcode: firstBc, barcode_auto: (existingRowBc || masterBc) ? 0 : 1, picture: null });
@@ -304,10 +310,14 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
 
         st.units.forEach((u, i) => { u.unit_seq = i + 1; });
 
-        // Keep row's barcode input synced with Unit #1 for seamless display
+        // Keep row's barcode input synced with Unit #1 (including when re-allocated to avoid cross-line duplicates)
         const bcInput = row.querySelector('.item-barcode-input');
-        if (bcInput && st.units[0] && !bcInput.value.trim()) {
-            bcInput.value = st.units[0].barcode;
+        if (bcInput && st.units[0]) {
+            const curVal = bcInput.value.trim();
+            const usedOtherSync = getAllUsedUnitBarcodes(rowId, 0);
+            if (!curVal || usedOtherSync.has(curVal.toLowerCase())) {
+                bcInput.value = st.units[0].barcode;
+            }
         }
 
         updateRowPictureBadge(rowId);
@@ -917,6 +927,23 @@ $__picCloudMode = (string)($__picStorageCfg['cloud_storage_mode'] ?? 'browser_op
     window.getExpandedUnitBarcodesForRow = function (rowId) {
         const units = ensureRowUnits(rowId);
         return units.map(u => u.barcode);
+    };
+
+    /**
+     * Expose all barcodes allocated in rowUnitsState across other rows so billing.js never collides with unit #2..#N.
+     */
+    window.getPurchaseRowAllocatedBarcodes = function (excludeRowId) {
+        const list = [];
+        rowUnitsState.forEach((st, rid) => {
+            if (excludeRowId && rid === excludeRowId) return;
+            if (st && Array.isArray(st.units)) {
+                st.units.forEach(u => {
+                    const bc = String(u.barcode || '').trim();
+                    if (bc) list.push(bc);
+                });
+            }
+        });
+        return list;
     };
 
     // ==================== DOM EVENT BINDINGS ====================

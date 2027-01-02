@@ -1381,6 +1381,22 @@ document.addEventListener('DOMContentLoaded', function() {
 function openPurchaseBarcodePrint() {
     const rows = document.querySelectorAll('#billingItemsBody tr.billing-row');
     const items = [];
+    const usedPreviewBcs = new Set();
+    const seqCfg = window.BARCODE_SEQ_CONFIG || { nextNumber: 1000, usePrefix: false, prefix: '' };
+    const seqPfx = seqCfg.usePrefix ? String(seqCfg.prefix || '').trim() : '';
+    let seqCursor = Math.max(1, parseInt(seqCfg.nextNumber || 1000, 10) || 1000);
+    const nextUniquePreviewBc = () => {
+        let cand = seqPfx + String(seqCursor);
+        let guard = 0;
+        while (usedPreviewBcs.has(cand.toLowerCase()) && guard < 10000) {
+            seqCursor++;
+            cand = seqPfx + String(seqCursor);
+            guard++;
+        }
+        seqCursor++;
+        usedPreviewBcs.add(cand.toLowerCase());
+        return cand;
+    };
     rows.forEach(r => {
         const itemId = parseInt(r.querySelector('.item-id-input')?.value || '0', 10);
         if (!itemId) return;
@@ -1391,37 +1407,80 @@ function openPurchaseBarcodePrint() {
         const salePrice = gridSaleInp ? (parseFloat(gridSaleInp.value || '0') || 0) : (parseFloat(catalog.selling_rate || '0') || 0);
         const gstRate = parseFloat(r.querySelector('.item-gst-rate')?.value || catalog.gst_rate || '0') || 0;
         const rowIdNum = parseInt(r.id.replace('row_', ''), 10);
-        if (window.ENABLE_ITEM_PICTURE_AGAINST_BARCODE === true && window.BARCODE_ALLOW_DUPLICATE === true && typeof window.getExpandedUnitBarcodesForRow === 'function') {
-            const unitBcs = window.getExpandedUnitBarcodesForRow(rowIdNum) || [];
-            if (unitBcs.length > 0) {
-                unitBcs.forEach(ubc => {
-                    items.push({
-                        item_id: itemId,
-                        name: r.querySelector('.item-name-input')?.value || catalog.name || 'Item',
-                        code: catalog.code || '',
-                        barcode: ubc,
-                        quantity: 1,
-                        copies: 1,
-                        purchase_rate: rate,
-                        selling_rate: salePrice,
-                        mrp: parseFloat(catalog.mrp || '0') || 0,
-                        gst_rate: gstRate
+        const itemName = r.querySelector('.item-name-input')?.value || catalog.name || 'Item';
+        const mrpVal = parseFloat(catalog.mrp || '0') || 0;
+
+        if (window.BARCODE_ALLOW_DUPLICATE === true) {
+            if (typeof window.getExpandedUnitBarcodesForRow === 'function') {
+                const unitBcs = window.getExpandedUnitBarcodesForRow(rowIdNum) || [];
+                if (unitBcs.length > 0) {
+                    unitBcs.forEach(ubc => {
+                        usedPreviewBcs.add(String(ubc || '').toLowerCase());
+                        items.push({
+                            item_id: itemId,
+                            name: itemName,
+                            code: catalog.code || '',
+                            barcode: ubc,
+                            quantity: 1,
+                            copies: 1,
+                            purchase_rate: rate,
+                            selling_rate: salePrice,
+                            mrp: mrpVal,
+                            gst_rate: gstRate
+                        });
                     });
-                });
-                return;
+                    return;
+                }
             }
+            // Fallback expansion when picture module is disabled (still 1 unique barcode per physical unit!)
+            const unitCount = Math.max(1, Math.min(200, Math.ceil(qty)));
+            const rowBc = (r.querySelector('.item-barcode-input')?.value || '').trim();
+            const existingUnitList = (Array.isArray(window.EXISTING_ITEMS) ? window.EXISTING_ITEMS : [])
+                .find(it => parseInt(it.id || 0, 10) === parseInt(r.querySelector('.item-purchase-line-id')?.value || '0', 10))?.unit_barcodes || [];
+            for (let uIdx = 0; uIdx < unitCount; uIdx++) {
+                let ubc = '';
+                if (existingUnitList[uIdx] && existingUnitList[uIdx].barcode) {
+                    ubc = String(existingUnitList[uIdx].barcode).trim();
+                } else if (uIdx === 0 && rowBc && !usedPreviewBcs.has(rowBc.toLowerCase())) {
+                    ubc = rowBc;
+                }
+                if (!ubc || usedPreviewBcs.has(ubc.toLowerCase())) {
+                    ubc = nextUniquePreviewBc();
+                } else {
+                    usedPreviewBcs.add(ubc.toLowerCase());
+                }
+                items.push({
+                    item_id: itemId,
+                    name: itemName,
+                    code: catalog.code || '',
+                    barcode: ubc,
+                    quantity: 1,
+                    copies: 1,
+                    purchase_rate: rate,
+                    selling_rate: salePrice,
+                    mrp: mrpVal,
+                    gst_rate: gstRate
+                });
+            }
+            return;
         }
-        const barcode = (r.querySelector('.item-barcode-input')?.value || catalog.barcode || '').trim();
+
+        let barcode = (r.querySelector('.item-barcode-input')?.value || catalog.barcode || '').trim();
+        if (!barcode || usedPreviewBcs.has(barcode.toLowerCase())) {
+            barcode = nextUniquePreviewBc();
+        } else {
+            usedPreviewBcs.add(barcode.toLowerCase());
+        }
         items.push({
             item_id: itemId,
-            name: r.querySelector('.item-name-input')?.value || catalog.name || 'Item',
+            name: itemName,
             code: catalog.code || '',
             barcode,
             quantity: qty,
             copies: Math.max(1, Math.round(qty)),
             purchase_rate: rate,
             selling_rate: salePrice,
-            mrp: parseFloat(catalog.mrp || '0') || 0,
+            mrp: mrpVal,
             gst_rate: gstRate
         });
     });

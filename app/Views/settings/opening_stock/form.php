@@ -4,7 +4,21 @@ $companyId = \App\Core\Session::getCompanyId() ?? 0;
 $availableUnits = $units ?? (new \App\Models\Unit())->getAvailableUnits($companyId);
 $availableGroups = $groups ?? (new \App\Models\ItemGroup())->all([], 'name ASC');
 $existingItemsJson = !empty($entry['items']) ? json_encode($entry['items']) : '[]';
-$enableBarcode = \App\Services\GlobalSettingsService::isBarcodeEnabled((int)$companyId);
+$enableBarcode = isset($enableBarcode) ? (bool)$enableBarcode : \App\Services\GlobalSettingsService::isBarcodeEnabled((int)$companyId);
+$barcodeAllowDuplicate = isset($barcodeAllowDuplicate)
+    ? (bool)$barcodeAllowDuplicate
+    : ($enableBarcode ? !empty(\App\Services\BarcodeService::getConfig((int)$companyId)['allow_duplicate']) : false);
+if ($enableBarcode && (!isset($barcodeNextNumber) || !isset($barcodePrefix))) {
+    $_osBcCfg = \App\Services\BarcodeService::getConfig((int)$companyId);
+    $_osBcPrev = \App\Services\BarcodeService::previewNextBarcode((int)$companyId);
+    $barcodeNextNumber = (int)($_osBcPrev['next_number'] ?? $_osBcCfg['next_number'] ?? 1000);
+    $barcodeUsePrefix = !empty($_osBcCfg['use_prefix']);
+    $barcodePrefix = (string)($_osBcCfg['prefix'] ?? '');
+} else {
+    $barcodeNextNumber = (int)($barcodeNextNumber ?? 1000);
+    $barcodeUsePrefix = !empty($barcodeUsePrefix);
+    $barcodePrefix = (string)($barcodePrefix ?? '');
+}
 $canPrintBarcode = $enableBarcode && can('barcode.print');
 ?>
 
@@ -92,7 +106,10 @@ $canPrintBarcode = $enableBarcode && can('barcode.print');
                     <thead class="table-light">
                         <tr class="align-middle">
                             <th style="width: 45px;" class="text-center">#</th>
-                            <th style="min-width: 260px;">Item Description</th>
+                            <th style="min-width: 240px;">Item Description</th>
+                            <?php if ($enableBarcode): ?>
+                            <th style="width: 170px;" class="text-center text-primary">Barcode</th>
+                            <?php endif; ?>
                             <th style="width: 140px;" class="text-center bg-info-subtle text-info-emphasis">Current Stock</th>
                             <th style="width: 150px;" class="text-center text-primary">Opening Stock (+ Qty)</th>
                             <th style="width: 120px;" class="text-center">Unit</th>
@@ -252,8 +269,154 @@ $canPrintBarcode = $enableBarcode && can('barcode.print');
 // Catalog items loaded from backend
 let catalogItems = <?= json_encode($items ?? []) ?>;
 const existingEntryItems = <?= $existingItemsJson ?>;
+const OS_ENABLE_BARCODE = <?= $enableBarcode ? 'true' : 'false' ?>;
+const OS_BARCODE_ALLOW_DUPLICATE = <?= $barcodeAllowDuplicate ? 'true' : 'false' ?>;
+window.OS_BARCODE_SEQ_CONFIG = {
+    nextNumber: <?= (int)$barcodeNextNumber ?>,
+    usePrefix: <?= $barcodeUsePrefix ? 'true' : 'false' ?>,
+    prefix: <?= json_encode($barcodePrefix) ?>
+};
 let rowIndexCounter = 0;
 const openingStockHighlightedIdx = {};
+const osRowUnitsState = new Map();
+
+function osFormatSeqBarcode(num) {
+    const cfg = window.OS_BARCODE_SEQ_CONFIG || { nextNumber: 1000, usePrefix: false, prefix: '' };
+    const pfx = cfg.usePrefix ? String(cfg.prefix || '').trim() : '';
+    return pfx + String(Math.max(1, parseInt(num, 10) || 1));
+}
+
+function osGetAllUsedBarcodes(excludeRowIdx, excludeUnitIdx) {
+    const used = new Set();
+    document.querySelectorAll('#openingStockItemsBody tr').forEach(r => {
+        const rid = parseInt(String(r.id || '').replace('stockRow_', ''), 10);
+        const list = osRowUnitsState.get(rid);
+        if (Array.isArray(list) && list.length > 0) {
+            list.forEach((u, idx) => {
+                if (rid === excludeRowIdx && idx === excludeUnitIdx) return;
+                const bc = String(u.barcode || '').trim().toLowerCase();
+                if (bc) used.add(bc);
+            });
+        } else if (rid !== excludeRowIdx) {
+            const bc = String(r.querySelector('.row-barcode-input')?.value || '').trim().toLowerCase();
+            if (bc) used.add(bc);
+        }
+    });
+    return used;
+}
+
+function osAllocateNextUniqueBarcode(excludeRowIdx, excludeUnitIdx) {
+    const cfg = window.OS_BARCODE_SEQ_CONFIG || { nextNumber: 1000, usePrefix: false, prefix: '' };
+    let num = Math.max(1, parseInt(cfg.nextNumber || 1000, 10) || 1000);
+    const used = osGetAllUsedBarcodes(excludeRowIdx, excludeUnitIdx);
+    let cand = osFormatSeqBarcode(num);
+    let guard = 0;
+    while (used.has(cand.toLowerCase()) && guard < 10000) {
+        num++;
+        cand = osFormatSeqBarcode(num);
+        guard++;
+    }
+    cfg.nextNumber = num + 1;
+    window.OS_BARCODE_SEQ_CONFIG = cfg;
+    return cand;
+}
+
+function osEnsureRowBarcodes(rowIndex, preloadedUnits) {
+    if (!OS_ENABLE_BARCODE) return [];
+    const row = document.getElementById('stockRow_' + rowIndex);
+    if (!row) return [];
+    const itemId = parseInt(row.querySelector('.row-item-id')?.value || '0', 10);
+    if (!itemId) {
+        osRowUnitsState.delete(rowIndex);
+        const badge = row.querySelector('.row-bc-count-badge');
+        if (badge) badge.classList.add('d-none');
+        return [];
+    }
+
+    let units = osRowUnitsState.get(rowIndex);
+    if (!Array.isArray(units)) {
+        units = [];
+    }
+    if (Array.isArray(preloadedUnits) && preloadedUnits.length > 0 && units.length === 0) {
+        preloadedUnits.forEach((pu, idx) => {
+            const bc = String(pu.barcode || '').trim();
+            units.push({
+                unit_seq: idx + 1,
+                barcode: bc || osAllocateNextUniqueBarcode(rowIndex, idx),
+                is_saved: true
+            });
+        });
+    }
+
+    const rawQty = parseFloat(row.querySelector('.row-add-qty')?.value || '0') || 0;
+    const desired = OS_BARCODE_ALLOW_DUPLICATE
+        ? (rawQty > 0 ? Math.max(1, Math.min(200, Math.ceil(rawQty))) : 0)
+        : (rawQty > 0 ? 1 : 0);
+
+    if (units.length === 0 && desired > 0) {
+        const usedOther = osGetAllUsedBarcodes(rowIndex, 0);
+        const rawBc = String(row.querySelector('.row-barcode-input')?.value || '').trim();
+        let firstBc = (rawBc && !usedOther.has(rawBc.toLowerCase())) ? rawBc : '';
+        if (!firstBc && !OS_BARCODE_ALLOW_DUPLICATE) {
+            const cat = catalogItems.find(it => parseInt(it.id, 10) === itemId);
+            const masterBc = String(cat?.barcode || '').trim();
+            if (masterBc && !usedOther.has(masterBc.toLowerCase())) {
+                firstBc = masterBc;
+            }
+        }
+        if (!firstBc) {
+            firstBc = osAllocateNextUniqueBarcode(rowIndex, 0);
+        }
+        units.push({ unit_seq: 1, barcode: firstBc, is_saved: false });
+    }
+
+    while (units.length < desired) {
+        const nextIdx = units.length;
+        units.push({
+            unit_seq: nextIdx + 1,
+            barcode: osAllocateNextUniqueBarcode(rowIndex, nextIdx),
+            is_saved: false
+        });
+    }
+    if (units.length > desired) {
+        units = units.slice(0, desired);
+    }
+    units.forEach((u, i) => { u.unit_seq = i + 1; });
+    osRowUnitsState.set(rowIndex, units);
+
+    const bcInp = row.querySelector('.row-barcode-input');
+    if (bcInp && units[0]) {
+        bcInp.value = units[0].barcode;
+    }
+    const jsonInp = row.querySelector('.row-unit-barcodes-json');
+    if (jsonInp) {
+        jsonInp.value = JSON.stringify(units.map(u => ({ unit_seq: u.unit_seq, barcode: u.barcode })));
+    }
+    const badge = row.querySelector('.row-bc-count-badge');
+    if (badge) {
+        if (OS_BARCODE_ALLOW_DUPLICATE && units.length > 1) {
+            badge.textContent = `${units.length} unique (${units[0].barcode} … ${units[units.length - 1].barcode})`;
+            badge.classList.remove('d-none');
+        } else if (units.length === 1) {
+            badge.textContent = OS_BARCODE_ALLOW_DUPLICATE ? '1 unique' : '1 batch barcode';
+            badge.classList.remove('d-none');
+        } else {
+            badge.classList.add('d-none');
+        }
+    }
+    return units;
+}
+
+function onOpeningStockBarcodeManualInput(inputEl, rowIndex) {
+    const val = String(inputEl?.value || '').trim();
+    const units = osRowUnitsState.get(rowIndex);
+    if (Array.isArray(units) && units.length > 0 && val) {
+        units[0].barcode = val;
+        const row = document.getElementById('stockRow_' + rowIndex);
+        const jsonInp = row ? row.querySelector('.row-unit-barcodes-json') : null;
+        if (jsonInp) jsonInp.value = JSON.stringify(units.map(u => ({ unit_seq: u.unit_seq, barcode: u.barcode })));
+    }
+}
 
 document.addEventListener('DOMContentLoaded', function() {
     if (existingEntryItems && existingEntryItems.length > 0) {
@@ -264,10 +427,12 @@ document.addEventListener('DOMContentLoaded', function() {
             const rate = parseFloat(item.rate || 0);
 
             addOpeningStockRow({
+                openingStockItemId: item.id || '',
                 itemId: item.item_id,
                 name: item.item_name || 'Selected Item',
                 code: item.item_code || '',
-                barcode: item.item_barcode || '',
+                barcode: item.barcode || item.item_barcode || '',
+                unitBarcodes: Array.isArray(item.unit_barcodes) ? item.unit_barcodes : null,
                 currentStock: prevStock,
                 addQty: qty,
                 unit: item.unit_name || 'PCS',
@@ -434,10 +599,11 @@ function addOpeningStockRow(presetData = null) {
     tr.id = rowId;
     tr.className = 'align-middle';
 
+    const osItemId = presetData ? (presetData.openingStockItemId || '') : '';
     const itemId = presetData ? presetData.itemId : '';
     const itemName = presetData ? presetData.name : '';
     const itemCode = presetData ? presetData.code : '';
-    const itemBarcode = presetData ? presetData.barcode : '';
+    const itemBarcode = presetData ? (presetData.barcode || '') : '';
     const currentStock = presetData ? parseFloat(presetData.currentStock || 0) : 0.000;
     const addQty = presetData ? parseFloat(presetData.addQty || 0) : '';
     const unit = presetData ? presetData.unit : 'PCS';
@@ -450,7 +616,9 @@ function addOpeningStockRow(presetData = null) {
         
         <td>
             <div class="position-relative">
+                <input type="hidden" name="items[${rowIndexCounter}][opening_stock_item_id]" class="row-os-item-id" value="${osItemId}">
                 <input type="hidden" name="items[${rowIndexCounter}][item_id]" class="row-item-id" value="${itemId}">
+                ${OS_ENABLE_BARCODE ? `<input type="hidden" name="items[${rowIndexCounter}][unit_barcodes_json]" class="row-unit-barcodes-json" value="[]">` : ''}
                 <div class="input-group input-group-sm">
                     <input type="text" 
                            class="form-control row-item-name" 
@@ -466,6 +634,18 @@ function addOpeningStockRow(presetData = null) {
             </div>
             ${itemCode ? `<div class="small text-muted mt-1 font-monospace">Code: ${itemCode}</div>` : ''}
         </td>
+
+        ${OS_ENABLE_BARCODE ? `
+        <td class="text-center">
+            <input type="text"
+                   name="items[${rowIndexCounter}][barcode]"
+                   class="form-control form-control-sm text-center font-monospace fw-semibold text-primary row-barcode-input"
+                   value="${escapeHtml(itemBarcode)}"
+                   placeholder="Auto"
+                   data-enter-skip="true"
+                   oninput="onOpeningStockBarcodeManualInput(this, ${rowIndexCounter})">
+            <div class="small text-muted row-bc-count-badge d-none" style="font-size:0.68rem;"></div>
+        </td>` : ''}
 
         <!-- Current Stock (Read Only) -->
         <td class="text-center bg-info-subtle">
@@ -528,6 +708,9 @@ function addOpeningStockRow(presetData = null) {
     `;
 
     tbody.appendChild(tr);
+    if (OS_ENABLE_BARCODE && itemId) {
+        osEnsureRowBarcodes(rowIndexCounter, (presetData && Array.isArray(presetData.unitBarcodes)) ? presetData.unitBarcodes : null);
+    }
     recalcAllTotals();
 
     // Auto focus on name input if it's a freshly added blank row
@@ -539,6 +722,8 @@ function addOpeningStockRow(presetData = null) {
 function removeStockRow(rowId) {
     const row = document.getElementById(rowId);
     if (row) {
+        const ridNum = parseInt(String(rowId).replace('stockRow_', ''), 10);
+        if (!isNaN(ridNum)) osRowUnitsState.delete(ridNum);
         row.remove();
         renumberRows();
         recalcAllTotals();
@@ -769,6 +954,12 @@ function selectRowItem(rowIndex, itemId) {
     dropdown.classList.remove('show');
     dropdown.innerHTML = '';
 
+    // Reset previous row barcode state before allocating fresh unique barcode(s) for this line
+    if (OS_ENABLE_BARCODE) {
+        osRowUnitsState.delete(rowIndex);
+        const bcInp = row.querySelector('.row-barcode-input');
+        if (bcInp) bcInp.value = '';
+    }
     recalcRow(rowIndex);
     qtyInput.focus();
     qtyInput.select();
@@ -777,8 +968,19 @@ function selectRowItem(rowIndex, itemId) {
 function clearRowItem(rowIndex) {
     const row = document.getElementById('dropdown_' + rowIndex).closest('tr');
     row.querySelector('.row-item-id').value = '';
+    const osIdEl = row.querySelector('.row-os-item-id');
+    if (osIdEl) osIdEl.value = '';
     const nameInput = row.querySelector('.row-item-name');
     nameInput.value = '';
+    if (OS_ENABLE_BARCODE) {
+        osRowUnitsState.delete(rowIndex);
+        const bcInp = row.querySelector('.row-barcode-input');
+        if (bcInp) bcInp.value = '';
+        const jsonInp = row.querySelector('.row-unit-barcodes-json');
+        if (jsonInp) jsonInp.value = '[]';
+        const badge = row.querySelector('.row-bc-count-badge');
+        if (badge) badge.classList.add('d-none');
+    }
     row.querySelector('.row-current-stock').value = '0.000';
     row.querySelector('.row-add-qty').value = '';
     row.querySelector('.row-new-stock').value = '0.000';
@@ -801,6 +1003,10 @@ function recalcRow(rowIndex) {
 
     row.querySelector('.row-new-stock').value = newStock.toFixed(3);
     row.querySelector('.row-line-total').value = lineTotal.toFixed(2);
+
+    if (OS_ENABLE_BARCODE) {
+        osEnsureRowBarcodes(rowIndex);
+    }
 
     recalcAllTotals();
 }
@@ -843,9 +1049,11 @@ function handleBarcodeScan(barcode) {
 
     const item = catalogItems.find(i => (i.barcode || '').toLowerCase() === barcode.toLowerCase());
     if (item) {
-        // Check if item already exists in table
+        // When unique unit-level barcodes are enabled, always add a fresh line instead of merging
         const tbody = document.getElementById('openingStockItemsBody');
-        const existingRow = Array.from(tbody.querySelectorAll('tr')).find(r => r.querySelector('.row-item-id').value == item.id);
+        const existingRow = (!OS_BARCODE_ALLOW_DUPLICATE && tbody)
+            ? Array.from(tbody.querySelectorAll('tr')).find(r => r.querySelector('.row-item-id').value == item.id)
+            : null;
 
         if (existingRow) {
             const qtyInput = existingRow.querySelector('.row-add-qty');
@@ -857,7 +1065,7 @@ function handleBarcodeScan(barcode) {
                 itemId: item.id,
                 name: item.name,
                 code: item.code,
-                barcode: item.barcode,
+                barcode: OS_BARCODE_ALLOW_DUPLICATE ? '' : item.barcode,
                 currentStock: parseFloat(item.current_stock || 0),
                 addQty: 1,
                 unit: item.unit_name || 'PCS',
@@ -901,7 +1109,13 @@ function submitOpeningStockForm() {
     rows.forEach(r => {
         const itemId = r.querySelector('.row-item-id').value;
         const qty = parseFloat(r.querySelector('.row-add-qty').value) || 0;
-        if (itemId && qty > 0) validCount++;
+        if (itemId && qty > 0) {
+            validCount++;
+            if (OS_ENABLE_BARCODE) {
+                const ridNum = parseInt(String(r.id || '').replace('stockRow_', ''), 10);
+                if (!isNaN(ridNum)) osEnsureRowBarcodes(ridNum);
+            }
+        }
     });
 
     if (validCount === 0) {
@@ -939,20 +1153,44 @@ function openOpeningStockBarcodePrint() {
     rows.forEach(r => {
         const itemId = parseInt(r.querySelector('.row-item-id')?.value || '0', 10);
         if (!itemId) return;
+        const ridNum = parseInt(String(r.id || '').replace('stockRow_', ''), 10);
         const catalog = (typeof catalogItems !== 'undefined' ? catalogItems : []).find(i => parseInt(i.id, 10) === itemId) || {};
         const qty = parseFloat(r.querySelector('.row-add-qty')?.value || '1') || 1;
         const rate = parseFloat(r.querySelector('.row-rate')?.value || catalog.purchase_rate || '0') || 0;
+        const itemName = catalog.name || r.querySelector('.row-item-name')?.value || 'Item';
+        const mrpVal = parseFloat(catalog.mrp || '0') || 0;
+        const salePrice = parseFloat(catalog.selling_rate || '0') || 0;
+        const gstRate = parseFloat(catalog.gst_rate || '0') || 0;
+
+        const units = (!isNaN(ridNum) && OS_ENABLE_BARCODE) ? osEnsureRowBarcodes(ridNum) : [];
+        if (OS_BARCODE_ALLOW_DUPLICATE && units.length > 0) {
+            units.forEach(u => {
+                items.push({
+                    item_id: itemId,
+                    name: itemName,
+                    code: catalog.code || '',
+                    barcode: u.barcode,
+                    quantity: 1,
+                    copies: 1,
+                    purchase_rate: rate,
+                    selling_rate: salePrice,
+                    mrp: mrpVal,
+                    gst_rate: gstRate
+                });
+            });
+            return;
+        }
         items.push({
             item_id: itemId,
-            name: catalog.name || r.querySelector('.row-item-search')?.value || 'Item',
+            name: itemName,
             code: catalog.code || '',
-            barcode: (catalog.barcode || '').trim(),
+            barcode: (units[0]?.barcode || r.querySelector('.row-barcode-input')?.value || catalog.barcode || '').trim(),
             quantity: qty,
             copies: Math.max(1, Math.round(qty)),
             purchase_rate: rate,
-            selling_rate: parseFloat(catalog.selling_rate || '0') || 0,
-            mrp: parseFloat(catalog.mrp || '0') || 0,
-            gst_rate: parseFloat(catalog.gst_rate || '0') || 0
+            selling_rate: salePrice,
+            mrp: mrpVal,
+            gst_rate: gstRate
         });
     });
     if (!items.length) {

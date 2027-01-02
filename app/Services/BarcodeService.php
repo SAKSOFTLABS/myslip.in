@@ -297,7 +297,7 @@ class BarcodeService
     /**
      * Check whether a candidate barcode is already used in `items` or `item_barcodes` for this company.
      */
-    public static function isSequenceBarcodeTaken(Database $db, int $companyId, string $candidate, ?int $excludePurchaseId = null): bool
+    public static function isSequenceBarcodeTaken(Database $db, int $companyId, string $candidate, ?int $excludePurchaseId = null, ?int $excludeOpeningEntryId = null): bool
     {
         $bc = trim($candidate);
         if ($companyId <= 0 || $bc === '') {
@@ -316,6 +316,10 @@ class BarcodeService
             if ($excludePurchaseId !== null && $excludePurchaseId > 0) {
                 $sql .= " AND (`purchase_id` IS NULL OR `purchase_id` != :ex_pid)";
                 $params['ex_pid'] = $excludePurchaseId;
+            }
+            if ($excludeOpeningEntryId !== null && $excludeOpeningEntryId > 0) {
+                $sql .= " AND (`opening_stock_entry_id` IS NULL OR `opening_stock_entry_id` != :ex_oid)";
+                $params['ex_oid'] = $excludeOpeningEntryId;
             }
             $sql .= " LIMIT 1";
             $inBatches = $db->fetchOne($sql, $params);
@@ -587,7 +591,8 @@ class BarcodeService
     public static function claimOrGenerateRowBarcode(
         int $companyId,
         ?string $preferredBarcode = null,
-        ?int $excludePurchaseId = null
+        ?int $excludePurchaseId = null,
+        ?int $excludeOpeningEntryId = null
     ): array {
         if ($companyId <= 0) {
             throw new \RuntimeException('Active company is required to generate a barcode.');
@@ -611,7 +616,7 @@ class BarcodeService
         $normalized = $check['normalized'];
 
         $db = Database::getInstance();
-        $runTx = function (Database $db) use ($companyId, $cfg, $prefix, $symbology, $normalized, $excludePurchaseId): array {
+        $runTx = function (Database $db) use ($companyId, $cfg, $prefix, $symbology, $normalized, $excludePurchaseId, $excludeOpeningEntryId): array {
             $seqRow = $db->fetchOne(
                 "SELECT `id`, `next_number` FROM `barcode_sequences` WHERE `company_id` = :cid FOR UPDATE",
                 ['cid' => $companyId]
@@ -619,7 +624,7 @@ class BarcodeService
             $currentNext = $seqRow ? max(1, (int)$seqRow['next_number']) : max(1, (int)$cfg['starting_number']);
 
             // If another user/bill already claimed this barcode, allocate a fresh unused sequential barcode
-            if (self::isSequenceBarcodeTaken($db, $companyId, $normalized, $excludePurchaseId)) {
+            if (self::isSequenceBarcodeTaken($db, $companyId, $normalized, $excludePurchaseId, $excludeOpeningEntryId)) {
                 return self::generateNextBarcode($companyId);
             }
 
@@ -1405,7 +1410,8 @@ class BarcodeService
     }
 
     /**
-     * Record a per-row purchase barcode mapping in `item_barcodes` so scanning it in Sales resolves the item & batch pricing.
+     * Record a per-row purchase or opening stock barcode mapping in `item_barcodes`
+     * so scanning it in Sales / POS resolves the item, line & batch pricing.
      * Returns the inserted `item_barcodes.id` (or null if skipped/unavailable).
      */
     public static function recordItemBarcode(
@@ -1419,7 +1425,10 @@ class BarcodeService
         ?float $sellingRate = null,
         ?float $mrp = null,
         ?int $financialYearId = null,
-        ?float $initialQty = null
+        ?float $initialQty = null,
+        ?int $unitSeq = null,
+        ?int $openingStockEntryId = null,
+        ?int $openingStockItemId = null
     ): ?int {
         $bc = trim($barcode);
         if ($companyId <= 0 || $itemId <= 0 || $bc === '') {
@@ -1427,8 +1436,8 @@ class BarcodeService
         }
         try {
             $db->execute(
-                "INSERT INTO `item_barcodes` (`company_id`, `financial_year_id`, `item_id`, `barcode`, `purchase_id`, `purchase_item_id`, `purchase_rate`, `selling_rate`, `mrp`, `initial_qty`, `created_at`)
-                 VALUES (:cid, :fy_id, :iid, :bc, :pid, :piid, :prate, :srate, :mrp, :iqty, NOW())",
+                "INSERT INTO `item_barcodes` (`company_id`, `financial_year_id`, `item_id`, `barcode`, `purchase_id`, `purchase_item_id`, `opening_stock_entry_id`, `opening_stock_item_id`, `unit_seq`, `purchase_rate`, `selling_rate`, `mrp`, `initial_qty`, `created_at`)
+                 VALUES (:cid, :fy_id, :iid, :bc, :pid, :piid, :oeid, :oiid, :useq, :prate, :srate, :mrp, :iqty, NOW())",
                 [
                     'cid' => $companyId,
                     'fy_id' => $financialYearId,
@@ -1436,6 +1445,9 @@ class BarcodeService
                     'bc' => $bc,
                     'pid' => $purchaseId,
                     'piid' => $purchaseItemId,
+                    'oeid' => $openingStockEntryId,
+                    'oiid' => $openingStockItemId,
+                    'useq' => $unitSeq,
                     'prate' => $purchaseRate,
                     'srate' => $sellingRate,
                     'mrp' => $mrp,
@@ -1444,13 +1456,14 @@ class BarcodeService
             );
             return (int)$db->lastInsertId();
         } catch (\Throwable $e) {
-            // Backward-compatible fallback if FY columns not yet added
+            // Backward-compatible fallback if line-level opening columns not yet migrated
             try {
                 $db->execute(
-                    "INSERT INTO `item_barcodes` (`company_id`, `item_id`, `barcode`, `purchase_id`, `purchase_item_id`, `purchase_rate`, `selling_rate`, `mrp`, `created_at`)
-                     VALUES (:cid, :iid, :bc, :pid, :piid, :prate, :srate, :mrp, NOW())",
+                    "INSERT INTO `item_barcodes` (`company_id`, `financial_year_id`, `item_id`, `barcode`, `purchase_id`, `purchase_item_id`, `purchase_rate`, `selling_rate`, `mrp`, `initial_qty`, `created_at`)
+                     VALUES (:cid, :fy_id, :iid, :bc, :pid, :piid, :prate, :srate, :mrp, :iqty, NOW())",
                     [
                         'cid' => $companyId,
+                        'fy_id' => $financialYearId,
                         'iid' => $itemId,
                         'bc' => $bc,
                         'pid' => $purchaseId,
@@ -1458,6 +1471,7 @@ class BarcodeService
                         'prate' => $purchaseRate,
                         'srate' => $sellingRate,
                         'mrp' => $mrp,
+                        'iqty' => $initialQty,
                     ]
                 );
                 return (int)$db->lastInsertId();
@@ -1466,6 +1480,230 @@ class BarcodeService
                 return null;
             }
         }
+    }
+
+    private static ?bool $lineLevelColumnsChecked = null;
+
+    /**
+     * Idempotently ensure line-level barcode columns exist on `item_barcodes` and `opening_stock_entry_items`.
+     * Never runs DDL inside an active transaction.
+     */
+    public static function ensureLineLevelBarcodeColumns(): void
+    {
+        if (self::$lineLevelColumnsChecked === true) {
+            return;
+        }
+        try {
+            $db = Database::getInstance();
+            if ($db->getConnection()->inTransaction()) {
+                return;
+            }
+            if (!empty($db->fetchAll("SHOW TABLES LIKE 'item_barcodes'"))) {
+                $existingCols = array_column($db->fetchAll("SHOW COLUMNS FROM `item_barcodes`"), 'Field');
+                if (!in_array('opening_stock_entry_id', $existingCols, true)) {
+                    $db->execute("ALTER TABLE `item_barcodes` ADD COLUMN `opening_stock_entry_id` INT UNSIGNED NULL DEFAULT NULL AFTER `purchase_item_id`");
+                }
+                if (!in_array('opening_stock_item_id', $existingCols, true)) {
+                    $db->execute("ALTER TABLE `item_barcodes` ADD COLUMN `opening_stock_item_id` INT UNSIGNED NULL DEFAULT NULL AFTER `opening_stock_entry_id`");
+                }
+                if (!in_array('unit_seq', $existingCols, true)) {
+                    $db->execute("ALTER TABLE `item_barcodes` ADD COLUMN `unit_seq` INT UNSIGNED NULL DEFAULT NULL AFTER `opening_stock_item_id`");
+                }
+                $idxRows = $db->fetchAll("SHOW INDEX FROM `item_barcodes` WHERE Key_name = 'idx_ib_opening'");
+                if (empty($idxRows)) {
+                    $db->execute("ALTER TABLE `item_barcodes` ADD KEY `idx_ib_opening` (`company_id`, `opening_stock_entry_id`, `opening_stock_item_id`)");
+                }
+            }
+            if (!empty($db->fetchAll("SHOW TABLES LIKE 'opening_stock_entry_items'"))) {
+                $osCols = array_column($db->fetchAll("SHOW COLUMNS FROM `opening_stock_entry_items`"), 'Field');
+                if (!in_array('barcode', $osCols, true)) {
+                    $db->execute("ALTER TABLE `opening_stock_entry_items` ADD COLUMN `barcode` VARCHAR(100) NULL DEFAULT NULL AFTER `item_id`");
+                }
+            }
+            self::$lineLevelColumnsChecked = true;
+        } catch (\Throwable $e) {
+            error_log('BarcodeService::ensureLineLevelBarcodeColumns warning: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Unified line-level barcode allocator for BOTH Purchase Entry and Opening Stock Entry.
+     *
+     * Guarantees:
+     *  - Never reuses a barcode across two separate lines in the same voucher (even when both lines share the same Item ID).
+     *  - When `$allowDuplicate === true`: allocates `ceil($qty)` distinct unique unit-level barcodes (unit_seq 1..N, unit_qty = 1.0).
+     *  - When `$allowDuplicate === false`: allocates 1 unique batch barcode for the line (unit_seq = 1, unit_qty = $qty),
+     *    never colliding with any other line in `$usedVoucherBarcodes` or another item.
+     *
+     * @param array<string, bool> $usedVoucherBarcodes Passed by reference across all lines in the voucher
+     * @return array<int, array{unit_seq:int, barcode:string, unit_qty:float}>
+     */
+    public static function allocateLineBarcodes(
+        Database $db,
+        int $companyId,
+        int $itemId,
+        string $itemMasterBarcode,
+        float $qty,
+        string $submittedBarcode,
+        array $decodedUnitBarcodes,
+        bool $allowDuplicate,
+        array &$usedVoucherBarcodes,
+        ?int $excludePurchaseId = null,
+        ?int $excludeOpeningEntryId = null
+    ): array {
+        $result = [];
+        $itemMasterBc = trim($itemMasterBarcode);
+
+        if ($allowDuplicate) {
+            $unitCount = max(1, min(200, (int)ceil($qty)));
+            for ($uIdx = 0; $uIdx < $unitCount; $uIdx++) {
+                $uEntry = isset($decodedUnitBarcodes[$uIdx]) && is_array($decodedUnitBarcodes[$uIdx]) ? $decodedUnitBarcodes[$uIdx] : [];
+                $prefBc = trim((string)($uEntry['barcode'] ?? ($uIdx === 0 ? $submittedBarcode : '')));
+                if ($prefBc !== '' && isset($usedVoucherBarcodes[strtolower($prefBc)])) {
+                    $prefBc = '';
+                }
+                $genBc = self::claimOrGenerateRowBarcode(
+                    $companyId,
+                    $prefBc !== '' ? $prefBc : null,
+                    $excludePurchaseId,
+                    $excludeOpeningEntryId
+                );
+                $finalBc = (string)$genBc['barcode'];
+                while (isset($usedVoucherBarcodes[strtolower($finalBc)])) {
+                    $genBc = self::generateNextBarcode($companyId);
+                    $finalBc = (string)$genBc['barcode'];
+                }
+                $usedVoucherBarcodes[strtolower($finalBc)] = true;
+                $result[] = [
+                    'unit_seq' => $uIdx + 1,
+                    'barcode' => $finalBc,
+                    'unit_qty' => 1.0,
+                ];
+            }
+            return $result;
+        }
+
+        // Batch-level mode (1 barcode per line), STILL strictly unique across separate lines in the same voucher!
+        $uEntry = isset($decodedUnitBarcodes[0]) && is_array($decodedUnitBarcodes[0]) ? $decodedUnitBarcodes[0] : [];
+        $prefBc = trim((string)($uEntry['barcode'] ?? $submittedBarcode));
+        if ($prefBc === '' && $itemMasterBc !== '' && !isset($usedVoucherBarcodes[strtolower($itemMasterBc)])) {
+            $prefBc = $itemMasterBc;
+        }
+
+        $finalBc = '';
+        if ($prefBc !== '' && !isset($usedVoucherBarcodes[strtolower($prefBc)])) {
+            if ($itemMasterBc !== '' && strcasecmp($prefBc, $itemMasterBc) === 0) {
+                $finalBc = $itemMasterBc;
+            } else {
+                $valChk = self::validateBarcodeForItem($companyId, $prefBc, $itemId);
+                if (!empty($valChk['valid'])) {
+                    $norm = (string)$valChk['normalized'];
+                    $genBc = self::claimOrGenerateRowBarcode($companyId, $norm, $excludePurchaseId, $excludeOpeningEntryId);
+                    $finalBc = (string)($genBc['barcode'] ?? $norm);
+                }
+            }
+        }
+
+        if ($finalBc === '' || isset($usedVoucherBarcodes[strtolower($finalBc)])) {
+            do {
+                $genBc = self::generateNextBarcode($companyId);
+                $finalBc = (string)$genBc['barcode'];
+            } while (isset($usedVoucherBarcodes[strtolower($finalBc)]));
+        }
+
+        $usedVoucherBarcodes[strtolower($finalBc)] = true;
+        $result[] = [
+            'unit_seq' => 1,
+            'barcode' => $finalBc,
+            'unit_qty' => (float)$qty,
+        ];
+        return $result;
+    }
+
+    /**
+     * Check whether a persisted `item_barcodes` record is already referenced by outward/sale/return transactions.
+     */
+    public static function isBarcodeReferencedByTransactions(Database $db, int $companyId, int $barcodeId, string $barcode): bool
+    {
+        if ($companyId <= 0) {
+            return false;
+        }
+        try {
+            if ($barcodeId > 0) {
+                $mv = $db->fetchOne(
+                    "SELECT `id` FROM `stock_movements`
+                     WHERE `company_id` = :cid AND `item_barcode_id` = :bid
+                       AND `transaction_type` NOT IN ('purchase', 'opening')
+                       AND `is_cancelled` = 0
+                     LIMIT 1",
+                    ['cid' => $companyId, 'bid' => $barcodeId]
+                );
+                if ($mv) {
+                    return true;
+                }
+            }
+            $bc = trim($barcode);
+            if ($bc !== '') {
+                $inSales = $db->fetchOne(
+                    "SELECT si.`id` FROM `sales_items` si
+                     JOIN `sales` s ON s.`id` = si.`sale_id`
+                     WHERE si.`company_id` = :cid AND s.`status` != 'cancelled'
+                       AND LOWER(TRIM(si.`barcode`)) = LOWER(:bc)
+                     LIMIT 1",
+                    ['cid' => $companyId, 'bc' => $bc]
+                );
+                if ($inSales) {
+                    return true;
+                }
+            }
+        } catch (\Throwable $e) {
+            return false;
+        }
+        return false;
+    }
+
+    /**
+     * Fetch existing `item_barcodes` rows for a purchase bill, annotated with `is_referenced`.
+     * @return array<int, array<int, array<string, mixed>>> keyed by `purchase_item_id`
+     */
+    public static function getPurchaseBarcodesByLine(Database $db, int $companyId, int $purchaseId): array
+    {
+        $byLine = [];
+        try {
+            $rows = $db->fetchAll(
+                "SELECT * FROM `item_barcodes` WHERE `company_id` = :cid AND `purchase_id` = :pid ORDER BY `purchase_item_id` ASC, `id` ASC",
+                ['cid' => $companyId, 'pid' => $purchaseId]
+            );
+            foreach ($rows as $r) {
+                $r['is_referenced'] = self::isBarcodeReferencedByTransactions($db, $companyId, (int)$r['id'], (string)$r['barcode']);
+                $byLine[(int)$r['purchase_item_id']][] = $r;
+            }
+        } catch (\Throwable $e) {
+            return [];
+        }
+        return $byLine;
+    }
+
+    /**
+     * Fetch existing `item_barcodes` rows for an opening stock entry, annotated with `is_referenced`.
+     * @return array<int, array<int, array<string, mixed>>> keyed by `opening_stock_item_id`
+     */
+    public static function getOpeningStockBarcodesByLine(Database $db, int $companyId, int $entryId): array
+    {
+        $byLine = [];
+        try {
+            $rows = $db->fetchAll(
+                "SELECT * FROM `item_barcodes` WHERE `company_id` = :cid AND `opening_stock_entry_id` = :eid ORDER BY `opening_stock_item_id` ASC, `id` ASC",
+                ['cid' => $companyId, 'eid' => $entryId]
+            );
+            foreach ($rows as $r) {
+                $r['is_referenced'] = self::isBarcodeReferencedByTransactions($db, $companyId, (int)$r['id'], (string)$r['barcode']);
+                $byLine[(int)$r['opening_stock_item_id']][] = $r;
+            }
+        } catch (\Throwable $e) {
+            return [];
+        }
+        return $byLine;
     }
 
     /**
@@ -1491,7 +1729,8 @@ class BarcodeService
     }
 
     /**
-     * Remove `item_barcodes` mappings belonging to a purchase bill (called on update/cancel/delete).
+     * Safely remove ONLY unreferenced `item_barcodes` mappings belonging to a purchase bill.
+     * Any barcode already referenced by Sales / outward stock movements is preserved untouched (unlinked from replaced line id only if needed).
      */
     public static function deletePurchaseItemBarcodes(Database $db, int $companyId, int $purchaseId): void
     {
@@ -1499,12 +1738,48 @@ class BarcodeService
             return;
         }
         try {
-            $db->execute(
-                "DELETE FROM `item_barcodes` WHERE `company_id` = :cid AND `purchase_id` = :pid",
+            $rows = $db->fetchAll(
+                "SELECT `id`, `barcode` FROM `item_barcodes` WHERE `company_id` = :cid AND `purchase_id` = :pid",
                 ['cid' => $companyId, 'pid' => $purchaseId]
             );
+            foreach ($rows as $r) {
+                $bid = (int)$r['id'];
+                if (!self::isBarcodeReferencedByTransactions($db, $companyId, $bid, (string)$r['barcode'])) {
+                    $db->execute(
+                        "DELETE FROM `item_barcodes` WHERE `id` = :id AND `company_id` = :cid",
+                        ['id' => $bid, 'cid' => $companyId]
+                    );
+                }
+            }
         } catch (\Throwable $e) {
             // Table may not exist yet on fresh installations before barcode module is activated
+        }
+    }
+
+    /**
+     * Safely remove ONLY unreferenced `item_barcodes` mappings belonging to an opening stock entry.
+     */
+    public static function deleteOpeningStockItemBarcodes(Database $db, int $companyId, int $entryId): void
+    {
+        if ($companyId <= 0 || $entryId <= 0) {
+            return;
+        }
+        try {
+            $rows = $db->fetchAll(
+                "SELECT `id`, `barcode` FROM `item_barcodes` WHERE `company_id` = :cid AND `opening_stock_entry_id` = :eid",
+                ['cid' => $companyId, 'eid' => $entryId]
+            );
+            foreach ($rows as $r) {
+                $bid = (int)$r['id'];
+                if (!self::isBarcodeReferencedByTransactions($db, $companyId, $bid, (string)$r['barcode'])) {
+                    $db->execute(
+                        "DELETE FROM `item_barcodes` WHERE `id` = :id AND `company_id` = :cid",
+                        ['id' => $bid, 'cid' => $companyId]
+                    );
+                }
+            }
+        } catch (\Throwable $e) {
+            // Table/column may not exist yet
         }
     }
 }

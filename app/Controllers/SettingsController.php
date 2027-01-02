@@ -749,13 +749,26 @@ class SettingsController extends Controller
             ? NumberingEngine::previewNextNumber((int)$companyId, $fyId, 'opening_stock')
             : '1';
 
+        $enableBarcode = GlobalSettingsService::isBarcodeEnabled((int)$companyId);
+        if ($enableBarcode) {
+            \App\Services\BarcodeService::ensureSchemaAndPermissions();
+            \App\Services\BarcodeService::ensureLineLevelBarcodeColumns();
+        }
+        $bcCfg = $enableBarcode ? \App\Services\BarcodeService::getConfig((int)$companyId) : \App\Services\BarcodeService::DEFAULT_CONFIG;
+        $bcPreview = $enableBarcode ? \App\Services\BarcodeService::previewNextBarcode((int)$companyId) : ['next_number' => 1000, 'barcode' => '1000'];
+
         $this->view('settings.opening_stock.form', [
             'pageTitle' => 'New Opening Stock & Inventory Adjustment',
             'isEdit' => false,
             'items' => $items,
             'units' => $units,
             'groups' => $groups,
-            'nextEntryNumber' => $nextEntryNumber
+            'nextEntryNumber' => $nextEntryNumber,
+            'enableBarcode' => $enableBarcode,
+            'barcodeAllowDuplicate' => !empty($bcCfg['allow_duplicate']),
+            'barcodeNextNumber' => (int)($bcPreview['next_number'] ?? $bcCfg['next_number'] ?? 1000),
+            'barcodeUsePrefix' => !empty($bcCfg['use_prefix']),
+            'barcodePrefix' => (string)($bcCfg['prefix'] ?? ''),
         ]);
     }
 
@@ -795,7 +808,9 @@ class SettingsController extends Controller
                         'item_id' => $itemId,
                         'quantity' => $qty,
                         'rate' => $rate,
-                        'total_value' => $lineTotal
+                        'total_value' => $lineTotal,
+                        'barcode' => trim((string)($row['barcode'] ?? '')),
+                        'unit_barcodes_json' => (string)($row['unit_barcodes_json'] ?? '[]'),
                     ];
                 }
             }
@@ -807,11 +822,20 @@ class SettingsController extends Controller
         }
 
         GlobalSettingsService::ensureNumberingSeriesSchema();
+        $enableBarcode = GlobalSettingsService::isBarcodeEnabled((int)$companyId);
+        $barcodeAllowDuplicate = false;
+        if ($enableBarcode) {
+            \App\Services\BarcodeService::ensureSchemaAndPermissions();
+            \App\Services\BarcodeService::ensureLineLevelBarcodeColumns();
+            $bcCfg = \App\Services\BarcodeService::getConfig((int)$companyId);
+            $barcodeAllowDuplicate = !empty($bcCfg['allow_duplicate']);
+        }
         $db = Database::getInstance();
         $createdEntryNumber = '';
 
         $db->transaction(function(Database $db) use (
-            $companyId, $fyId, $userId, $entryDate, $notes, $validItems, $totalQty, $totalValue, &$createdEntryNumber
+            $companyId, $fyId, $userId, $entryDate, $notes, $validItems, $totalQty, $totalValue,
+            $enableBarcode, $barcodeAllowDuplicate, &$createdEntryNumber
         ) {
             // Generate official entry number atomically via NumberingEngine
             $createdEntryNumber = NumberingEngine::getNextNumber((int)$companyId, (int)$fyId, 'opening_stock');
@@ -835,35 +859,118 @@ class SettingsController extends Controller
                 ]
             );
             $entryId = (int)$db->lastInsertId();
+            $usedEntryBarcodes = [];
 
-            // 2. Insert item lines and record stock movements
+            // 2. Insert item lines, allocate line-level unique barcodes, and record stock movements
             foreach ($validItems as $row) {
                 $itemId = $row['item_id'];
                 $qty = $row['quantity'];
                 $rate = $row['rate'];
                 $lineTotal = $row['total_value'];
+                $itemRecord = $db->fetchOne(
+                    "SELECT `id`, `name`, `barcode`, `selling_rate`, `mrp` FROM `items` WHERE `id` = :id AND `company_id` = :cid LIMIT 1",
+                    ['id' => $itemId, 'cid' => $companyId]
+                );
+
+                $rowUnitBarcodes = [];
+                $rowPrimaryBarcode = null;
+                if ($enableBarcode) {
+                    $decodedUnits = json_decode((string)($row['unit_barcodes_json'] ?? '[]'), true);
+                    $decodedUnits = is_array($decodedUnits) ? $decodedUnits : [];
+                    $rowUnitBarcodes = \App\Services\BarcodeService::allocateLineBarcodes(
+                        $db,
+                        (int)$companyId,
+                        $itemId,
+                        (string)($itemRecord['barcode'] ?? ''),
+                        $qty,
+                        (string)($row['barcode'] ?? ''),
+                        $decodedUnits,
+                        $barcodeAllowDuplicate,
+                        $usedEntryBarcodes,
+                        null,
+                        null
+                    );
+                    $rowPrimaryBarcode = $rowUnitBarcodes[0]['barcode'] ?? null;
+                } elseif (!empty($row['barcode'])) {
+                    $rowPrimaryBarcode = (string)$row['barcode'];
+                }
 
                 // Get current stock before this transaction
                 $currentStock = StockEngine::getItemStock($companyId, $itemId);
                 $newStock = $currentStock + $qty;
 
-                // Line record
-                $db->execute(
-                    "INSERT INTO `opening_stock_entry_items` 
-                     (`opening_stock_entry_id`, `company_id`, `item_id`, `previous_stock`, `quantity`, `new_stock`, `rate`, `total_value`) 
-                     VALUES 
-                     (:entry_id, :comp_id, :item_id, :prev_stock, :qty, :new_stock, :rate, :total_val)",
-                    [
-                        'entry_id' => $entryId,
-                        'comp_id' => $companyId,
-                        'item_id' => $itemId,
-                        'prev_stock' => $currentStock,
-                        'qty' => $qty,
-                        'new_stock' => $newStock,
-                        'rate' => $rate,
-                        'total_val' => $lineTotal
-                    ]
-                );
+                // Line record (with line-level barcode when column exists)
+                try {
+                    $db->execute(
+                        "INSERT INTO `opening_stock_entry_items` 
+                         (`opening_stock_entry_id`, `company_id`, `item_id`, `barcode`, `previous_stock`, `quantity`, `new_stock`, `rate`, `total_value`) 
+                         VALUES 
+                         (:entry_id, :comp_id, :item_id, :barcode, :prev_stock, :qty, :new_stock, :rate, :total_val)",
+                        [
+                            'entry_id' => $entryId,
+                            'comp_id' => $companyId,
+                            'item_id' => $itemId,
+                            'barcode' => $rowPrimaryBarcode,
+                            'prev_stock' => $currentStock,
+                            'qty' => $qty,
+                            'new_stock' => $newStock,
+                            'rate' => $rate,
+                            'total_val' => $lineTotal
+                        ]
+                    );
+                } catch (\Throwable $bcColErr) {
+                    $db->execute(
+                        "INSERT INTO `opening_stock_entry_items` 
+                         (`opening_stock_entry_id`, `company_id`, `item_id`, `previous_stock`, `quantity`, `new_stock`, `rate`, `total_value`) 
+                         VALUES 
+                         (:entry_id, :comp_id, :item_id, :prev_stock, :qty, :new_stock, :rate, :total_val)",
+                        [
+                            'entry_id' => $entryId,
+                            'comp_id' => $companyId,
+                            'item_id' => $itemId,
+                            'prev_stock' => $currentStock,
+                            'qty' => $qty,
+                            'new_stock' => $newStock,
+                            'rate' => $rate,
+                            'total_val' => $lineTotal
+                        ]
+                    );
+                }
+                $osItemId = (int)$db->lastInsertId();
+
+                $recordedItemBarcodeId = null;
+                if ($enableBarcode && !empty($rowUnitBarcodes)) {
+                    $rowSellingRate = (float)($itemRecord['selling_rate'] ?? 0);
+                    $rowMrp = (float)($itemRecord['mrp'] ?? 0);
+                    foreach ($rowUnitBarcodes as $uRow) {
+                        $uQty = isset($uRow['unit_qty']) ? (float)$uRow['unit_qty'] : ($barcodeAllowDuplicate ? 1.0 : (float)$qty);
+                        $uBcId = \App\Services\BarcodeService::recordItemBarcode(
+                            $db,
+                            (int)$companyId,
+                            $itemId,
+                            (string)$uRow['barcode'],
+                            null,
+                            null,
+                            $rate,
+                            $rowSellingRate > 0 ? $rowSellingRate : null,
+                            $rowMrp > 0 ? $rowMrp : null,
+                            (int)$fyId,
+                            $uQty,
+                            (int)($uRow['unit_seq'] ?? 1),
+                            $entryId,
+                            $osItemId
+                        );
+                        if ($recordedItemBarcodeId === null && $uBcId !== null) {
+                            $recordedItemBarcodeId = $uBcId;
+                        }
+                    }
+                    if (!$barcodeAllowDuplicate && !empty($rowPrimaryBarcode)) {
+                        $db->execute(
+                            "UPDATE `items` SET `barcode` = :bc WHERE `id` = :iid AND `company_id` = :cid AND (`barcode` IS NULL OR TRIM(`barcode`) = '')",
+                            ['bc' => (string)$rowPrimaryBarcode, 'iid' => $itemId, 'cid' => (int)$companyId]
+                        );
+                    }
+                }
 
                 // Record Stock Movement ledger entry
                 StockEngine::recordMovement(
@@ -872,13 +979,15 @@ class SettingsController extends Controller
                     $itemId,
                     'opening',
                     $entryId,
-                    null,
+                    $osItemId,
                     $entryDate,
                     $qty,
                     0,
                     $rate,
                     $lineTotal,
-                    'Opening Stock Entry #' . $createdEntryNumber . ($notes ? ' — ' . $notes : '')
+                    'Opening Stock Entry #' . $createdEntryNumber . ($notes ? ' — ' . $notes : ''),
+                    $recordedItemBarcodeId,
+                    $rowPrimaryBarcode
                 );
 
                 // Update items master catalog
@@ -969,13 +1078,37 @@ class SettingsController extends Controller
         $groupModel = new ItemGroup();
         $groups = $groupModel->all([], 'name ASC');
 
+        $enableBarcode = GlobalSettingsService::isBarcodeEnabled((int)$companyId);
+        if ($enableBarcode) {
+            \App\Services\BarcodeService::ensureSchemaAndPermissions();
+            \App\Services\BarcodeService::ensureLineLevelBarcodeColumns();
+            if (!empty($entry['items'])) {
+                $byLine = \App\Services\BarcodeService::getOpeningStockBarcodesByLine(Database::getInstance(), (int)$companyId, (int)$id);
+                foreach ($entry['items'] as &$eIt) {
+                    $lineBcs = $byLine[(int)$eIt['id']] ?? [];
+                    $eIt['unit_barcodes'] = $lineBcs;
+                    if (empty($eIt['barcode']) && !empty($lineBcs[0]['barcode'])) {
+                        $eIt['barcode'] = (string)$lineBcs[0]['barcode'];
+                    }
+                }
+                unset($eIt);
+            }
+        }
+        $bcCfg = $enableBarcode ? \App\Services\BarcodeService::getConfig((int)$companyId) : \App\Services\BarcodeService::DEFAULT_CONFIG;
+        $bcPreview = $enableBarcode ? \App\Services\BarcodeService::previewNextBarcode((int)$companyId) : ['next_number' => 1000, 'barcode' => '1000'];
+
         $this->view('settings.opening_stock.form', [
             'pageTitle' => 'Edit Opening Stock: ' . $entry['entry_number'],
             'isEdit' => true,
             'entry' => $entry,
             'items' => $items,
             'units' => $units,
-            'groups' => $groups
+            'groups' => $groups,
+            'enableBarcode' => $enableBarcode,
+            'barcodeAllowDuplicate' => !empty($bcCfg['allow_duplicate']),
+            'barcodeNextNumber' => (int)($bcPreview['next_number'] ?? $bcCfg['next_number'] ?? 1000),
+            'barcodeUsePrefix' => !empty($bcCfg['use_prefix']),
+            'barcodePrefix' => (string)($bcCfg['prefix'] ?? ''),
         ]);
     }
 
@@ -1019,10 +1152,13 @@ class SettingsController extends Controller
                     $totalValue += $lineTotal;
 
                     $validItems[] = [
+                        'opening_stock_item_id' => isset($row['opening_stock_item_id']) ? (int)$row['opening_stock_item_id'] : 0,
                         'item_id' => $itemId,
                         'quantity' => $qty,
                         'rate' => $rate,
-                        'total_value' => $lineTotal
+                        'total_value' => $lineTotal,
+                        'barcode' => trim((string)($row['barcode'] ?? '')),
+                        'unit_barcodes_json' => (string)($row['unit_barcodes_json'] ?? '[]'),
                     ];
                 }
             }
@@ -1034,12 +1170,140 @@ class SettingsController extends Controller
             return;
         }
 
+        $enableBarcode = GlobalSettingsService::isBarcodeEnabled((int)$companyId);
+        $barcodeAllowDuplicate = false;
+        if ($enableBarcode) {
+            \App\Services\BarcodeService::ensureSchemaAndPermissions();
+            \App\Services\BarcodeService::ensureLineLevelBarcodeColumns();
+            $bcCfg = \App\Services\BarcodeService::getConfig((int)$companyId);
+            $barcodeAllowDuplicate = !empty($bcCfg['allow_duplicate']);
+        }
         $db = Database::getInstance();
         $entryNumber = $entry['entry_number'];
 
+        try {
         $db->transaction(function(Database $db) use (
-            $companyId, $fyId, $userId, $id, $entry, $entryNumber, $entryDate, $notes, $validItems, $totalQty, $totalValue
+            $companyId, $fyId, $userId, $id, $entry, $entryNumber, $entryDate, $notes, $validItems, $totalQty, $totalValue,
+            $enableBarcode, $barcodeAllowDuplicate
         ) {
+            // Snapshot existing lines & barcodes BEFORE replacing lines so we preserve
+            // existing/referenced barcodes, keep original barcodes on qty increase, and block unsafe reductions.
+            $oldLinesById = [];
+            $unmatchedOldLineIdsByItem = [];
+            foreach ($entry['items'] as $oldIt) {
+                $oid = (int)$oldIt['id'];
+                $oldLinesById[$oid] = $oldIt;
+                $unmatchedOldLineIdsByItem[(int)$oldIt['item_id']][] = $oid;
+            }
+            $existingBarcodesByLine = $enableBarcode ? \App\Services\BarcodeService::getOpeningStockBarcodesByLine($db, (int)$companyId, (int)$id) : [];
+            $existingBarcodesByCode = [];
+            $existingBarcodeById = [];
+            foreach ($existingBarcodesByLine as $lineId => $bcList) {
+                foreach ($bcList as $bcRow) {
+                    $existingBarcodeById[(int)$bcRow['id']] = $bcRow;
+                    $bcKey = strtolower(trim((string)($bcRow['barcode'] ?? '')));
+                    if ($bcKey !== '') {
+                        $existingBarcodesByCode[$bcKey] = $bcRow;
+                    }
+                }
+            }
+            $claimedOldLineIds = [];
+            $usedEntryBarcodes = [];
+
+            // Match each submitted line & allocate barcodes BEFORE deleting old rows
+            foreach ($validItems as $vIdx => $row) {
+                $itemId = (int)$row['item_id'];
+                $qty = (float)$row['quantity'];
+                $itemRecord = $db->fetchOne(
+                    "SELECT `id`, `name`, `barcode`, `selling_rate`, `mrp` FROM `items` WHERE `id` = :id AND `company_id` = :cid LIMIT 1",
+                    ['id' => $itemId, 'cid' => $companyId]
+                );
+                $itemName = (string)($itemRecord['name'] ?? 'Item');
+                $submittedBc = (string)($row['barcode'] ?? '');
+                $decodedUnits = json_decode((string)($row['unit_barcodes_json'] ?? '[]'), true);
+                $decodedUnits = is_array($decodedUnits) ? $decodedUnits : [];
+
+                $reqOldLineId = (int)($row['opening_stock_item_id'] ?? 0);
+                $matchedOldLineId = 0;
+                if ($reqOldLineId > 0 && isset($oldLinesById[$reqOldLineId]) && !isset($claimedOldLineIds[$reqOldLineId]) && (int)$oldLinesById[$reqOldLineId]['item_id'] === $itemId) {
+                    $matchedOldLineId = $reqOldLineId;
+                } elseif ($submittedBc !== '' && isset($existingBarcodesByCode[strtolower($submittedBc)])) {
+                    $candRow = $existingBarcodesByCode[strtolower($submittedBc)];
+                    $candLineId = (int)($candRow['opening_stock_item_id'] ?? 0);
+                    if ($candLineId > 0 && !isset($claimedOldLineIds[$candLineId]) && (int)($candRow['item_id'] ?? 0) === $itemId) {
+                        $matchedOldLineId = $candLineId;
+                    }
+                }
+                if ($matchedOldLineId === 0 && !empty($unmatchedOldLineIdsByItem[$itemId])) {
+                    foreach ($unmatchedOldLineIdsByItem[$itemId] as $candId) {
+                        if (!isset($claimedOldLineIds[$candId])) {
+                            $matchedOldLineId = $candId;
+                            break;
+                        }
+                    }
+                }
+                if ($matchedOldLineId > 0) {
+                    $claimedOldLineIds[$matchedOldLineId] = true;
+                }
+                $oldLineRows = $matchedOldLineId > 0 ? ($existingBarcodesByLine[$matchedOldLineId] ?? []) : [];
+                $referencedOldRows = array_values(array_filter($oldLineRows, fn($r) => !empty($r['is_referenced'])));
+                $unreferencedOldRows = array_values(array_filter($oldLineRows, fn($r) => empty($r['is_referenced'])));
+
+                $rowUnitBarcodes = [];
+                $rowPrimaryBarcode = null;
+                if ($enableBarcode) {
+                    if ($barcodeAllowDuplicate && (int)ceil($qty) < count($referencedOldRows)) {
+                        throw new \RuntimeException("Cannot reduce quantity for \"{$itemName}\" to {$qty} because " . count($referencedOldRows) . " barcode(s) on this line have already been sold or referenced by another transaction.");
+                    }
+                    $preferredUnits = [];
+                    $orderedExisting = array_merge($referencedOldRows, $unreferencedOldRows);
+                    $desiredCount = $barcodeAllowDuplicate ? max(1, min(200, (int)ceil($qty))) : 1;
+                    for ($uIdx = 0; $uIdx < $desiredCount; $uIdx++) {
+                        if (isset($orderedExisting[$uIdx])) {
+                            $exRow = $orderedExisting[$uIdx];
+                            if (!empty($exRow['is_referenced'])) {
+                                $preferredUnits[$uIdx] = ['barcode' => (string)$exRow['barcode']];
+                            } else {
+                                $subBc = trim((string)($decodedUnits[$uIdx]['barcode'] ?? ($uIdx === 0 ? $submittedBc : '')));
+                                $preferredUnits[$uIdx] = ['barcode' => $subBc !== '' ? $subBc : (string)$exRow['barcode']];
+                            }
+                        } elseif (isset($decodedUnits[$uIdx])) {
+                            $preferredUnits[$uIdx] = $decodedUnits[$uIdx];
+                        }
+                    }
+                    $rowUnitBarcodes = \App\Services\BarcodeService::allocateLineBarcodes(
+                        $db,
+                        (int)$companyId,
+                        $itemId,
+                        (string)($itemRecord['barcode'] ?? ''),
+                        $qty,
+                        $submittedBc,
+                        $preferredUnits,
+                        $barcodeAllowDuplicate,
+                        $usedEntryBarcodes,
+                        null,
+                        (int)$id
+                    );
+                    $rowPrimaryBarcode = $rowUnitBarcodes[0]['barcode'] ?? null;
+                } elseif ($submittedBc !== '') {
+                    $rowPrimaryBarcode = $submittedBc;
+                }
+
+                $validItems[$vIdx]['_item_record'] = $itemRecord;
+                $validItems[$vIdx]['_unit_barcodes'] = $rowUnitBarcodes;
+                $validItems[$vIdx]['_primary_barcode'] = $rowPrimaryBarcode;
+            }
+
+            // Ensure no removed line has referenced barcodes
+            foreach ($oldLinesById as $oid => $oldIt) {
+                if (isset($claimedOldLineIds[$oid])) continue;
+                foreach ($existingBarcodesByLine[$oid] ?? [] as $bcRow) {
+                    if (!empty($bcRow['is_referenced'])) {
+                        throw new \RuntimeException("Cannot remove line \"{$oldIt['item_name']}\" because barcode \"{$bcRow['barcode']}\" has already been sold or referenced by another transaction.");
+                    }
+                }
+            }
+
             // 1. Revert previous opening stock impacts from items catalog
             foreach ($entry['items'] as $oldItem) {
                 $oldItemId = (int)$oldItem['item_id'];
@@ -1060,7 +1324,7 @@ class SettingsController extends Controller
                 );
             }
 
-            // 2. Clear old stock movements and old line items
+            // 2. Clear old stock movements and old line items (item_barcodes reconciled in-place!)
             $db->execute(
                 "DELETE FROM `stock_movements` 
                  WHERE `company_id` = :comp_id AND `transaction_type` = 'opening' AND `transaction_id` = :id",
@@ -1093,33 +1357,126 @@ class SettingsController extends Controller
                 ]
             );
 
-            // 4. Insert updated line items, record new stock movements, update catalog
+            $keptBarcodeIds = [];
+
+            // 4. Insert updated line items, reconcile barcodes in-place, record new stock movements, update catalog
             foreach ($validItems as $row) {
                 $itemId = $row['item_id'];
                 $qty = $row['quantity'];
                 $rate = $row['rate'];
                 $lineTotal = $row['total_value'];
+                $itemRecord = $row['_item_record'] ?? null;
+                $rowUnitBarcodes = $row['_unit_barcodes'] ?? [];
+                $rowPrimaryBarcode = $row['_primary_barcode'] ?? null;
 
                 // Current stock after reverting old transaction
                 $currentStock = StockEngine::getItemStock($companyId, $itemId);
                 $newStock = $currentStock + $qty;
 
-                $db->execute(
-                    "INSERT INTO `opening_stock_entry_items` 
-                     (`opening_stock_entry_id`, `company_id`, `item_id`, `previous_stock`, `quantity`, `new_stock`, `rate`, `total_value`) 
-                     VALUES 
-                     (:entry_id, :comp_id, :item_id, :prev_stock, :qty, :new_stock, :rate, :total_val)",
-                    [
-                        'entry_id' => $id,
-                        'comp_id' => $companyId,
-                        'item_id' => $itemId,
-                        'prev_stock' => $currentStock,
-                        'qty' => $qty,
-                        'new_stock' => $newStock,
-                        'rate' => $rate,
-                        'total_val' => $lineTotal
-                    ]
-                );
+                try {
+                    $db->execute(
+                        "INSERT INTO `opening_stock_entry_items` 
+                         (`opening_stock_entry_id`, `company_id`, `item_id`, `barcode`, `previous_stock`, `quantity`, `new_stock`, `rate`, `total_value`) 
+                         VALUES 
+                         (:entry_id, :comp_id, :item_id, :barcode, :prev_stock, :qty, :new_stock, :rate, :total_val)",
+                        [
+                            'entry_id' => $id,
+                            'comp_id' => $companyId,
+                            'item_id' => $itemId,
+                            'barcode' => $rowPrimaryBarcode,
+                            'prev_stock' => $currentStock,
+                            'qty' => $qty,
+                            'new_stock' => $newStock,
+                            'rate' => $rate,
+                            'total_val' => $lineTotal
+                        ]
+                    );
+                } catch (\Throwable $bcColErr) {
+                    $db->execute(
+                        "INSERT INTO `opening_stock_entry_items` 
+                         (`opening_stock_entry_id`, `company_id`, `item_id`, `previous_stock`, `quantity`, `new_stock`, `rate`, `total_value`) 
+                         VALUES 
+                         (:entry_id, :comp_id, :item_id, :prev_stock, :qty, :new_stock, :rate, :total_val)",
+                        [
+                            'entry_id' => $id,
+                            'comp_id' => $companyId,
+                            'item_id' => $itemId,
+                            'prev_stock' => $currentStock,
+                            'qty' => $qty,
+                            'new_stock' => $newStock,
+                            'rate' => $rate,
+                            'total_val' => $lineTotal
+                        ]
+                    );
+                }
+                $osItemId = (int)$db->lastInsertId();
+
+                $recordedItemBarcodeId = null;
+                if ($enableBarcode && !empty($rowUnitBarcodes)) {
+                    $rowSellingRate = (float)($itemRecord['selling_rate'] ?? 0);
+                    $rowMrp = (float)($itemRecord['mrp'] ?? 0);
+                    foreach ($rowUnitBarcodes as $uRow) {
+                        $uQty = isset($uRow['unit_qty']) ? (float)$uRow['unit_qty'] : ($barcodeAllowDuplicate ? 1.0 : (float)$qty);
+                        $bcKey = strtolower(trim((string)$uRow['barcode']));
+                        $existingMatch = $existingBarcodesByCode[$bcKey] ?? null;
+                        if (
+                            $existingMatch &&
+                            (int)$existingMatch['item_id'] === $itemId &&
+                            !isset($keptBarcodeIds[(int)$existingMatch['id']])
+                        ) {
+                            $uBcId = (int)$existingMatch['id'];
+                            $db->execute(
+                                "UPDATE `item_barcodes`
+                                 SET `opening_stock_item_id` = :oiid,
+                                     `unit_seq` = :useq,
+                                     `purchase_rate` = :prate,
+                                     `selling_rate` = :srate,
+                                     `mrp` = :mrp,
+                                     `initial_qty` = :iqty
+                                 WHERE `id` = :id AND `company_id` = :cid",
+                                [
+                                    'oiid' => $osItemId,
+                                    'useq' => (int)($uRow['unit_seq'] ?? 1),
+                                    'prate' => $rate,
+                                    'srate' => $rowSellingRate > 0 ? $rowSellingRate : null,
+                                    'mrp' => $rowMrp > 0 ? $rowMrp : null,
+                                    'iqty' => $uQty,
+                                    'id' => $uBcId,
+                                    'cid' => (int)$companyId,
+                                ]
+                            );
+                        } else {
+                            $uBcId = \App\Services\BarcodeService::recordItemBarcode(
+                                $db,
+                                (int)$companyId,
+                                $itemId,
+                                (string)$uRow['barcode'],
+                                null,
+                                null,
+                                $rate,
+                                $rowSellingRate > 0 ? $rowSellingRate : null,
+                                $rowMrp > 0 ? $rowMrp : null,
+                                (int)$fyId,
+                                $uQty,
+                                (int)($uRow['unit_seq'] ?? 1),
+                                (int)$id,
+                                $osItemId
+                            );
+                        }
+                        if ($uBcId !== null) {
+                            $keptBarcodeIds[$uBcId] = true;
+                            if ($recordedItemBarcodeId === null) {
+                                $recordedItemBarcodeId = $uBcId;
+                            }
+                        }
+                    }
+                    if (!$barcodeAllowDuplicate && !empty($rowPrimaryBarcode)) {
+                        $db->execute(
+                            "UPDATE `items` SET `barcode` = :bc WHERE `id` = :iid AND `company_id` = :cid AND (`barcode` IS NULL OR TRIM(`barcode`) = '')",
+                            ['bc' => (string)$rowPrimaryBarcode, 'iid' => $itemId, 'cid' => (int)$companyId]
+                        );
+                    }
+                }
 
                 StockEngine::recordMovement(
                     $companyId,
@@ -1127,13 +1484,15 @@ class SettingsController extends Controller
                     $itemId,
                     'opening',
                     $id,
-                    null,
+                    $osItemId,
                     $entryDate,
                     $qty,
                     0,
                     $rate,
                     $lineTotal,
-                    'Opening Stock Entry #' . $entryNumber . ($notes ? ' — ' . $notes : '')
+                    'Opening Stock Entry #' . $entryNumber . ($notes ? ' — ' . $notes : ''),
+                    $recordedItemBarcodeId,
+                    $rowPrimaryBarcode
                 );
 
                 if ($rate > 0) {
@@ -1167,10 +1526,31 @@ class SettingsController extends Controller
                 }
             }
 
+            // Safely remove ONLY unreferenced old barcodes no longer assigned to any line
+            if (!empty($existingBarcodeById)) {
+                foreach ($existingBarcodeById as $oldBcId => $oldBcRow) {
+                    if (isset($keptBarcodeIds[$oldBcId])) {
+                        continue;
+                    }
+                    if (!empty($oldBcRow['is_referenced'])) {
+                        throw new \RuntimeException("Cannot remove barcode \"{$oldBcRow['barcode']}\" because it has already been sold or referenced by another transaction.");
+                    }
+                    $db->execute(
+                        "DELETE FROM `item_barcodes` WHERE `id` = :id AND `company_id` = :cid",
+                        ['id' => (int)$oldBcId, 'cid' => (int)$companyId]
+                    );
+                }
+            }
+
             AuditLog::log('Opening Stock Updated: ' . $entryNumber, 'Inventory', $id);
         });
 
         $this->flash('success', "Opening Stock [{$entryNumber}] updated successfully! Adjusted quantities for " . count($validItems) . " items.");
+        } catch (\Throwable $e) {
+            $this->flash('danger', $e->getMessage());
+            $this->redirect('/settings/opening-stock/edit/' . $id);
+            return;
+        }
         $this->redirect('/settings/opening-stock');
     }
 
@@ -1180,6 +1560,7 @@ class SettingsController extends Controller
     public function openingStockDelete(int $id): void
     {
         $this->ensureOpeningStockTables();
+        \App\Services\BarcodeService::ensureLineLevelBarcodeColumns();
 
         $companyId = Session::getCompanyId();
         $entryModel = new OpeningStockEntry();
@@ -1196,6 +1577,16 @@ class SettingsController extends Controller
 
         try {
             $db->transaction(function(Database $db) use ($companyId, $id, $entry, $entryNumber) {
+                // Ensure no barcode generated by this opening stock entry is already sold / referenced
+                $existingByLine = \App\Services\BarcodeService::getOpeningStockBarcodesByLine($db, (int)$companyId, (int)$id);
+                foreach ($existingByLine as $bcList) {
+                    foreach ($bcList as $bcRow) {
+                        if (!empty($bcRow['is_referenced'])) {
+                            throw new \RuntimeException("Cannot delete Opening Stock [{$entryNumber}] because barcode \"{$bcRow['barcode']}\" has already been sold or referenced by another transaction.");
+                        }
+                    }
+                }
+
                 // 1. Revert master item catalog opening stock and valuation
                 if (!empty($entry['items'])) {
                     foreach ($entry['items'] as $item) {
@@ -1218,7 +1609,8 @@ class SettingsController extends Controller
                     }
                 }
 
-                // 2. Delete stock movement ledger records
+                // 2. Safely remove unreferenced barcodes and delete stock movement ledger records
+                \App\Services\BarcodeService::deleteOpeningStockItemBarcodes($db, (int)$companyId, (int)$id);
                 $db->execute(
                     "DELETE FROM `stock_movements` 
                      WHERE `company_id` = :comp_id AND `transaction_type` = 'opening' AND `transaction_id` = :id",
