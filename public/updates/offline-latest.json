@@ -1,22 +1,22 @@
 {
     "app":  "MYSLIP Studio",
     "update_type":  "patch",
-    "version":  "1.12.7",
-    "display_version":  "V1.12.7",
-    "released_at":  "2026-12-31",
-    "patch_url":  "https://myslip.in/updates/myslip-app-patch-1.12.7.zip",
-    "patch_sha256":  "2F74F9300D444D948D8DA0C974DE3759D7E0E6C86E76443FC43621CE05DD4BF2",
-    "patch_size_bytes":  3628713,
-    "download_url":  "https://myslip.in/updates/myslip-app-patch-1.12.7.zip",
-    "sha256":  "2F74F9300D444D948D8DA0C974DE3759D7E0E6C86E76443FC43621CE05DD4BF2",
-    "size_bytes":  3628713,
+    "version":  "2.1.0",
+    "display_version":  "V2.1.0",
+    "released_at":  "2027-01-02",
+    "patch_url":  "https://myslip.in/updates/myslip-app-patch-2.1.0.zip",
+    "patch_sha256":  "AD85095211E5D1EDF480995D3FD9201A8CFFD1A941A99FEB62EB69784A112B69",
+    "patch_size_bytes":  3656349,
+    "download_url":  "https://myslip.in/updates/myslip-app-patch-2.1.0.zip",
+    "sha256":  "AD85095211E5D1EDF480995D3FD9201A8CFFD1A941A99FEB62EB69784A112B69",
+    "size_bytes":  3656349,
     "min_supported_version":  "1.0.0",
     "mandatory":  false,
     "release_notes":  [
-                          "Bill Adjustments / Additional Charges mechanism with Adjustment Master, 3-column grid, two-way % \u0026 Amount, multi-rate GST, balanced accounting \u0026 purchase inventory capitalization",
-                          "Delivery Status Update module for Completed Sales \u0026 Pre-Orders with immutable audit history",
-                          "Barcode-wise Item Picture Capture during Purchase Entry (1 barcode per line when duplicate barcodes are disabled)",
-                          "Standard A4 invoice pagination with repeating header, table headings, crisp QR codes \u0026 dynamic Page X of Y",
-                          "Custom Invoice Designer Item Table font size, bold, italic, row color \u0026 live border width/style editing"
+                          "New dedicated Barcode-Based Sales POS window under Transactions (Global Settings toggle, default OFF)",
+                          "Reused Normal Sales Entry customer selector with Arrow/Enter selection, quick-create popup \u0026 instant Enter to Payment Settlement",
+                          "Post-save modal defaults to Print / PDF with arrow-key switching between Print, View \u0026 New Bill",
+                          "80mm Thermal Receipt Auto-Cut dynamic @page sizing \u0026 compact/table thermal layouts",
+                          "Full typography styling controls (font, bold, italic, underline, strikeout, align) for barcode number text"
                       ]
 }
