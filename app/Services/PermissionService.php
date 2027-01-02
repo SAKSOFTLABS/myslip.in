@@ -320,6 +320,8 @@ class PermissionService
                 PreOrderService::ensureSchemaAndPermissions();
             } elseif (str_starts_with($permission, 'delivery_status.')) {
                 DeliveryStatusService::ensureSchemaAndPermissions();
+            } elseif (str_starts_with($permission, 'sales_pos.')) {
+                \App\Controllers\SalesPosController::ensurePermissions();
             } elseif (
                 str_starts_with($permission, 'adjustments.') ||
                 $permission === 'sales.use_bill_adjustments' ||

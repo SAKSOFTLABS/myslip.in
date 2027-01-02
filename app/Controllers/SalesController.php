@@ -134,7 +134,7 @@ class SalesController extends Controller
         ]);
     }
 
-    public function store(): void
+    public function store(bool $jsonMode = false): void
     {
         $this->validateCsrf();
         $companyId = Session::getCompanyId();
@@ -148,6 +148,9 @@ class SalesController extends Controller
         try {
             \App\Services\FinancialYearService::assertWritable((int)$companyId, (int)$fyId, $invoiceDate, 'create a sales invoice');
         } catch (\Throwable $fyErr) {
+            if ($jsonMode) {
+                $this->json(['success' => false, 'message' => $fyErr->getMessage()], 422);
+            }
             $this->flash('danger', $fyErr->getMessage());
             $this->redirect('/sales/create');
             return;
@@ -160,16 +163,25 @@ class SalesController extends Controller
 
         $rawItems = $this->request->input('items', []);
         if (empty($customerId) || empty($rawItems)) {
+            if ($jsonMode) {
+                $this->json(['success' => false, 'message' => 'Please select a customer and at least one line item.'], 422);
+            }
             $this->flash('danger', 'Please select a customer and at least one line item.');
             $this->redirect('/sales/create');
         }
 
         $customer = $this->customerModel->find($customerId);
         if (!$customer) {
+            if ($jsonMode) {
+                $this->json(['success' => false, 'message' => 'Selected customer does not exist.'], 422);
+            }
             $this->flash('danger', 'Selected customer does not exist.');
             $this->redirect('/sales/create');
         }
         if (!\App\Services\PermissionService::canAccessCustomer($customerId)) {
+            if ($jsonMode) {
+                $this->json(['success' => false, 'message' => 'You are not assigned to create invoices for this customer.'], 403);
+            }
             \App\Middleware\PermissionMiddleware::deny($this->request, 'You are not assigned to create invoices for this customer.');
         }
 
@@ -208,6 +220,15 @@ class SalesController extends Controller
             ($lastConsumedToken !== '' && hash_equals($lastConsumedToken, $incomingToken))
             || ($expectedToken !== '' && !hash_equals($expectedToken, $incomingToken))
         )) {
+            if ($jsonMode) {
+                $freshToken = bin2hex(random_bytes(16));
+                Session::set('_sale_submit_token', $freshToken);
+                $this->json([
+                    'success' => false,
+                    'message' => 'This invoice was already submitted. Duplicate submission prevented.',
+                    'next_submit_token' => $freshToken,
+                ], 409);
+            }
             $this->flash('warning', 'This invoice was already submitted. Duplicate submission prevented.');
             $this->redirect('/sales');
             return;
@@ -603,6 +624,31 @@ class SalesController extends Controller
             $flashMsg = $isCompositionSale ? 'Bill of Supply (Composition GST) created successfully.' : 'Invoice created successfully.';
             if (!empty($compositionWarnings)) {
                 $flashMsg .= ' ' . implode(' ', $compositionWarnings);
+            }
+
+            if ($jsonMode) {
+                $savedSale = $this->saleModel->find((int)$saleId);
+                $freshToken = bin2hex(random_bytes(16));
+                Session::set('_sale_submit_token', $freshToken);
+                $nextPreview = NumberingEngine::previewNextNumber((int)$companyId, (int)$fyId, 'sale');
+                $this->json([
+                    'success' => true,
+                    'sale_id' => (int)$saleId,
+                    'invoice_number' => (string)($savedSale['invoice_number'] ?? ''),
+                    'grand_total' => (float)($savedSale['grand_total'] ?? 0),
+                    'paid_amount' => (float)($savedSale['paid_amount'] ?? 0),
+                    'balance_amount' => (float)($savedSale['balance_amount'] ?? 0),
+                    'payment_status' => (string)($savedSale['payment_status'] ?? 'paid'),
+                    'view_url' => url('/sales/view/' . $saleId),
+                    'print_url' => url('/invoices/print/' . $saleId),
+                    'next_invoice_number' => $nextPreview,
+                    'next_submit_token' => $freshToken,
+                    'warnings' => $compositionWarnings,
+                    'message' => $flashMsg,
+                ]);
+            }
+
+            if (!empty($compositionWarnings)) {
                 $this->flash('warning', $flashMsg);
             } else {
                 $this->flash('success', $flashMsg);
@@ -616,6 +662,18 @@ class SalesController extends Controller
             $this->redirect('/sales/view/' . $saleId);
 
         } catch (Exception $e) {
+            if ($jsonMode) {
+                if ($incomingToken !== '' && Session::get('_sale_last_consumed_token', '') === $incomingToken) {
+                    Session::remove('_sale_last_consumed_token');
+                }
+                $freshToken = bin2hex(random_bytes(16));
+                Session::set('_sale_submit_token', $freshToken);
+                $this->json([
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                    'next_submit_token' => $freshToken,
+                ], 422);
+            }
             $this->flash('danger', $e->getMessage());
             $this->redirect('/sales/create');
         }

@@ -28,6 +28,7 @@ class GlobalSettingsService
     public const KEY_ENABLE_DELIVERY_STATUS_UPDATE = 'enable_delivery_status_update';
     public const KEY_ENABLE_BILL_ADJUSTMENTS_SALES = 'enable_bill_adjustments_sales';
     public const KEY_ENABLE_BILL_ADJUSTMENTS_PURCHASE = 'enable_bill_adjustments_purchase';
+    public const KEY_ENABLE_SALES_POS = 'enable_sales_pos_window';
     public const KEY_ENABLE_BARCODE = 'enable_barcode';
     public const KEY_SALES_TAX_INCLUSIVE = 'sales_tax_inclusive';
     public const KEY_PURCHASE_TAX_INCLUSIVE = 'purchase_tax_inclusive';
@@ -59,6 +60,7 @@ class GlobalSettingsService
         self::KEY_ENABLE_DELIVERY_STATUS_UPDATE => false,
         self::KEY_ENABLE_BILL_ADJUSTMENTS_SALES => false,
         self::KEY_ENABLE_BILL_ADJUSTMENTS_PURCHASE => false,
+        self::KEY_ENABLE_SALES_POS => false,
         self::KEY_ENABLE_BARCODE => false,
         self::KEY_SALES_TAX_INCLUSIVE => false,
         self::KEY_PURCHASE_TAX_INCLUSIVE => false,
@@ -132,6 +134,10 @@ class GlobalSettingsService
                     [
                         'key' => self::KEY_ENABLE_BILL_ADJUSTMENTS_PURCHASE,
                         'label' => 'Enable Bill Adjustments in Purchase',
+                    ],
+                    [
+                        'key' => self::KEY_ENABLE_SALES_POS,
+                        'label' => 'Enable Sales POS Window',
                     ],
                 ],
             ],
@@ -593,6 +599,11 @@ class GlobalSettingsService
     public static function isBillAdjustmentsPurchaseEnabled(?int $companyId = null): bool
     {
         return self::getBool(self::KEY_ENABLE_BILL_ADJUSTMENTS_PURCHASE, $companyId);
+    }
+
+    public static function isSalesPosEnabled(?int $companyId = null): bool
+    {
+        return self::getBool(self::KEY_ENABLE_SALES_POS, $companyId);
     }
 
     public static function isSalesAmountDiscountEnabled(?int $companyId = null): bool

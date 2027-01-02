@@ -125,6 +125,11 @@ Router::get('/sales/delete/{id}', 'SalesController@delete', $permWrite('sales.de
 Router::post('/sales/delete/{id}', 'SalesController@delete', $permWrite('sales.delete'));
 Router::post('/sales/cancel/{id}', 'SalesController@cancel', $permWrite('sales.cancel'));
 
+// Dedicated Barcode-Based Sales POS Window (Gated by Global Settings -> Enable Sales POS Window + RBAC)
+Router::get('/sales-pos', 'SalesPosController@index', $perm('sales_pos.view'));
+Router::get('/sales-pos/lookup', 'SalesPosController@lookupBarcode', $perm('sales_pos.view'));
+Router::post('/sales-pos/store', 'SalesPosController@store', $permWrite('sales.create'));
+
 // Purchase Bills
 Router::get('/purchases', 'PurchaseController@index', $perm('purchases.view'));
 

@@ -65,7 +65,8 @@ $isAdminActive = str_starts_with($path, '/sakadmin') || str_starts_with($path, '
 $showMasterMenu = can_any(['items.view', 'customers.view', 'vendors.view', 'accounts.view', 'items.manage_units', 'adjustments.view']);
 $preOrderModuleEnabled = \App\Services\GlobalSettingsService::isPreOrderEnabled((int)(\App\Core\Session::getCompanyId() ?? 0));
 $deliveryStatusEnabled = \App\Services\GlobalSettingsService::isDeliveryStatusUpdateEnabled((int)(\App\Core\Session::getCompanyId() ?? 0));
-$showTransactionsMenu = can_any(['sales.view', 'purchases.view', 'returns.view', 'returns.view_purchase', 'receipts.view', 'payments.view', 'journals.view']) || ($preOrderModuleEnabled && can('pre_order.view')) || ($deliveryStatusEnabled && can('delivery_status.view'));
+$salesPosEnabled = \App\Services\GlobalSettingsService::isSalesPosEnabled((int)(\App\Core\Session::getCompanyId() ?? 0));
+$showTransactionsMenu = can_any(['sales.view', 'purchases.view', 'returns.view', 'returns.view_purchase', 'receipts.view', 'payments.view', 'journals.view']) || ($salesPosEnabled && can('sales_pos.view')) || ($preOrderModuleEnabled && can('pre_order.view')) || ($deliveryStatusEnabled && can('delivery_status.view'));
 $showSalesReportsMenu = can_any(['reports.view_sales', 'reports.view_profit', 'sales.view_profit_margin']);
 $showPurchaseReportsMenu = can('reports.view_purchases');
 $showOutstandingReportsMenu = can_any(['reports.view_sales', 'reports.view_purchases']);
@@ -430,10 +431,18 @@ $showSettingsMenu = can_any(['settings.manage', 'items.adjust_stock', 'settings.
                 </a>
                 <ul class="submenu">
                     <?php if (can('sales.view')): ?>
-                    <li class="submenu-item <?= (!$isReportsActive && str_starts_with($path, '/sales')) ? 'active' : '' ?>">
+                    <li class="submenu-item <?= (!$isReportsActive && ($path === '/sales' || (str_starts_with($path, '/sales/') && !str_starts_with($path, '/sales-pos')))) ? 'active' : '' ?>">
                         <a href="<?= url('/sales') ?>" class="submenu-link">
                             <i class="bi bi-file-earmark-text submenu-icon"></i>
                             <span class="submenu-title">Sales</span>
+                        </a>
+                    </li>
+                    <?php endif; ?>
+                    <?php if ($salesPosEnabled && can('sales_pos.view')): ?>
+                    <li class="submenu-item <?= (!$isReportsActive && str_starts_with($path, '/sales-pos')) ? 'active' : '' ?>">
+                        <a href="<?= url('/sales-pos') ?>" class="submenu-link">
+                            <i class="bi bi-upc-scan submenu-icon text-warning"></i>
+                            <span class="submenu-title">Sales POS</span>
                         </a>
                     </li>
                     <?php endif; ?>

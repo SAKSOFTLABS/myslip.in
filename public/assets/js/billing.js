@@ -294,7 +294,18 @@ function initEntitySearch(config) {
             // Always prevent Enter inside Customer/Vendor search from accidentally submitting the transaction form
             e.preventDefault();
 
-            // If an existing customer/vendor is already selected, do not open Add New popup; advance to next field
+            // 1. If a suggestion is highlighted via keyboard navigation, always select it first
+            //    (even when a previous/default customer or vendor is already selected)
+            if (isDropdownOpen && highlightedIndex >= 0 && options[highlightedIndex]) {
+                const id = parseInt(options[highlightedIndex].getAttribute('data-id'), 10);
+                const selItem = items.find(it => parseInt(it.id, 10) === id);
+                if (selItem) {
+                    selectEntity(selItem);
+                    return;
+                }
+            }
+
+            // 2. If an existing customer/vendor is already selected and no new option is highlighted, advance
             if (hiddenInput.value) {
                 dropdown.classList.add('d-none');
                 if (typeof window.focusNextFormField === 'function') {
@@ -308,24 +319,14 @@ function initEntitySearch(config) {
                 return;
             }
 
-            // 1. If a suggestion is highlighted via keyboard navigation, select it
-            if (isDropdownOpen && highlightedIndex >= 0 && options[highlightedIndex]) {
-                const id = parseInt(options[highlightedIndex].getAttribute('data-id'), 10);
-                const selItem = items.find(it => parseInt(it.id, 10) === id);
-                if (selItem) {
-                    selectEntity(selItem);
-                    return;
-                }
-            }
-
-            // 2. If an exact case-insensitive match exists, select it (avoids duplicates)
+            // 3. If an exact case-insensitive match exists, select it (avoids duplicates)
             const exact = findExactMatch(trimmed);
             if (exact) {
                 selectEntity(exact);
                 return;
             }
 
-            // 3. Otherwise open the existing Add New Customer/Vendor modal with trimmed name prefilled
+            // 4. Otherwise open the existing Add New Customer/Vendor modal with trimmed name prefilled
             if (quickCreate) {
                 triggerQuickCreate(trimmed);
             } else if (isDropdownOpen && options.length === 1) {
