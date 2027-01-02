@@ -290,6 +290,10 @@ $canPrintBarcode = $barcodeEffective && can('barcode.print');
     </div>
 </div>
 
+<?php if ($salePriceInPopup): ?>
+<?php require dirname(__DIR__, 2) . '/partials/update_sale_price_modal.php'; ?>
+<?php endif; ?>
+
 <script>
 // Catalog items loaded from backend
 let catalogItems = <?= json_encode($items ?? []) ?>;
@@ -1569,9 +1573,6 @@ function openOpeningStockBarcodePrint() {
 </script>
 <?php if ($canPrintBarcode): ?>
 <?php require dirname(__DIR__, 2) . '/partials/barcode_print_modal.php'; ?>
-<?php endif; ?>
-<?php if ($salePriceInPopup): ?>
-<?php require dirname(__DIR__, 2) . '/partials/update_sale_price_modal.php'; ?>
 <?php endif; ?>
 <?php if ($enableItemPictureAgainstBarcode): ?>
 <?php require dirname(__DIR__, 2) . '/partials/barcode_picture_modals.php'; ?>

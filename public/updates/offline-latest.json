@@ -1,20 +1,19 @@
 {
     "app": "MYSLIP Studio",
     "update_type": "patch",
-    "version": "2.1.4",
-    "display_version": "V2.1.4",
+    "version": "2.1.5",
+    "display_version": "V2.1.5",
     "released_at": "2027-01-02",
-    "patch_url": "https://myslip.in/updates/myslip-app-patch-2.1.4.zip",
-    "patch_sha256": "4D71F4477859DF4DA6ABE2648B391454164C6C26585FD1E4137DF71F487D4BD0",
-    "patch_size_bytes": 3677433,
-    "download_url": "https://myslip.in/updates/myslip-app-patch-2.1.4.zip",
-    "sha256": "4D71F4477859DF4DA6ABE2648B391454164C6C26585FD1E4137DF71F487D4BD0",
-    "size_bytes": 3677433,
+    "patch_url": "https://myslip.in/updates/myslip-app-patch-2.1.5.zip",
+    "patch_sha256": "3008DA73F76B2D0CED285FB26D5586C5B2FA740BBACD3A411D7A21B19433108D",
+    "patch_size_bytes": 3677468,
+    "download_url": "https://myslip.in/updates/myslip-app-patch-2.1.5.zip",
+    "sha256": "3008DA73F76B2D0CED285FB26D5586C5B2FA740BBACD3A411D7A21B19433108D",
+    "size_bytes": 3677468,
     "min_supported_version": "1.0.0",
     "mandatory": false,
     "release_notes": [
-        "Apply existing 'Enable Item Picture Against Barcode' and 'Set Sale Price in Purchase' Global Settings to Opening Stock Entry",
-        "Reuse shared camera/local picture storage and Item Master sale price modal/grid logic across Purchase and Opening Stock",
-        "Includes V2.1.3 cascading Pre-Order delete, V2.1.2 line-level barcode fix, Sales POS, and all offline health/license/LAN routes"
+        "Hotfix: fix Set Sale Price popup in Opening Stock Entry (render #updateSalePriceModal before controller script so button click and Enter-on-rate trigger work immediately)",
+        "Includes V2.1.4 Opening Stock Item Picture & Set Sale Price settings, V2.1.3 Pre-Order cascading delete, and V2.1.2 line-level barcode fix"
     ]
 }
